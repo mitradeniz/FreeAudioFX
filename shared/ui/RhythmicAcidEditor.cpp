@@ -112,8 +112,11 @@ RhythmicAcidEditor::RhythmicAcidEditor (RhythmicAcidProcessor& p)
         auto& ch = channels[(size_t) c];
         styleButton (ch.own, channelColours[c]);
         styleButton (ch.mute, juce::Colour (0xffffd23f));
+        styleButton (ch.solo, cyan);
         ch.ownAttachment = std::make_unique<ButtonAttachment> (processor.getParameters(), RhythmicAcidProcessor::outputId (c), ch.own);
         ch.muteAttachment = std::make_unique<ButtonAttachment> (processor.getParameters(), RhythmicAcidProcessor::muteId (c), ch.mute);
+        ch.soloAttachment = std::make_unique<ButtonAttachment> (processor.getParameters(), RhythmicAcidProcessor::soloId (c), ch.solo);
+        addAndMakeVisible (ch.solo);
         ch.lastCount = processor.getTriggerCount (c);
         addAndMakeVisible (ch.own);
         addAndMakeVisible (ch.mute);
@@ -229,7 +232,7 @@ RhythmicAcidEditor::RhythmicAcidEditor (RhythmicAcidProcessor& p)
     {
         auto& knob = soundKnobs[(size_t) k];
         knob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-        knob.setTextBoxStyle (juce::Slider::TextBoxBelow, true, 72, 16);
+        knob.setTextBoxStyle (juce::Slider::TextBoxBelow, true, 62, 16);
         knob.setWantsKeyboardFocus (false);
         knob.setColour (juce::Slider::rotarySliderFillColourId, lime);
         knob.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff1a2232));
@@ -306,6 +309,46 @@ RhythmicAcidEditor::RhythmicAcidEditor (RhythmicAcidProcessor& p)
         addAndMakeVisible (*box);
     }
 
+    // The mix
+    styleButton (samplerTab, channelColours[7]);
+    styleButton (mixTab, lime);
+    styleButton (limiterButton, lime);
+    samplerTab.setRadioGroupId (17);
+    mixTab.setRadioGroupId (17);
+    samplerTab.onClick = [this] { showBottom (0); };
+    mixTab.onClick = [this] { showBottom (1); };
+    addAndMakeVisible (samplerTab);
+    addAndMakeVisible (mixTab);
+    addChildComponent (limiterButton);
+    auto& state = processor.getParameters();
+    limiterAttachment = std::make_unique<ButtonAttachment> (state, "limiter", limiterButton);
+    const std::pair<juce::ComboBox*, const char*> boxes[] = { { &delayTypeBox, "delay_type" }, { &delayTimeBox, "delay_time" }, { &reverbTypeBox, "reverb_type" } };
+    for (const auto& [box, id] : boxes)
+    {
+        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter (id)))
+            box->addItemList (choice->choices, 1);
+        box->setWantsKeyboardFocus (false);
+        mixBoxAttachments.push_back (std::make_unique<ComboAttachment> (state, id, *box));
+        addChildComponent (*box);
+    }
+    static constexpr const char* knobIds[] = { "delay_feedback", "delay_tone", "reverb_decay", "reverb_tone", "duck_release",
+                                               "compressor", "input_level", "input_pan", "input_delay", "input_reverb" };
+    for (size_t i = 0; i <= mixKnobs.size(); ++i)
+    {
+        auto& knob = i < mixKnobs.size() ? mixKnobs[i] : inputDuckKnob;
+        knob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        knob.setTextBoxStyle (juce::Slider::TextBoxBelow, true, 62, 16);
+        knob.setWantsKeyboardFocus (false);
+        knob.setColour (juce::Slider::rotarySliderFillColourId, i < 6 ? lime : cyan);
+        knob.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff1a2232));
+        knob.setColour (juce::Slider::thumbColourId, text);
+        knob.setColour (juce::Slider::textBoxTextColourId, text);
+        knob.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        mixKnobAttachments.push_back (std::make_unique<SliderAttachment> (state, i < mixKnobs.size() ? knobIds[i] : "input_duck", knob));
+        addChildComponent (knob);
+    }
+    showBottom (0);
+
     setWantsKeyboardFocus (true);
     setSize (editorWidth, editorHeight);
     refresh();
@@ -334,8 +377,9 @@ void RhythmicAcidEditor::resized()
     for (int c = 0; c < activeChannels; ++c)
     {
         const auto tile = tileBounds (c);
-        channels[(size_t) c].own.setBounds (tile.getX() + 8, tile.getY() + 40, 70, 22);
-        channels[(size_t) c].mute.setBounds (tile.getX() + 84, tile.getY() + 40, 28, 22);
+        channels[(size_t) c].own.setBounds (tile.getX() + 8, tile.getY() + 40, 56, 22);
+        channels[(size_t) c].solo.setBounds (tile.getX() + 68, tile.getY() + 40, 28, 22);
+        channels[(size_t) c].mute.setBounds (tile.getX() + 100, tile.getY() + 40, 28, 22);
     }
 
     lengthDown.setBounds (96, 292, 28, 26);
@@ -367,12 +411,25 @@ void RhythmicAcidEditor::resized()
         lockRows[(size_t) slot].slider.setBounds (938, 590 + slot * 32, 226, 26);
     }
 
-    static constexpr int order[2][10] = { { paramTune, paramDecay, paramAttack, paramColor, paramShape, paramAccent, paramGlide, paramDrive, paramLevel, paramPan },
+    static constexpr int order[2][12] = { { paramTune, paramDecay, paramAttack, paramColor, paramShape, paramAccent, paramGlide, paramDrive,
+                                            paramLevel, paramPan, paramDelaySend, paramReverbSend },
                                           { paramCutoff, paramResonance, paramFilterType, paramEnvMod, paramLfo1Rate, paramLfo1Depth, paramLfo1Target,
-                                            paramLfo2Rate, paramLfo2Depth, paramLfo2Target } };
+                                            paramLfo2Rate, paramLfo2Depth, paramLfo2Target, paramDuck, -1 } };
     for (int row = 0; row < 2; ++row)
-        for (int i = 0; i < 10; ++i)
-            soundKnobs[(size_t) order[row][i]].setBounds (30 + i * 75, 610 + row * 80, 70, 62);
+        for (int i = 0; i < 12; ++i)
+            if (order[row][i] >= 0)
+                soundKnobs[(size_t) order[row][i]].setBounds (28 + i * 62, 610 + row * 80, 60, 62);
+
+    samplerTab.setBounds (988, 775, 84, 20);
+    mixTab.setBounds (1080, 775, 84, 20);
+    delayTypeBox.setBounds (36, 818, 110, 24);
+    delayTimeBox.setBounds (36, 852, 110, 24);
+    reverbTypeBox.setBounds (310, 818, 110, 24);
+    static constexpr int knobX[10] = { 156, 220, 430, 494, 580, 664, 800, 864, 928, 992 };
+    for (size_t i = 0; i < mixKnobs.size(); ++i)
+        mixKnobs[i].setBounds (knobX[i], 818, 60, 62);
+    inputDuckKnob.setBounds (1056, 818, 60, 62);
+    limiterButton.setBounds (664 + 66, 834, 60, 24);
 
     loadButton.setBounds (672, 800, 64, 26);
     recordButton.setBounds (742, 800, 78, 26);
@@ -613,6 +670,50 @@ void RhythmicAcidEditor::changeSampler (const std::function<void (groovebox::Sam
     repaint();
 }
 
+void RhythmicAcidEditor::showBottom (int tab)
+{
+    bottomTab = juce::jlimit (0, 1, tab);
+    const bool sampler = bottomTab == 0;
+    samplerTab.setToggleState (sampler, juce::dontSendNotification);
+    mixTab.setToggleState (! sampler, juce::dontSendNotification);
+    for (juce::Component* c : { (juce::Component*) &loadButton, (juce::Component*) &recordButton, (juce::Component*) &resampleButton,
+                                (juce::Component*) &slicesDown, (juce::Component*) &slicesUp, (juce::Component*) &reverseButton,
+                                (juce::Component*) &toStepsButton, (juce::Component*) &barsBox, (juce::Component*) &stretchBox })
+        c->setVisible (sampler);
+    for (juce::Component* c : { (juce::Component*) &delayTypeBox, (juce::Component*) &delayTimeBox, (juce::Component*) &reverbTypeBox,
+                                (juce::Component*) &limiterButton, (juce::Component*) &inputDuckKnob })
+        c->setVisible (! sampler);
+    for (auto& knob : mixKnobs)
+        knob.setVisible (! sampler);
+    repaint();
+}
+
+void RhythmicAcidEditor::paintMix (juce::Graphics& g)
+{
+    drawPanel (g, { 20, 770, 1160, 120 }, "MIX  -  sends are set per channel (DELAY, REVERB, DUCK in SOUND); channels on their own output stay dry", lime);
+
+    const auto group = [&g] (const juce::String& name, int x, int w, juce::Colour colour)
+    {
+        g.setColour (colour.withAlpha (0.5f));
+        g.fillRect (x, 798, w, 1);
+        g.setColour (colour);
+        g.setFont (font (10.0f, true));
+        g.drawText (name, x, 799, w, 14, juce::Justification::centredLeft);
+    };
+    group ("DELAY", 36, 246, lime);
+    group ("REVERB", 310, 246, lime);
+    group ("DUCK", 580, 64, lime);
+    group ("MASTER", 664, 126, lime);
+    group ("INPUT  (the sidechain as a channel)", 800, 316, cyan);
+
+    static constexpr const char* names[] = { "FEEDBACK", "TONE", "DECAY", "TONE", "RELEASE", "COMP", "LEVEL", "PAN", "DELAY", "REVERB" };
+    g.setColour (dim);
+    g.setFont (font (9.0f, true));
+    for (size_t i = 0; i < mixKnobs.size(); ++i)
+        g.drawText (names[i], mixKnobs[i].getX() - 4, 811, mixKnobs[i].getWidth() + 8, 10, juce::Justification::centred);
+    g.drawText ("DUCK", inputDuckKnob.getX() - 4, 811, inputDuckKnob.getWidth() + 8, 10, juce::Justification::centred);
+}
+
 void RhythmicAcidEditor::record (groovebox::Recorder::Source source)
 {
     using State = groovebox::Recorder::State;
@@ -677,17 +778,17 @@ void RhythmicAcidEditor::paintSampler (juce::Graphics& g)
     if (recorderState == State::armed)
     {
         g.setColour (blink ? pink : pink.withAlpha (0.4f));
-        g.drawText ("ARMED  -  starts on the next bar", 520, 776, 644, 18, juce::Justification::centredRight);
+        g.drawText ("ARMED  -  starts on the next bar", 420, 776, 556, 18, juce::Justification::centredRight);
     }
     else if (recorderState == State::recording)
     {
         g.setColour (pink);
-        g.drawText ("REC  " + juce::String (processor.getSecondsRecorded(), 1) + " s", 520, 776, 644, 18, juce::Justification::centredRight);
+        g.drawText ("REC  " + juce::String (processor.getSecondsRecorded(), 1) + " s", 420, 776, 556, 18, juce::Justification::centredRight);
     }
     else if (samplerMessage.isNotEmpty())
     {
         g.setColour (dim);
-        g.drawText (samplerMessage, 520, 776, 644, 18, juce::Justification::centredRight);
+        g.drawText (samplerMessage, 420, 776, 556, 18, juce::Justification::centredRight);
     }
 
     // The waveform, with its slices.
@@ -831,7 +932,7 @@ void RhythmicAcidEditor::paint (juce::Graphics& g)
         g.drawText (second, 24 + firstWidth, 14, 110, 36, juce::Justification::centredLeft);
         g.setColour (pink);
         g.setFont (font (11.0f, true));
-        g.drawText ("PHASE 3  -  SAMPLER", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
+        g.drawText ("PHASE 4  -  MIX", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
 
         const bool knownHost = hostName.isNotEmpty() && hostName != "Unknown";
         const auto rate = transport.sampleRate > 0.0 ? juce::String (juce::roundToInt (transport.sampleRate)) + " Hz" : juce::String ("not running");
@@ -1054,7 +1155,10 @@ void RhythmicAcidEditor::paint (juce::Graphics& g)
         }
     }
 
-    paintSampler (g);
+    if (bottomTab == 0)
+        paintSampler (g);
+    else
+        paintMix (g);
 }
 
 } // namespace oap::ui

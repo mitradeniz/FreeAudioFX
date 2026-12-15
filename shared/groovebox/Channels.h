@@ -52,6 +52,9 @@ enum Param : std::uint8_t
     paramLfo2Rate = 17,   // LFO 2 is a random step (sample & hold)
     paramLfo2Depth = 18,
     paramLfo2Target = 19,
+    paramDelaySend = 20,  // how much goes to the delay (channels on the main mix only)
+    paramReverbSend = 21, // how much goes to the reverb
+    paramDuck = 22,       // how far the kick pushes the channel down (sidechain ducking)
     numParams
 };
 

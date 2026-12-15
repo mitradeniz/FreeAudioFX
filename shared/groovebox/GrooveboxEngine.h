@@ -14,12 +14,16 @@
 //     envelope, drive, two tempo-locked LFOs, level and pan,
 //   - one stereo output per channel, with a fallback to the main mix,
 //   - the level of the sidechain input (the input funny mode will listen to),
-//   - a recorder for the sampler: the sidechain input, or its own main mix.
+//   - a recorder for the sampler: the sidechain input, or its own main mix,
+//   - the mix (Mix.h): delay and reverb sends, the kick's ducking, the
+//     sidechain input as a channel of its own, solo, and the main mix's
+//     compressor and limiter.
 // Sound settings are read every 32 samples, counted from the start, so the
 // output does not depend on the host's block size.
 
 #include "Channels.h"
 #include "Machines.h"
+#include "Mix.h"
 #include "Pattern.h"
 #include "Sampler.h"
 #include "Sequencer.h"
@@ -41,7 +45,8 @@ struct ChannelSettings
 {
     std::array<float, numParams> params {};   // normalised, see Channels.h
     bool mute = false;
-    bool ownOutput = false;                   // false: main mix; true: the channel's own output
+    bool solo = false;                        // while any channel is soloed, the others are silent
+    bool ownOutput = false;                   // false: main mix; true: the channel's own output (dry: no sends)
 
     ChannelSettings() { for (int p = 0; p < numParams; ++p) params[(std::size_t) p] = defaultValue (p); }
 };
@@ -62,6 +67,7 @@ struct Settings
 
     const SampleData* sample = nullptr;   // the sampler's sample (must outlive the block)
     SamplerSettings sampler;
+    MixSettings mix;
 };
 
 /** The host's transport for one block. */
@@ -161,6 +167,8 @@ private:
     struct Strip
     {
         std::unique_ptr<Machine> machine;
+        float delaySendTarget = 0.0f, reverbSendTarget = 0.0f, duckTarget = 0.0f;
+        float delaySend = 0.0f, reverbSend = 0.0f, duck = 0.0f;
         MachineControls controls;
         fx::Svf filter[2][2];                   // [left/right][stage]
         fx::OnePoleHP dcBlock[2];               // takes out the DC some sounds start with
@@ -178,6 +186,10 @@ private:
     void addTrigger (int offset, int channel, int note, float velocity, bool fromSequencer) noexcept;
     void resetStrip (Strip&) noexcept;
     void render (const Settings&, const Outputs&, int start, int end) noexcept;
+    void processChunk (const Settings&, const Timing&, const Bank*, int requestedPattern, const Note* notes, int numNotes,
+                       int noteBase, const Outputs&, int numSamples, const float* const* sidechain, int sidechainChannels) noexcept;
+    void mixInput (const Settings&, const Outputs&, int numSamples) noexcept;
+    bool isHeard (const Settings&, int channel) const noexcept;
     void renderStrip (int channel, const Settings&, const Outputs&, int start, int end) noexcept;
     double beatAt (int offset) const noexcept { return blockBeat + offset / samplesPerBeat; }
 
@@ -190,6 +202,18 @@ private:
     int numTriggers = 0;
     double ownBeat = 0.0, blockBeat = 0.0, samplesPerBeat = 24000.0;
     std::int64_t sampleCount = 0;                                   // samples rendered since prepare()
+    int chunkBase = 0;                                              // where the chunk being rendered starts in the block
+    bool anySolo = false;
+
+    // The mix
+    SendBus delayBus { SendBus::Kind::delay }, reverbBus { SendBus::Kind::reverb };
+    Ducker ducker;
+    BusCompressor compressor;
+    Limiter limiter;
+    std::array<float, maxChunk> duckEnvelope {};
+    std::array<std::array<float, maxChunk>, 2> input {};             // the sidechain, copied before outputs are written
+    bool hasInput = false;
+    float inputLeft = 0.0f, inputRight = 0.0f;                      // the input's smoothed gains
 
     Sequencer sequencer;
     std::array<SeqEvent, maxEventsPerBlock> events {};

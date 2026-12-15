@@ -64,6 +64,11 @@ void Engine::prepare (double newSampleRate) noexcept
 {
     sampleRate = newSampleRate > 0.0 ? newSampleRate : 48000.0;
     sequencer.prepare (sampleRate);
+    delayBus.prepare (sampleRate);
+    reverbBus.prepare (sampleRate);
+    ducker.prepare (sampleRate);
+    compressor.prepare (sampleRate);
+    limiter.prepare (sampleRate);
     for (auto& s : strips)
     {
         s.machine->prepare (sampleRate);
@@ -95,6 +100,12 @@ void Engine::reset() noexcept
         l.fill (Lock {});
     slideNext.fill (false);
     heldLive.fill (0);
+    delayBus.reset();
+    reverbBus.reset();
+    ducker.reset();
+    compressor.reset();
+    limiter.reset();
+    inputLeft = inputRight = 0.0f;
 
     numTriggers = 0;
     ownBeat = 0.0;
@@ -151,13 +162,22 @@ void Engine::updateControls (const Settings& settings, int c, double atBeat) noe
     s.drive = p (paramDrive);
     s.filterType = choiceIndex (paramFilterType, p (paramFilterType));
 
-    const auto& ch = settings.channels[(size_t) c];
-    const float level = ch.mute ? 0.0f : levelGain (p (paramLevel)) * settings.master * kHeadroom
+    s.delaySendTarget = p (paramDelaySend);
+    s.reverbSendTarget = p (paramReverbSend);
+    s.duckTarget = p (paramDuck);
+
+    const float level = ! isHeard (settings, c) ? 0.0f : levelGain (p (paramLevel)) * settings.master * kHeadroom
                                          * std::clamp (1.0f - 0.5f * (mods[lfoLevel] + std::abs (mods[lfoLevel])), 0.0f, 1.0f);
     const float pan = std::clamp (panPosition (p (paramPan)) + mods[lfoPan], -1.0f, 1.0f);
     const float angle = (pan + 1.0f) * 0.25f * 3.14159265f;
     s.gainLeftTarget = level * std::cos (angle) * 1.41421356f;   // constant power, unity in the centre
     s.gainRightTarget = level * std::sin (angle) * 1.41421356f;
+}
+
+bool Engine::isHeard (const Settings& settings, int c) const noexcept
+{
+    const auto& ch = settings.channels[(size_t) c];
+    return ! ch.mute && (! anySolo || ch.solo);
 }
 
 void Engine::startNote (const Settings& settings, int c, const NoteStart& note, double atBeat) noexcept
@@ -170,8 +190,13 @@ void Engine::startNote (const Settings& settings, int c, const NoteStart& note, 
         s.cutoff = s.cutoffTarget;
         s.gainLeft = s.gainLeftTarget;
         s.gainRight = s.gainRightTarget;
+        s.delaySend = s.delaySendTarget;
+        s.reverbSend = s.reverbSendTarget;
+        s.duck = s.duckTarget;
         s.idle = false;
     }
+    if (roleOf (c) == Role::kick && isHeard (settings, c))
+        ducker.trigger();
     s.idleSamples = 0;
     s.filterEnv = 1.0f;
     s.filterEnvCoef = synth::decayFactor (0.4 * s.controls.decayScale, sampleRate);
@@ -186,7 +211,7 @@ void Engine::endNote (int c, std::uint32_t id, int note) noexcept
 void Engine::addTrigger (int offset, int channel, int note, float velocity, bool fromSequencer) noexcept
 {
     if (numTriggers < maxTriggersPerBlock)
-        triggers[(size_t) numTriggers++] = { offset, channel, note, velocity, fromSequencer };
+        triggers[(size_t) numTriggers++] = { chunkBase + offset, channel, note, velocity, fromSequencer };
 
     triggerCounts[(size_t) channel].fetch_add (1, std::memory_order_relaxed);
 }
@@ -250,6 +275,13 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
     const auto own = settings.channels[(size_t) c].ownOutput && out.left[(size_t) c] != nullptr && out.right[(size_t) c] != nullptr;
     float* dl = (own ? out.left[(size_t) c] : out.mainLeft) + start;
     float* dr = (own ? out.right[(size_t) c] : out.mainRight) + start;
+    const bool sending = ! own && (s.delaySendTarget > 0.0f || s.delaySend > 0.0f || s.reverbSendTarget > 0.0f || s.reverbSend > 0.0f);
+    const bool ducking = s.duckTarget > 0.0f || s.duck > 0.0f;
+    float* delayLeft = delayBus.input (0) + start;
+    float* delayRight = delayBus.input (1) + start;
+    float* reverbLeft = reverbBus.input (0) + start;
+    float* reverbRight = reverbBus.input (1) + start;
+    const float* duckEnv = duckEnvelope.data() + start;
 
     for (int i = 0; i < n; ++i)
     {
@@ -276,14 +308,35 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
         r = stereo ? s.dcBlock[1].process (r) : l;
         s.gainLeft += (s.gainLeftTarget - s.gainLeft) * smooth;
         s.gainRight += (s.gainRightTarget - s.gainRight) * smooth;
-        dl[i] += l * s.gainLeft;
-        dr[i] += r * s.gainRight;
+        l *= s.gainLeft;
+        r *= s.gainRight;
+        if (ducking)
+        {
+            s.duck += (s.duckTarget - s.duck) * smooth;
+            const float g = 1.0f - s.duck * duckEnv[i];
+            l *= g;
+            r *= g;
+        }
+        dl[i] += l;
+        dr[i] += r;
+        if (sending)
+        {
+            s.delaySend += (s.delaySendTarget - s.delaySend) * smooth;
+            s.reverbSend += (s.reverbSendTarget - s.reverbSend) * smooth;
+            delayLeft[i] += l * s.delaySend;
+            delayRight[i] += r * s.delaySend;
+            reverbLeft[i] += l * s.reverbSend;
+            reverbRight[i] += r * s.reverbSend;
+        }
     }
 
 }
 
 void Engine::render (const Settings& settings, const Outputs& out, int start, int end) noexcept
 {
+    if (end > start)
+        ducker.render (duckEnvelope.data() + start, end - start, settings.mix.duckRelease);
+
     int position = start;
     while (position < end)
     {
@@ -303,13 +356,89 @@ void Engine::render (const Settings& settings, const Outputs& out, int start, in
 }
 
 //==============================================================================
+void Engine::mixInput (const Settings& settings, const Outputs& out, int n) noexcept
+{
+    const auto& m = settings.mix;
+    const float angle = (std::clamp (m.inputPan, -1.0f, 1.0f) + 1.0f) * 0.25f * 3.14159265f;
+    const float level = anySolo ? 0.0f : std::max (0.0f, m.inputLevel) * settings.master;
+    const float targetLeft = level * std::cos (angle) * 1.41421356f;
+    const float targetRight = level * std::sin (angle) * 1.41421356f;
+    const bool sends = m.inputDelay > 0.0f || m.inputReverb > 0.0f;
+    if (! hasInput || (targetLeft <= 0.0f && targetRight <= 0.0f && inputLeft <= 0.0f && inputRight <= 0.0f && ! sends))
+    {
+        inputLeft = targetLeft;
+        inputRight = targetRight;
+        return;
+    }
+
+    const float smooth = 1.0f - synth::lagFactor (0.01, sampleRate);
+    const float delaySend = anySolo ? 0.0f : m.inputDelay, reverbSend = anySolo ? 0.0f : m.inputReverb;
+    float* dl = delayBus.input (0);
+    float* dr = delayBus.input (1);
+    float* rl = reverbBus.input (0);
+    float* rr = reverbBus.input (1);
+    for (int i = 0; i < n; ++i)
+    {
+        const float g = 1.0f - std::clamp (m.inputDuck, 0.0f, 1.0f) * duckEnvelope[(size_t) i];
+        const float l = input[0][(size_t) i] * g, r = input[1][(size_t) i] * g;
+        inputLeft += (targetLeft - inputLeft) * smooth;
+        inputRight += (targetRight - inputRight) * smooth;
+        if (out.mainLeft != nullptr)  out.mainLeft[i] += l * inputLeft;
+        if (out.mainRight != nullptr) out.mainRight[i] += r * inputRight;
+        dl[i] += l * delaySend;
+        dr[i] += r * delaySend;
+        rl[i] += l * reverbSend;
+        rr[i] += r * reverbSend;
+    }
+}
+
+//==============================================================================
 void Engine::process (const Settings& settings, const Timing& timing, const Bank* bank, int requestedPattern,
                       const Note* notes, int numNotes, const Outputs& out, int numSamples,
                       const float* const* sidechain, int sidechainChannels) noexcept
 {
     numTriggers = 0;
-    if (numSamples <= 0)
-        return;
+    anySolo = false;
+    for (int c = 0; c < activeChannels; ++c)
+        anySolo = anySolo || settings.channels[(size_t) c].solo;
+
+    // In pieces of at most maxChunk samples (what the mix's buffers hold).
+    const double hostBeatsPerSample = std::clamp (timing.bpm, 20.0, 999.0) / (60.0 * sampleRate);
+    int ni = 0;
+    for (int done = 0; done < numSamples; done += maxChunk)
+    {
+        const int n = std::min (maxChunk, numSamples - done);
+        int count = 0;
+        while (ni + count < numNotes && std::clamp (notes[ni + count].sampleOffset, 0, numSamples - 1) < done + n)
+            ++count;
+
+        Timing piece = timing;
+        piece.hostBeat = timing.hostBeat + done * hostBeatsPerSample;
+        Outputs part;
+        const auto at = [done] (float* p) { return p != nullptr ? p + done : nullptr; };
+        part.mainLeft = at (out.mainLeft);
+        part.mainRight = at (out.mainRight);
+        for (int c = 0; c < maxChannels; ++c)
+        {
+            part.left[(size_t) c] = at (out.left[(size_t) c]);
+            part.right[(size_t) c] = at (out.right[(size_t) c]);
+        }
+        const float* side[2] = { nullptr, nullptr };
+        for (int c = 0; c < std::min (2, sidechainChannels); ++c)
+            side[c] = sidechain != nullptr && sidechain[c] != nullptr ? sidechain[c] + done : nullptr;
+
+        chunkBase = done;
+        processChunk (settings, piece, bank, requestedPattern, notes + ni, count, done, part, n,
+                      sidechain != nullptr ? side : nullptr, std::min (2, sidechainChannels));
+        ni += count;
+    }
+    chunkBase = 0;
+}
+
+void Engine::processChunk (const Settings& settings, const Timing& timing, const Bank* bank, int requestedPattern,
+                           const Note* notes, int numNotes, int noteBase, const Outputs& out, int numSamples,
+                           const float* const* sidechain, int sidechainChannels) noexcept
+{
 
     // 1. The clock: the host's while its transport runs, else the own one if asked for.
     bool running = false, own = false;
@@ -361,6 +490,19 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
         if (sidechainChannels > 0 && recorder.wants (Recorder::Source::input))
             recorder.capture (sidechain[0], sidechainChannels > 1 ? sidechain[1] : sidechain[0], numSamples,
                               running, start, samplesPerBeat);
+
+        // A copy for the input channel, made now: the outputs are written next.
+        hasInput = sidechainChannels > 0 && sidechain[0] != nullptr;
+        if (hasInput)
+        {
+            const float* right = sidechainChannels > 1 && sidechain[1] != nullptr ? sidechain[1] : sidechain[0];
+            std::copy (sidechain[0], sidechain[0] + numSamples, input[0].begin());
+            std::copy (right, right + numSamples, input[1].begin());
+        }
+    }
+    else
+    {
+        hasInput = false;
     }
 
     // 3. Clear every output, and hand the sampler its sample.
@@ -374,6 +516,8 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
     }
     for (auto& strip : strips)
         strip.machine->setSample (settings.sample, settings.sampler);
+    delayBus.clear (numSamples);
+    reverbBus.clear (numSamples);
 
     // 4. What the sequencer plays in this block.
     const int numEvents = bank != nullptr
@@ -384,7 +528,7 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
     int position = 0, ei = 0, ni = 0;
     while (ei < numEvents || ni < numNotes)
     {
-        const int noteOffset = ni < numNotes ? std::clamp (notes[ni].sampleOffset, 0, numSamples - 1) : numSamples;
+        const int noteOffset = ni < numNotes ? std::clamp (notes[ni].sampleOffset - noteBase, 0, numSamples - 1) : numSamples;
         const bool takeEvent = ei < numEvents && events[(size_t) ei].sampleOffset <= noteOffset;
         const int offset = takeEvent ? events[(size_t) ei].sampleOffset : noteOffset;
 
@@ -409,7 +553,7 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
                 note.id = e.id;
                 slideNext[(size_t) c] = e.slide;
                 startNote (settings, c, note, beatAt (offset));
-                if (! settings.channels[(size_t) c].mute)
+                if (isHeard (settings, c))
                     addTrigger (offset, c, e.note, e.velocity, true);
             }
             else
@@ -436,7 +580,7 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
                     note.legato = heldLive[(size_t) c] > 0;   // overlapping keys glide, as on a mono synth
                     ++heldLive[(size_t) c];
                     startNote (settings, c, note, beatAt (offset));
-                    if (! settings.channels[(size_t) c].mute)
+                    if (isHeard (settings, c))
                         addTrigger (offset, c, n.number, n.velocity, false);
                 }
                 else
@@ -451,7 +595,15 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
     render (settings, out, position, numSamples);
     sampleCount += numSamples;
 
-    // 6. Resampling: the sampler records the main mix.
+    // 6. The input channel, the sends' returns, then the main mix's compressor and limiter.
+    mixInput (settings, out, numSamples);
+    delayBus.process (settings.mix, bpm, out.mainLeft, out.mainRight, numSamples);
+    reverbBus.process (settings.mix, bpm, out.mainLeft, out.mainRight, numSamples);
+    compressor.process (out.mainLeft, out.mainRight, numSamples, settings.mix.compressor);
+    if (settings.mix.limiter)
+        limiter.process (out.mainLeft, out.mainRight, numSamples);
+
+    // 7. Resampling: the sampler records the main mix.
     if (recorder.wants (Recorder::Source::output))
         recorder.capture (out.mainLeft, out.mainRight, numSamples, running, start, samplesPerBeat);
 }

@@ -19,7 +19,8 @@ namespace oap::ui
     sequencer for one channel at a time with a step inspector (note, velocity,
     length, probability, micro timing, retrigs, accent, slide and parameter
     locks), Euclidean rhythms and swing, the selected channel's sound, the
-    sampler (its sample with the slices, loading, recording, resampling), and
+    sampler (its sample with the slices, loading, recording, resampling), the
+    mix (delay, reverb, ducking, compressor, limiter, the input channel), and
     the host checks of phase 0 (the sidechain, MIDI and the computer keyboard). */
 class RhythmicAcidEditor : public juce::AudioProcessorEditor,
                            public juce::FileDragAndDropTarget,
@@ -55,6 +56,8 @@ public:
     /** Loads a sample as dropping the file on the panel would; the message is what the panel shows. */
     bool loadSample (const juce::File&);
     juce::String getSamplerMessage() const { return samplerMessage; }
+    /** Shows the sampler (0) or the mix (1) in the bottom strip. */
+    void showBottom (int tab);
 
 private:
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -62,8 +65,8 @@ private:
 
     struct ChannelControls
     {
-        juce::TextButton own { "OWN" }, mute { "M" };
-        std::unique_ptr<ButtonAttachment> ownAttachment, muteAttachment;
+        juce::TextButton own { "OWN" }, solo { "S" }, mute { "M" };
+        std::unique_ptr<ButtonAttachment> ownAttachment, soloAttachment, muteAttachment;
         std::uint32_t lastCount = 0;
         float light = 0.0f;
     };
@@ -98,6 +101,7 @@ private:
     void paintSampler (juce::Graphics&);
     void changeSampler (const std::function<void (groovebox::SamplerSettings&)>&);
     void record (groovebox::Recorder::Source);
+    void paintMix (juce::Graphics&);
 
     juce::Rectangle<int> tileBounds (int channel) const;
     juce::Rectangle<int> patternBounds (int index) const;
@@ -135,6 +139,17 @@ private:
     double sampleSeconds = 0.0;
     groovebox::SamplerSettings samplerSettings;
     groovebox::Recorder::State recorderState = groovebox::Recorder::State::idle;
+
+    // The mix
+    using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+    juce::TextButton samplerTab { "SAMPLER" }, mixTab { "MIX" }, limiterButton { "LIMITER" };
+    juce::ComboBox delayTypeBox, delayTimeBox, reverbTypeBox;
+    std::array<juce::Slider, 10> mixKnobs;   // feedback, tone, decay, tone, release, comp, input level, pan, delay, reverb
+    juce::Slider inputDuckKnob;
+    std::vector<std::unique_ptr<SliderAttachment>> mixKnobAttachments;   // (after the sliders: destroyed before them)
+    std::vector<std::unique_ptr<ComboAttachment>> mixBoxAttachments;
+    std::unique_ptr<ButtonAttachment> limiterAttachment;
+    int bottomTab = 0;
 
     groovebox::Pattern pattern;      // a copy of the pattern being edited
     int editing = 0, channel = 4, selectedStep = 0, page = 0;

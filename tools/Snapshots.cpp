@@ -207,6 +207,17 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     png.writeImageToStream (image, out);
     std::printf ("wrote %s (%dx%d)\n", file.getFullPathName().toRawUTF8(), image.getWidth(), image.getHeight());
 
+    // The mix, with the pad selected.
+    view->selectChannel (6);
+    view->showBottom (1);
+    view->refresh();
+    const auto mixFile = dir.getChildFile ("rhythmic-acid-mix.png");
+    const auto mixImage = editor->createComponentSnapshot (editor->getLocalBounds(), true, scale);
+    mixFile.deleteFile();
+    juce::FileOutputStream mixOut (mixFile);
+    png.writeImageToStream (mixImage, mixOut);
+    std::printf ("wrote %s (%dx%d)\n", mixFile.getFullPathName().toRawUTF8(), mixImage.getWidth(), mixImage.getHeight());
+
     groovebox.editorBeingDeleted (editor.get());
     groovebox.setPlayHead (nullptr);
 }

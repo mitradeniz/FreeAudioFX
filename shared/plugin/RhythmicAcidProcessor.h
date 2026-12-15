@@ -47,6 +47,19 @@ public:
     static juce::String panId (int channel)    { return channelId (channel, "pan"); }
     static juce::String muteId (int channel)   { return channelId (channel, "mute"); }
     static juce::String outputId (int channel) { return channelId (channel, "out"); }
+    static juce::String soloId (int channel)   { return channelId (channel, "solo"); }
+
+    /** The mix's parameters (phase 4), in the order of mixIds. */
+    enum MixParam
+    {
+        mixDelayType, mixDelayTime, mixDelayFeedback, mixDelayTone, mixReverbType, mixReverbDecay, mixReverbTone,
+        mixDuckRelease, mixCompressor, mixLimiter, mixInputLevel, mixInputPan, mixInputDelay, mixInputReverb, mixInputDuck,
+        numMixParams
+    };
+    static constexpr std::array<const char*, numMixParams> mixIds {
+        "delay_type", "delay_time", "delay_feedback", "delay_tone", "reverb_type", "reverb_decay", "reverb_tone",
+        "duck_release", "compressor", "limiter", "input_level", "input_pan", "input_delay", "input_reverb", "input_duck"
+    };
     /** The parameter behind a sound parameter (groovebox::Param) of a channel:
         ch1_level, ch1_pan, ch1_tune, ch1_decay, ch1_cutoff, ch1_reso ... */
     static juce::String paramId (int channel, int param);
@@ -159,7 +172,7 @@ public:
     bool acceptsMidi() const override  { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 1.5; }
+    double getTailLengthSeconds() const override { return 10.0; }   // the reverb and the delay ring on
 
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
@@ -217,7 +230,9 @@ private:
         std::array<juce::RangedAudioParameter*, groovebox::numParams> sound {};
         std::atomic<float>* mute = nullptr;
         std::atomic<float>* output = nullptr;
+        std::atomic<float>* solo = nullptr;
     };
+    std::array<std::atomic<float>*, numMixParams> mixParameters {};
     std::array<ChannelParameters, numChannels> channelParameters {};
     std::atomic<float>* masterLevel = nullptr;
     std::atomic<float>* tempo = nullptr;

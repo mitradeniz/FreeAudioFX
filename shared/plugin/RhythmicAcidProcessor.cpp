@@ -144,7 +144,7 @@ std::unique_ptr<juce::RangedAudioParameter> soundParameter (const juce::String& 
 
     juce::NormalisableRange<float> range;
     Attributes attributes;
-    int version = 3;
+    int version = param >= paramDelaySend ? 4 : 3;   // (the sends and Duck came in phase 4)
     switch (param)
     {
         case paramLevel:
@@ -208,7 +208,8 @@ juce::String RhythmicAcidProcessor::paramId (int channel, int param)
 {
     static constexpr const char* names[groovebox::numParams] = { "level", "pan", "tune", "decay", "cutoff", "reso", "filter",
                                                                  "envmod", "drive", "attack", "color", "shape", "accent", "glide",
-                                                                 "lfo1rate", "lfo1depth", "lfo1to", "lfo2rate", "lfo2depth", "lfo2to" };
+                                                                 "lfo1rate", "lfo1depth", "lfo1to", "lfo2rate", "lfo2depth", "lfo2to",
+                                                                 "delay", "reverb", "duck" };
     return param >= 0 && param < groovebox::numParams ? channelId (channel, names[param]) : juce::String();
 }
 
@@ -228,6 +229,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
             juce::ParameterID { outputId (c), 1 }, name + " Output", juce::StringArray { "Main", "Own Output" }, 0));
         for (int k = groovebox::paramTune; k < groovebox::numParams; ++k)
             group->addChild (soundParameter (paramId (c, k), name + " " + groovebox::paramName (k, c), k, c));
+        group->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { soloId (c), 4 }, name + " Solo", false));
 
         layout.add (std::move (group));
     }
@@ -245,6 +247,48 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
         patterns.add (groovebox::patternName (i));
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "pattern", 2 }, "Pattern", patterns, 0));
 
+    // The mix (phase 4)
+    {
+        using namespace groovebox;
+        const auto names = [] (int count, const char* (*name) (int) noexcept)
+        {
+            juce::StringArray items;
+            for (int i = 0; i < count; ++i)
+                items.add (name (i));
+            return items;
+        };
+        const auto percent = [] (const char* id, const char* name, float def)
+        {
+            return std::make_unique<juce::AudioParameterFloat> (
+                juce::ParameterID { id, 4 }, name, juce::NormalisableRange<float> (0.0f, 100.0f, 0.1f), def,
+                juce::AudioParameterFloatAttributes().withLabel ("%").withStringFromValueFunction (percentText));
+        };
+        const MixSettings d;
+        auto mix = std::make_unique<juce::AudioProcessorParameterGroup> ("mix", "Mix", "|");
+        mix->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "delay_type", 4 }, "Delay Type", names (numDelayTypes, delayTypeName), d.delayType));
+        mix->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "delay_time", 4 }, "Delay Time", names (numDelayTimes, delayTimeName), d.delayTime));
+        mix->addChild (percent ("delay_feedback", "Delay Feedback", 100.0f * d.delayFeedback));
+        mix->addChild (percent ("delay_tone", "Delay Tone", 100.0f * d.delayTone));
+        mix->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "reverb_type", 4 }, "Reverb Type", names (numReverbTypes, reverbTypeName), d.reverbType));
+        mix->addChild (percent ("reverb_decay", "Reverb Decay", 100.0f * d.reverbDecay));
+        mix->addChild (percent ("reverb_tone", "Reverb Tone", 100.0f * d.reverbTone));
+        mix->addChild (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { "duck_release", 4 }, "Duck Release", juce::NormalisableRange<float> (20.0f, 1000.0f, 1.0f, 0.5f), 1000.0f * d.duckRelease,
+            juce::AudioParameterFloatAttributes().withLabel ("ms").withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v)) + " ms"; })));
+        mix->addChild (percent ("compressor", "Compressor", 100.0f * d.compressor));
+        mix->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "limiter", 4 }, "Limiter", d.limiter));
+        mix->addChild (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { "input_level", 4 }, "Input Level", levelRange(), -60.0f,
+            juce::AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction (decibelText)));
+        mix->addChild (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { "input_pan", 4 }, "Input Pan", juce::NormalisableRange<float> (-100.0f, 100.0f, 1.0f), 0.0f,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction (panText)));
+        mix->addChild (percent ("input_delay", "Input Delay", 0.0f));
+        mix->addChild (percent ("input_reverb", "Input Reverb", 0.0f));
+        mix->addChild (percent ("input_duck", "Input Duck", 0.0f));
+        layout.add (std::move (mix));
+    }
+
     return layout;
 }
 
@@ -260,8 +304,11 @@ RhythmicAcidProcessor::RhythmicAcidProcessor()
             p.sound[(size_t) k] = parameters.getParameter (paramId (c, k));
         p.mute = parameters.getRawParameterValue (muteId (c));
         p.output = parameters.getRawParameterValue (outputId (c));
+        p.solo = parameters.getRawParameterValue (soloId (c));
     }
 
+    for (size_t i = 0; i < mixIds.size(); ++i)
+        mixParameters[i] = parameters.getRawParameterValue (mixIds[i]);
     masterLevel = parameters.getRawParameterValue ("master");
     tempo = parameters.getRawParameterValue ("tempo");
     patternChoice = parameters.getRawParameterValue ("pattern");
@@ -527,8 +574,27 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
         for (int k = 0; k < groovebox::numParams; ++k)
             ch.params[(size_t) k] = p.sound[(size_t) k]->getValue();
         ch.mute = p.mute->load() > 0.5f;
+        ch.solo = p.solo->load() > 0.5f;
         ch.ownOutput = p.output->load() > 0.5f;
     }
+
+    const auto mix = [this] (MixParam which) { return mixParameters[(size_t) which]->load(); };
+    auto& m = s.mix;
+    m.delayType = juce::roundToInt (mix (mixDelayType));
+    m.delayTime = juce::roundToInt (mix (mixDelayTime));
+    m.delayFeedback = mix (mixDelayFeedback) / 100.0f;
+    m.delayTone = mix (mixDelayTone) / 100.0f;
+    m.reverbType = juce::roundToInt (mix (mixReverbType));
+    m.reverbDecay = mix (mixReverbDecay) / 100.0f;
+    m.reverbTone = mix (mixReverbTone) / 100.0f;
+    m.duckRelease = mix (mixDuckRelease) / 1000.0f;
+    m.compressor = mix (mixCompressor) / 100.0f;
+    m.limiter = mix (mixLimiter) > 0.5f;
+    m.inputLevel = gainOf (mix (mixInputLevel));
+    m.inputPan = mix (mixInputPan) / 100.0f;
+    m.inputDelay = mix (mixInputDelay) / 100.0f;
+    m.inputReverb = mix (mixInputReverb) / 100.0f;
+    m.inputDuck = mix (mixInputDuck) / 100.0f;
 
     s.master = gainOf (masterLevel->load());
     s.ownClock = ownClock.load();

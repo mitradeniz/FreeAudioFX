@@ -96,7 +96,8 @@ const char* paramName (int param) noexcept
 {
     static constexpr const char* names[numParams] = { "Level", "Pan", "Tune", "Decay", "Cutoff", "Resonance", "Filter",
                                                       "Env Mod", "Drive", "Attack", "Color", "Shape", "Accent", "Glide",
-                                                      "LFO 1 Rate", "LFO 1 Depth", "LFO 1 To", "LFO 2 Rate", "LFO 2 Depth", "LFO 2 To" };
+                                                      "LFO 1 Rate", "LFO 1 Depth", "LFO 1 To", "LFO 2 Rate", "LFO 2 Depth", "LFO 2 To",
+                                                      "Delay", "Reverb", "Duck" };
     return param >= 0 && param < numParams ? names[param] : "";
 }
 
@@ -134,7 +135,10 @@ float defaultValue (int param) noexcept
         case paramDrive:
         case paramAttack:
         case paramLfo1Depth:
-        case paramLfo2Depth:  return 0.0f;
+        case paramLfo2Depth:
+        case paramDelaySend:
+        case paramReverbSend:
+        case paramDuck:       return 0.0f;
         case paramGlide:      return glideNormalised (0.05f);
         case paramLfo1Rate:
         case paramLfo2Rate:   return choiceNormalised (paramLfo1Rate, 7);  // 1 bar
@@ -163,6 +167,8 @@ float defaultValue (int param, int channel) noexcept
             if (param == paramDrive)     return 0.25f;
             if (param == paramColor)     return 0.0f; // saw
             if (param == paramShape)     return 0.2f;
+            if (param == paramDelaySend) return 0.25f;
+            if (param == paramReverbSend) return 0.1f;
             break;
         case Role::bass:
             if (param == paramCutoff)    return cutoffNormalised (600.0f);
@@ -170,18 +176,25 @@ float defaultValue (int param, int channel) noexcept
             if (param == paramEnvMod)    return 0.3f;
             if (param == paramColor)     return 0.4f;
             if (param == paramShape)     return 0.0f;
+            if (param == paramDuck)      return 0.4f;
             break;
         case Role::pad:
             if (param == paramCutoff)    return cutoffNormalised (2500.0f);
             if (param == paramEnvMod)    return 0.15f;
             if (param == paramAttack)    return attackNormalised (0.3f);
             if (param == paramLevel)     return levelNormalised (-4.0f);
+            if (param == paramReverbSend) return 0.35f;
+            if (param == paramDuck)      return 0.5f;
             break;
         case Role::sampler:
             if (param == paramColor || param == paramShape) return 0.0f; // from the start, clean
             break;
         case Role::snare:
+            if (param == paramReverbSend) return 0.12f;
+            break;
         case Role::perc:
+            if (param == paramDelaySend) return 0.15f;
+            break;
         case Role::reserved:
         default:
             break;

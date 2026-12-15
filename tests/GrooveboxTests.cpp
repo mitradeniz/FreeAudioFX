@@ -411,6 +411,8 @@ void testSidechainAndSilence()
     check (engine.takeSidechainPeak() == 0.25f && peakOf (shared) == 0.0, "a sidechain that shares the output buffer is read before it is cleared");
 
     Rig tail;
+    for (auto& ch : tail.settings.channels)   // the engine's own sounds (the sends' tails are tested with the mix)
+        ch.params[(size_t) paramDelaySend] = ch.params[(size_t) paramReverbSend] = 0.0f;
     tail.run (48000 * 2);
     tail.playing = false;
     tail.run (48000 * 4);

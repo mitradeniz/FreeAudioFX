@@ -146,13 +146,25 @@ void testLayout()
     bool allThere = p.getParameters().getParameter ("master") != nullptr && p.getParameters().getParameter ("tempo") != nullptr;
     for (int c = 0; c < RhythmicAcidProcessor::numChannels; ++c)
         for (const auto& id : { RhythmicAcidProcessor::levelId (c), RhythmicAcidProcessor::panId (c),
-                                RhythmicAcidProcessor::muteId (c), RhythmicAcidProcessor::outputId (c) })
+                                RhythmicAcidProcessor::muteId (c), RhythmicAcidProcessor::outputId (c), RhythmicAcidProcessor::soloId (c) })
             allThere = allThere && p.getParameters().getParameter (id) != nullptr;
     for (int c = 0; c < RhythmicAcidProcessor::numChannels; ++c)
         for (int k = 0; k < oap::groovebox::numParams; ++k)
             allThere = allThere && p.getParameters().getParameter (RhythmicAcidProcessor::paramId (c, k)) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 267,
-           "267 parameters: 20 sound settings, mute and output for 12 channels, master, tempo, pattern");
+    for (const auto* id : RhythmicAcidProcessor::mixIds)
+        allThere = allThere && p.getParameters().getParameter (id) != nullptr;
+    check (allThere && p.getParameters().processor.getParameters().size() == 330,
+           "330 parameters: 23 sound settings, mute, output and solo for 12 channels, master, tempo, pattern, 15 for the mix");
+
+    // The mix's defaults reach the engine as its own defaults.
+    {
+        const oap::groovebox::MixSettings d;
+        const auto value = [&p] (const char* id) { return p.getParameters().getRawParameterValue (id)->load(); };
+        check (juce::roundToInt (value ("delay_type")) == d.delayType && juce::roundToInt (value ("reverb_type")) == d.reverbType
+                   && std::abs (value ("delay_feedback") / 100.0f - d.delayFeedback) < 1.0e-4f && value ("limiter") > 0.5f
+                   && value ("input_level") <= -59.9f && std::abs (value ("duck_release") / 1000.0f - d.duckRelease) < 1.0e-3f,
+               "the mix starts at the engine's defaults, with the input channel off");
+    }
 
     // Normalised host values are exactly the engine's, and every channel starts at its own defaults.
     bool defaults = true;
@@ -531,6 +543,41 @@ void testSampler()
     file.deleteFile();
 }
 
+void testMix()
+{
+    section ("Rhythmic Acid plugin: mix");
+
+    // Solo: only the soloed channel plays (and counts) through pattern A16.
+    {
+        RhythmicAcidProcessor p;
+        p.selectPattern (oap::groovebox::numPatterns - 1);
+        setParameter (p, RhythmicAcidProcessor::soloId (1), 1.0f);
+        std::uint32_t before[oap::groovebox::activeChannels];
+        for (int c = 0; c < oap::groovebox::activeChannels; ++c)
+            before[c] = p.getTriggerCount (c);
+        Rig rig (p);
+        rig.run (2.1);
+        bool onlySnare = p.getTriggerCount (1) > before[1];
+        for (int c = 0; c < oap::groovebox::activeChannels; ++c)
+            onlySnare = onlySnare && (c == 1 || p.getTriggerCount (c) == before[c]);
+        check (onlySnare && rig.peaks[0] > 0.01f, "soloing the snare: only the snare plays");
+    }
+
+    // The input channel: the sidechain in the main mix at 0 dB, not at all at -inf.
+    {
+        RhythmicAcidProcessor p;
+        Rig rig (p);
+        rig.head.playing = false;
+        const auto sine = [] (std::int64_t i) { return 0.5f * std::sin ((float) i * 0.02f); };
+        rig.run (0.5, sine);
+        const float off = rig.peaks[0];
+        setParameter (p, "input_level", 0.0f);
+        rig.resetPeaks();
+        rig.run (0.5, sine);
+        check (off == 0.0f && rig.peaks[0] > 0.45f && rig.peaks[0] < 0.55f, "the input channel plays the sidechain when its level is up");
+    }
+}
+
 void testEditor()
 {
     section ("Rhythmic Acid plugin: editor");
@@ -593,6 +640,7 @@ void runRhythmicAcidPluginTests()
     testClockAndSidechain();
     testState();
     testSampler();
+    testMix();
     testPatterns();
     testPatternState();
     testEditor();
