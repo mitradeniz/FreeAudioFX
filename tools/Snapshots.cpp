@@ -138,8 +138,8 @@ void saveLooper (const juce::File& dir, float scale)
     looper.editorBeingDeleted (editor.get());
 }
 
-// Rhythmic Acid's phase 0 test panel while a host plays it: the test pattern
-// at 128 BPM, the kick and snare on their own outputs, a key from the computer
+// Rhythmic Acid's working panel while a host plays it: the demo groove at
+// 128 BPM, the kick and snare on their own outputs, a key from the computer
 // keyboard, a MIDI note and a signal on the sidechain.
 void saveRhythmicAcid (const juce::File& dir, float scale)
 {
@@ -199,7 +199,7 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     }
 
     view->refresh();
-    const auto file = dir.getChildFile ("rhythmic-acid-phase0.png");
+    const auto file = dir.getChildFile ("rhythmic-acid.png");
     const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, scale);
     file.deleteFile();
     juce::FileOutputStream out (file);

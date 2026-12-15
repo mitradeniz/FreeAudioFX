@@ -32,7 +32,10 @@ FreeAudioFX/
 │   │   ├── Rhythm.*            # the guide rhythm: clicks and drum grooves, synthesised
 │   │   └── LoopUtils.h         # sample-rate conversion of a loop, waveform overview
 │   ├── groovebox/              # Rhythmic Acid's engine (plain C++17, no JUCE)
-│   │   └── GrooveboxEngine.*   # channels, clock, test pattern, key zones, outputs, sidechain level
+│   │   ├── Channels.*          # channels, their sound parameters and units
+│   │   ├── Pattern.*           # banks, patterns, tracks, steps, locks; Euclid; saving
+│   │   ├── Sequencer.*         # patterns + clock -> the notes of one block
+│   │   └── GrooveboxEngine.*   # clock, sequencer, key zones, voices, outputs, sidechain level
 │   ├── art/                    # one SVG artwork per amp (generated, embedded into the plugins)
 │   ├── plugin/                 # AmpProcessorBase, PedalProcessor, PedalboardProcessor, LooperProcessor, RhythmicAcidProcessor
 │   └── ui/                     # look-and-feel, knobs, switches, cab panel, pedal, board, looper and Rhythmic Acid editors
@@ -174,29 +177,50 @@ threads all the time, so its parts are split strictly by thread:
 
 ## Rhythmic Acid (the groovebox)
 
-Rhythmic Acid is built in phases; phase 0 is a host test build that fixes the
-frame everything else plugs into.
+Rhythmic Acid is built in phases (see its manual). The parts so far:
 
-- **`groovebox::Engine`** (plain C++17, `shared/groovebox`) owns the 12
-  channels (8 used in v1), the clock (the host's transport, or an own clock
-  when the transport is stopped or there is no host), the test pattern, the
-  default key zones that turn MIDI notes into channels and pitches, and the
-  routing: every channel writes either to its own stereo pair or, when it has
-  none, to the main mix. Events (steps and notes) are played in time order
-  with the audio rendered between them, so the output is identical whatever
-  the block size. Steps are found from the host's position each block, and
-  the last step played is remembered, so host rounding never doubles or
-  loses one. The sidechain is read before any output is written, because in
-  a plugin its buffers are the same as the main output's. The test tones are
-  placeholders for the machines of phase 2.
+- **`groovebox::Channels`** defines the 12 channels (8 used in v1) and their
+  sound parameters. Sound parameters are normalised everywhere (host
+  parameters, parameter locks, the engine), and the conversions to real units
+  live in `Channels.cpp`, so the plugin's parameters and the engine always
+  agree. Parameter numbers are stored in patterns: only append.
+- **`groovebox::Pattern`**: a `Bank` of 16 patterns, a `Track` per channel
+  (up to 128 steps, its own length and speed), `Step`s with note, velocity,
+  length, probability, micro timing, retrigs, accent, slide and up to four
+  parameter locks. A bank is about 600 KB, so it lives on the heap.
+  `serialise()` / `deserialise()` store only the steps that differ from a
+  blank one.
+- **`groovebox::Sequencer`** turns a bank and the clock into the notes of one
+  block. Consecutive blocks are joined into one timeline, and every note gets
+  its sample from a single rule (`sampleOf()`), so each note falls into
+  exactly one block whatever the block sizes, even when it lies on half a
+  sample (44.1 kHz at 120 BPM). A jump on the timeline (the host relocates or
+  loops) ends the notes still sounding and restarts from the bar the new
+  position is in; a tempo change re-anchors the rule. Pattern changes wait for
+  the playing pattern's change length. Probability is a hash of the step's
+  place on the timeline. Note-offs carry their note-on's id, so the end of an
+  earlier note never cuts a newer one. Nothing allocates (events are sorted by
+  insertion sort).
+- **`groovebox::Engine`** owns the clock (the host's transport, or an own
+  clock), the sequencer, the default key zones for MIDI notes, the voices and
+  the routing: every channel writes either to its own stereo pair or, when it
+  has none, to the main mix. A note's parameter locks replace the channel's
+  settings for that note only. The sidechain is read before any output is
+  written, because in a plugin its buffers are the same as the main output's.
+  The test tones are placeholders for the machines of phase 2.
 - **`RhythmicAcidProcessor`** is an instrument with 13 stereo outputs (main +
   12 channels) and a sidechain input, which it marks as an auxiliary input for
-  VST3 hosts (`getPluginHasMainInput()` returns false). Its parameter IDs
-  (`ch1_level` ... `ch12_out`, `master`, `tempo`) and its buses are final.
-  The computer keyboard reaches the audio thread through a small FIFO;
-  the MIDI out test sends note-offs across blocks.
-- **`RhythmicAcidEditor`** is the phase 0 test panel. It reads the processor
-  30 times a second and never touches the engine.
+  VST3 hosts (`getPluginHasMainInput()` returns false). The message thread
+  owns the bank (edits go through `editPattern()`); every change is published
+  as a fresh copy through an atomic pointer, and the bank the audio thread
+  lets go of is handed back through a second one and freed on the message
+  thread, so the audio thread never locks or frees. The audio thread takes a
+  new bank only once the previous one has been collected. MIDI program
+  changes choose the pattern at once and the Pattern parameter follows. The
+  state is the parameter XML plus the bank (base64).
+- **`RhythmicAcidEditor`** is the working panel until phase 5. It keeps a copy
+  of the pattern it edits and refreshes it 30 times a second; it never
+  touches the engine.
 
 `oap_add_plugin` takes `SYNTH`, `MIDI_INPUT`, `MIDI_OUTPUT` and
 `KEYBOARD_FOCUS` for instruments like this one.
@@ -254,11 +278,14 @@ frame everything else plugs into.
   time signature, memory limits, and copying / loading / resizing the loop
   from another thread while audio runs, starts and stops) and the loop
   helpers. `oap_dsp_tests --only looper` runs just these.
-- `GrooveboxTests.cpp`: Rhythmic Acid's engine (steps on the exact sample at
-  any block size, odd tempos and sample rates, transport stops and loops,
-  host rounding, the own clock, outputs and the fallback to the main mix,
-  mute, pan and levels, MIDI notes through the key zones, the sidechain,
-  silence). `oap_dsp_tests --only groovebox` runs just these.
+- `GrooveboxTests.cpp` and `SequencerTests.cpp`: Rhythmic Acid's engine and
+  sequencer (steps on the exact sample at any block size and on half samples,
+  odd tempos and sample rates, swing, micro timing, retrigs, probability,
+  polymeters and speeds, pattern changes on the bar, transport stops, loops
+  and jumps, slides, parameter locks reaching only their note, the own clock,
+  outputs and the fallback to the main mix, MIDI notes through the key zones,
+  the sidechain, silence, Euclidean rhythms and saving banks).
+  `oap_dsp_tests --only groovebox` runs just these.
 
 `oap_plugin_tests` (`PluginTests.cpp`) tests the plugin layer: it runs the
 Looper like a host does, with its audio on a separate thread, and checks the
@@ -268,8 +295,9 @@ and time signature, the auto loop, switches mapped to parameters, bus
 layouts and the editor. `RhythmicAcidPluginTests.cpp` checks Rhythmic Acid
 as a host sees it: buses and parameters, a channel moving to its own output
 and back to the main mix when the host switches that output off, MIDI in,
-the MIDI out test, the computer keyboard, the own clock, the sidechain, the
-saved state and the editor (`oap_plugin_tests --only rhythmicacid`).
+the MIDI out test, program changes, the computer keyboard, the own clock, the
+sidechain, editing patterns while audio runs, pattern changes on the bar, the
+saved state with its patterns, and the editor (`oap_plugin_tests --only rhythmicacid`).
 
 Run them after every change to the DSP or to a processor. For host-level testing,
 [pluginval](https://github.com/Tracktion/pluginval) is recommended:

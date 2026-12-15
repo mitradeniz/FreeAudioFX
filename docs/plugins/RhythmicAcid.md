@@ -1,6 +1,6 @@
 # OAP Rhythmic Acid (in development)
 
-<p align="center"><img src="../assets/rhythmic-acid-phase0.png" width="100%" alt="OAP Rhythmic Acid's phase 0 test panel while a DAW plays it: the clock, eight channel outputs, the sidechain meter, MIDI and the computer keyboard"></p>
+<p align="center"><img src="../assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid's working panel: the 16 patterns, eight channels with their outputs, the step sequencer with an acid line, the step inspector with parameter locks, and the sidechain, MIDI and computer keyboard checks"></p>
 
 Rhythmic Acid will be the collection's groovebox: a sequencer, drum machines,
 an acid line, a bass, a space pad and a sampler in one instrument, made for
@@ -10,21 +10,22 @@ play and answer it (**funny mode**), and fit its rhythm to yours (**sync
 mode**).
 
 > [!NOTE]
-> This is **phase 0**, a host test build. It plays simple test tones, not the
-> finished sounds. It is there to find out what each DAW does with a
-> groovebox (separate outputs, a sidechain input, MIDI in and out, keys from
-> the computer keyboard) before the real machines are built on top of it.
+> Rhythmic Acid is built in phases. **The sequencer works** (phase 1), but the
+> channels still play simple test tones: the real drum machines, acid line,
+> bass and pad come in phase 2. The panel is a working panel; the finished
+> one comes in phase 5.
 
 - [What is already fixed](#what-is-already-fixed)
-- [The test panel](#the-test-panel)
+- [The sequencer](#the-sequencer)
+- [The working panel](#the-working-panel)
 - [Notes and keys](#notes-and-keys)
 - [Testing it in your DAW](#testing-it-in-your-daw)
 - [What comes next](#what-comes-next)
 
 ## What is already fixed
 
-These parts will not change any more, so projects you make with the test
-build keep their routing and automation:
+These parts will not change any more, so projects you make now keep their
+routing, automation and patterns:
 
 - **12 channels.** Version 1 uses eight: KICK, SNARE, HATS, PERC, ACID, BASS,
   PAD and SAMPLER. Channels 9-12 are kept for later machines.
@@ -33,18 +34,43 @@ build keep their routing and automation:
   and your DAW has that output switched on.
 - **One sidechain input** (stereo or mono): the input funny mode will listen to.
 - **MIDI in and MIDI out.**
-- **Parameters:** Level, Pan, Mute and Output for each of the 12 channels,
-  then Master Level and Tempo (the tempo of the own clock when the DAW gives
-  none).
+- **Parameters:** Level, Pan, Tune, Decay, Mute and Output for each of the 12
+  channels, then Master Level, Tempo (the tempo of the own clock when the DAW
+  gives none) and **Pattern**.
+- **Patterns** are saved with your project.
 
-## The test panel
+## The sequencer
 
-| Part | What it shows |
+- **16 patterns** (A01-A16). A01 holds a demo groove, A16 a channel test
+  (every channel once per bar on its own step); the others start empty.
+- **A track per channel**, up to **128 steps** long. Tracks loop on their own
+  length, so a 3-step perc against a 16-step kick drifts (polymeters), and
+  each track has a **speed**: 1/8x, 1/4x, 1/2x, 3/4x, 1x, 3/2x or 2x.
+- **Every step** has a note, a velocity, a length, a **probability**, **micro
+  timing** (up to half a step early or late), up to seven **retrigs** (1/32 to
+  1/128 apart), an **accent** and a **slide** (the note is held into the next
+  one).
+- **Parameter locks:** up to four sound settings (Level, Pan, Tune, Decay) for
+  one step only. The next step plays with the channel's own settings again.
+- **Swing** per pattern (50-75%), and **Euclidean rhythms**: spread any number
+  of hits as evenly as possible over a number of steps, and rotate them.
+- **Changing pattern** (with the Pattern parameter, the panel, or MIDI program
+  changes 1-16) waits for the end of the bar, so the music never stumbles.
+  With the transport stopped it changes straight away.
+- Everything is **sample-accurate** and plays the same whatever your DAW's
+  buffer size; a step with 50% probability makes the same choice every time
+  the song plays.
+
+## The working panel
+
+| Part | What it does |
 | --- | --- |
-| **Clock** | Whether the DAW's transport, the own clock or nothing is running, the tempo and where in the bar it is. The 16 steps show the **test pattern**: every channel plays once per bar on its own step (KICK on 1, SNARE on 3 ... SAMPLER on 15), so each output can be told apart. **PLAY OWN CLOCK** runs the pattern without the DAW's transport (in the standalone app, or with the DAW stopped). |
-| **Outputs** | A light for each channel when it plays, and where it goes: *MAIN*, *OWN OUTPUT*, or *MAIN (OFF)* when the channel wants its own output but the DAW has it switched off. **OWN** sends a channel to its own output, **M** mutes it. |
+| **Clock and patterns** | **PLAY OWN CLOCK** runs the sequencer without the DAW's transport (standalone app, or DAW stopped). The 16 pattern buttons choose a pattern: the playing one is lit, the next one blinks until the bar ends, the one you edit has a white frame. |
+| **Channels** | A light for each channel when it plays, where it goes (*MAIN*, *OWN OUTPUT*, or *MAIN (OFF)* when the DAW has that output switched off), **OWN** and mute (**M**). Click a channel to edit its track. |
+| **Sequencer** | 16 step buttons, and pages 1-8 for longer tracks. Click a step to set or clear it, shift-click to only select it. **LENGTH**, **SPEED**, **CLEAR**, **EUCLID** (pulses, steps, rotation) and **SWING**. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
+| **Step** | The selected step: trig, accent, slide, note, velocity, length, probability, micro timing, retrigs and their rate. Under **PARAMETER LOCKS**, moving a slider locks that setting for this step; **LOCK** switches a lock off and on. |
 | **Sidechain input** | *input is off*, *on, silent* or *signal*, with a meter. |
-| **MIDI** | The last note received. **SEND TEST NOTES** sends a note on every step of the test pattern, on MIDI channels 1-8 (one per channel). |
+| **MIDI** | The last note received. **SEND MIDI** sends what the sequencer plays, on MIDI channels 1-8 (one per channel). |
 | **Computer keyboard** | Whether keys reach the plugin, and the last key pressed. |
 
 ## Notes and keys
@@ -71,15 +97,16 @@ Ctrl are left to the DAW.
 ## Testing it in your DAW
 
 1. **Outputs.** Load **OAP Rhythmic Acid** on an instrument (MIDI) track and
-   start the transport: you hear the test pattern on that track. Click **OWN**
+   start the transport: the demo groove plays on that track. Click **OWN**
    on KICK, then give the kick output a track of its own in your DAW (see the
-   table). The kick should now play only there.
+   table). The kick should now play only there. Pattern A16 plays every
+   channel once per bar, which makes each output easy to tell apart.
 2. **Sidechain.** Send an audio track (your guitar, say) to the plugin's
    sidechain input. The meter should move.
 3. **MIDI in.** Play notes from a MIDI keyboard or your DAW's own on-screen or
    computer keyboard. The MIDI panel shows them.
-4. **MIDI out.** Switch on **SEND TEST NOTES**, take the MIDI coming out of
-   the Rhythmic Acid track on a second MIDI track, and put any instrument there.
+4. **MIDI out.** Switch on **SEND MIDI**, take the MIDI coming out of the
+   Rhythmic Acid track on a second MIDI track, and put any instrument there.
 5. **Computer keyboard.** Click the panel and press keys. Note which ones your
    DAW keeps for itself (Space usually starts the DAW's transport).
 6. **Standalone.** Open the app and click **PLAY OWN CLOCK**. Here the
@@ -87,8 +114,8 @@ Ctrl are left to the DAW.
 
 | DAW | A track for one output | Sidechain | MIDI out |
 | --- | --- | --- | --- |
-| **Ableton Live** | On an audio track, set *Audio From* to the Rhythmic Acid track, then pick the output (for example *Kick*) in the chooser below it. | Phase 0 checks how Live offers it for instruments. | On a MIDI track, set *MIDI From* to the Rhythmic Acid track; phase 0 checks that the plugin's MIDI shows up there. |
-| **Logic Pro** | Load the plugin's *Multi Output* version, then add aux channels with the **+** on the instrument's channel strip in the mixer. | The *Side Chain* menu in the plugin window's header, where Logic offers one. | As far as we know, Logic does not route MIDI from instrument plugins to other tracks; phase 0 checks it. |
+| **Ableton Live** | On an audio track, set *Audio From* to the Rhythmic Acid track, then pick the output (for example *Kick*) in the chooser below it. | Still to be checked: how Live offers it for instruments. | On a MIDI track, set *MIDI From* to the Rhythmic Acid track; still to be checked that the plugin's MIDI shows up there. |
+| **Logic Pro** | Load the plugin's *Multi Output* version, then add aux channels with the **+** on the instrument's channel strip in the mixer. | The *Side Chain* menu in the plugin window's header, where Logic offers one. | As far as we know, Logic does not route MIDI from instrument plugins to other tracks; still to be checked. |
 | **REAPER** | Use the plugin's pin connector (the I/O button) to send outputs to more track channels, then route those channels to other tracks. | Send audio to the track and connect it to the plugin's sidechain pins in the pin connector. | MIDI from the plugin goes on down the FX chain and through the track's MIDI sends. |
 | **Other DAWs** | Look up "multi-output instruments" in your DAW's manual. | Look up "sidechain" for instruments. | Look up "MIDI output from plugins". |
 
@@ -99,12 +126,14 @@ results decide how the finished panel and routing will work.
 
 | Phase | What it brings |
 | --- | --- |
-| 0 | Host test build (this one) |
-| 1 | The sequencer: 16-128 steps, parameter locks, probability, swing, patterns and scenes |
-| 2 | The channels and their machines: four drum machines, the acid line, the bass, the space pad |
+| 0 | Host checks: outputs, sidechain, MIDI, keys (done) |
+| 1 | The sequencer (done) |
+| 2 | The channels and their machines: four drum machines, the acid line, the bass, the space pad; a filter, drive, envelope and two LFOs on every channel |
 | 3 | The sampler: slices, pitch, reverse, recording from the input |
-| 4 | Effects and the mix: delay, reverb, drive, sidechain ducking |
-| 5 | The real panel, MIDI learn, scale lock and the key map (on top of the panel, and as a full page) |
+| 4 | Effects and the mix: delay, reverb, sidechain ducking, master compressor, solo |
+| 5 | The real panel, MIDI learn, scale lock, live recording that fits your timing (sync mode), presets, and the key map (on top of the panel, and as a full page) |
 | **1.0** | **The first release** |
-| 6 | Funny mode and sync mode: listening to your instrument |
-| 7-11 | Performance tools, rave, sci-fi and space machines, external MIDI devices, MIDI clock and Ableton Link |
+| 6 | Funny mode: listening to your instrument; locking to an outside tempo |
+| 7 | Performance: scenes and crossfader, XY pad, stutter, tape stop, build-ups, song mode, random acid lines |
+| 8-10 | Rave, sci-fi and space machines and effects |
+| 11 | External gear: MIDI out and thru, MIDI clock, Ableton Link, CV/gate |
