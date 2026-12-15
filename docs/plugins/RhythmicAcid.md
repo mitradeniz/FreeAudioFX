@@ -1,6 +1,6 @@
 # OAP Rhythmic Acid (in development)
 
-<p align="center"><img src="../assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid's working panel: the 16 patterns, eight channels with their outputs, the step sequencer with an acid line, the step inspector with parameter locks, and the sidechain, MIDI and computer keyboard checks"></p>
+<p align="center"><img src="../assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid's working panel: the 16 patterns, eight channels with their outputs, the step sequencer with an acid line, the step inspector with parameter locks, and the acid channel's sound settings"></p>
 
 Rhythmic Acid will be the collection's groovebox: a sequencer, drum machines,
 an acid line, a bass, a space pad and a sampler in one instrument, made for
@@ -10,13 +10,15 @@ play and answer it (**funny mode**), and fit its rhythm to yours (**sync
 mode**).
 
 > [!NOTE]
-> Rhythmic Acid is built in phases. **The sequencer works** (phase 1), but the
-> channels still play simple test tones: the real drum machines, acid line,
-> bass and pad come in phase 2. The panel is a working panel; the finished
-> one comes in phase 5.
+> Rhythmic Acid is built in phases. **The sequencer and the sound machines
+> work** (phases 1 and 2); the sampler channel still plays a simple tone until
+> phase 3, and effects and the mix come in phase 4. The panel is a working
+> panel; the finished one comes in phase 5.
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
+- [The machines](#the-machines)
+- [The channel strip](#the-channel-strip)
 - [The working panel](#the-working-panel)
 - [Notes and keys](#notes-and-keys)
 - [Testing it in your DAW](#testing-it-in-your-daw)
@@ -34,9 +36,10 @@ routing, automation and patterns:
   and your DAW has that output switched on.
 - **One sidechain input** (stereo or mono): the input funny mode will listen to.
 - **MIDI in and MIDI out.**
-- **Parameters:** Level, Pan, Tune, Decay, Mute and Output for each of the 12
-  channels, then Master Level, Tempo (the tempo of the own clock when the DAW
-  gives none) and **Pattern**.
+- **Parameters:** for each of the 12 channels its 20 sound settings (below),
+  Mute and Output; then Master Level, Tempo (the tempo of the own clock when
+  the DAW gives none) and **Pattern**. Every one can be automated, and every
+  sound setting can also be locked on a step.
 - **Patterns** are saved with your project.
 
 ## The sequencer
@@ -50,7 +53,7 @@ routing, automation and patterns:
   timing** (up to half a step early or late), up to seven **retrigs** (1/32 to
   1/128 apart), an **accent** and a **slide** (the note is held into the next
   one).
-- **Parameter locks:** up to four sound settings (Level, Pan, Tune, Decay) for
+- **Parameter locks:** up to four sound settings (any of the channel's 20) for
   one step only. The next step plays with the channel's own settings again.
 - **Swing** per pattern (50-75%), and **Euclidean rhythms**: spread any number
   of hits as evenly as possible over a number of steps, and rotate them.
@@ -61,6 +64,44 @@ routing, automation and patterns:
   buffer size; a step with 50% probability makes the same choice every time
   the song plays.
 
+## The machines
+
+Every channel has its own machine. They are original designs; the classic
+machines are only a guide to the kind of sound. **Color** and **Shape** do
+something different on each:
+
+| Channel | Machine | Color | Shape |
+| --- | --- | --- | --- |
+| KICK | A sine whose pitch falls fast, with a click on top | **Click** | **Punch** (how far the pitch falls) |
+| SNARE | Two tuned heads and a burst of filtered noise | **Noise** (heads or noise) | **Snap** (how long the noise lasts) |
+| HATS | Six detuned square waves and noise through a band-pass; a new hit cuts the last | **Tone** | **Open** (closed to open) |
+| PERC | Two-operator FM: toms, bells, wood | **Ratio** of the modulator | **FM** amount |
+| ACID | Saw or square into a resonant ladder filter (run at twice the sample rate), swept by an envelope; slides glide without starting the envelope again; accents open the filter further and build up over a run of accents | **Wave** (saw to square) | **Growl** (drive into the filter) |
+| BASS | Mono synth: a saw, a second detuned saw and a square sub an octave down; glides on slides | **Sub** | **Detune** (towards a reese) |
+| PAD | Eight voices of two detuned oscillators, saw or slowly moving pulse, with a stereo chorus | **Pulse** | **Spread** |
+| SAMPLER | A plucked tone until the sampler arrives in phase 3 | | |
+
+**Tune** shifts a channel by up to two octaves; the steps' notes play the
+drums at other pitches too (a kick on C1 is its normal pitch). **Decay**
+lengthens or shortens the sound, **Attack** fades it in, **Accent** sets how
+much an accented step adds and **Glide** how long a slide takes.
+
+## The channel strip
+
+After the machine, every channel has:
+
+- a **filter**: low-pass 24 or 12 dB, band-pass or high-pass, with
+  **Cutoff** and **Resonance**, and a filter envelope (**Env Mod**) that
+  opens it on every note (the acid line uses its own ladder filter instead),
+- **Drive**,
+- two **LFOs**, locked to the tempo (1/32 note to 16 bars): LFO 1 a smooth
+  sine, LFO 2 a random step on every cycle. Each goes to the pitch, the
+  cutoff, the level, the pan or the colour, as deep as **LFO Depth** says,
+- **Level** and **Pan**.
+
+Sound settings are read every 32 samples, counted from the start of the
+song, so a pattern renders the same at any buffer size.
+
 ## The working panel
 
 | Part | What it does |
@@ -68,10 +109,9 @@ routing, automation and patterns:
 | **Clock and patterns** | **PLAY OWN CLOCK** runs the sequencer without the DAW's transport (standalone app, or DAW stopped). The 16 pattern buttons choose a pattern: the playing one is lit, the next one blinks until the bar ends, the one you edit has a white frame. |
 | **Channels** | A light for each channel when it plays, where it goes (*MAIN*, *OWN OUTPUT*, or *MAIN (OFF)* when the DAW has that output switched off), **OWN** and mute (**M**). Click a channel to edit its track. |
 | **Sequencer** | 16 step buttons, and pages 1-8 for longer tracks. Click a step to set or clear it, shift-click to only select it. **LENGTH**, **SPEED**, **CLEAR**, **EUCLID** (pulses, steps, rotation) and **SWING**. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
-| **Step** | The selected step: trig, accent, slide, note, velocity, length, probability, micro timing, retrigs and their rate. Under **PARAMETER LOCKS**, moving a slider locks that setting for this step; **LOCK** switches a lock off and on. |
-| **Sidechain input** | *input is off*, *on, silent* or *signal*, with a meter. |
-| **MIDI** | The last note received. **SEND MIDI** sends what the sequencer plays, on MIDI channels 1-8 (one per channel). |
-| **Computer keyboard** | Whether keys reach the plugin, and the last key pressed. |
+| **Step** | The selected step: trig, accent, slide, note, velocity, length, probability, micro timing, retrigs and their rate. Under **PARAMETER LOCKS**, four slots: choose a setting in a slot, then set its value for this step (choose "-" to remove the lock). |
+| **Sound** | All 20 sound settings of the selected channel. |
+| **Top line** | The host checks: the sidechain level, the last MIDI note in, how many notes went out, whether keys reach the plugin and the last key. **SEND MIDI** sends what the sequencer plays, on MIDI channels 1-8 (one per channel). |
 
 ## Notes and keys
 
@@ -128,7 +168,7 @@ results decide how the finished panel and routing will work.
 | --- | --- |
 | 0 | Host checks: outputs, sidechain, MIDI, keys (done) |
 | 1 | The sequencer (done) |
-| 2 | The channels and their machines: four drum machines, the acid line, the bass, the space pad; a filter, drive, envelope and two LFOs on every channel |
+| 2 | The channels and their machines: four drum machines, the acid line, the bass, the space pad; a filter, drive, envelope and two LFOs on every channel (done) |
 | 3 | The sampler: slices, pitch, reverse, recording from the input |
 | 4 | Effects and the mix: delay, reverb, sidechain ducking, master compressor, solo |
 | 5 | The real panel, MIDI learn, scale lock, live recording that fits your timing (sync mode), presets, and the key map (on top of the panel, and as a full page) |

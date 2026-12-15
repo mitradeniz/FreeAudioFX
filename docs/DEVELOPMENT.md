@@ -35,7 +35,9 @@ FreeAudioFX/
 │   │   ├── Channels.*          # channels, their sound parameters and units
 │   │   ├── Pattern.*           # banks, patterns, tracks, steps, locks; Euclid; saving
 │   │   ├── Sequencer.*         # patterns + clock -> the notes of one block
-│   │   └── GrooveboxEngine.*   # clock, sequencer, key zones, voices, outputs, sidechain level
+│   │   ├── Machines.*          # kick, snare, hats, FM perc, acid, bass, pad (+ a placeholder for the sampler)
+│   │   ├── SynthDsp.h          # band-limited oscillators, ladder filter, envelopes, noise
+│   │   └── GrooveboxEngine.*   # clock, sequencer, key zones, channel strips, outputs, sidechain level
 │   ├── art/                    # one SVG artwork per amp (generated, embedded into the plugins)
 │   ├── plugin/                 # AmpProcessorBase, PedalProcessor, PedalboardProcessor, LooperProcessor, RhythmicAcidProcessor
 │   └── ui/                     # look-and-feel, knobs, switches, cab panel, pedal, board, looper and Rhythmic Acid editors
@@ -201,13 +203,23 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   place on the timeline. Note-offs carry their note-on's id, so the end of an
   earlier note never cuts a newer one. Nothing allocates (events are sorted by
   insertion sort).
+- **`groovebox::Machine`**s make the raw sound of a note (one per channel,
+  created once, allocation only in `prepare()`). Mono machines end a note only
+  when the note-off carries its id; slides reach them as `legato` note-ons
+  (from the step's slide flag, or overlapping live keys).
 - **`groovebox::Engine`** owns the clock (the host's transport, or an own
-  clock), the sequencer, the default key zones for MIDI notes, the voices and
-  the routing: every channel writes either to its own stereo pair or, when it
-  has none, to the main mix. A note's parameter locks replace the channel's
-  settings for that note only. The sidechain is read before any output is
-  written, because in a plugin its buffers are the same as the main output's.
-  The test tones are placeholders for the machines of phase 2.
+  clock), the sequencer, the default key zones for MIDI notes and a channel
+  strip per channel: machine, filter (with envelope), drive, a DC blocker,
+  level and pan, and the routing (every channel writes either to its own
+  stereo pair or, when it has none, to the main mix). Sound settings
+  (parameters, a note's locks, two tempo-locked LFOs) are turned into
+  `MachineControls` every 32 samples counted from `prepare()`, and whatever
+  changes inside a slice is smoothed per sample; machines and strips decide
+  to fall silent per sample. Together that keeps the output the same at any
+  block size, which the tests check sample by sample. A note's parameter
+  locks replace the channel's settings for that note only. The sidechain is
+  read before any output is written, because in a plugin its buffers are the
+  same as the main output's. Levels leave 3 dB of headroom for the mix.
 - **`RhythmicAcidProcessor`** is an instrument with 13 stereo outputs (main +
   12 channels) and a sidechain input, which it marks as an auxiliary input for
   VST3 hosts (`getPluginHasMainInput()` returns false). The message thread
@@ -278,13 +290,16 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   time signature, memory limits, and copying / loading / resizing the loop
   from another thread while audio runs, starts and stops) and the loop
   helpers. `oap_dsp_tests --only looper` runs just these.
-- `GrooveboxTests.cpp` and `SequencerTests.cpp`: Rhythmic Acid's engine and
-  sequencer (steps on the exact sample at any block size and on half samples,
+- `GrooveboxTests.cpp`, `SequencerTests.cpp` and `MachineTests.cpp`:
+  Rhythmic Acid's engine, sequencer and machines (steps on the exact sample at any block size and on half samples,
   odd tempos and sample rates, swing, micro timing, retrigs, probability,
   polymeters and speeds, pattern changes on the bar, transport stops, loops
   and jumps, slides, parameter locks reaching only their note, the own clock,
   outputs and the fallback to the main mix, MIDI notes through the key zones,
-  the sidechain, silence, Euclidean rhythms and saving banks).
+  the sidechain, silence, Euclidean rhythms and saving banks; every machine
+  sounding and falling exactly silent, wild settings, acid pitch, slides and
+  accents, kick pitch drop, open hats, the pad's chord and chorus, filter
+  types, drive, both LFOs, and CPU).
   `oap_dsp_tests --only groovebox` runs just these.
 
 `oap_plugin_tests` (`PluginTests.cpp`) tests the plugin layer: it runs the

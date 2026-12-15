@@ -8,6 +8,6 @@
 | [Pedals](Pedals.md) | 12 everyday pedals and 8 advanced pedals |
 | [Pedalboard](Pedalboard.md) | OAP Pedalboard: eight slots for every pedal |
 | [Looper](Looper.md) | OAP Looper: record, overdub and undo, in time with your project |
-| [Rhythmic Acid](RhythmicAcid.md) | OAP Rhythmic Acid: acid and rave groovebox (in development: the sequencer works, the sounds are placeholders) |
+| [Rhythmic Acid](RhythmicAcid.md) | OAP Rhythmic Acid: acid and rave groovebox (in development: sequencer and machines work) |
 
 New to plugins? Start with **[Using the plugins in your DAW](../DAWS.md)**.
