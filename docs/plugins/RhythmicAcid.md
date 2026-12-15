@@ -10,15 +10,16 @@ play and answer it (**funny mode**), and fit its rhythm to yours (**sync
 mode**).
 
 > [!NOTE]
-> Rhythmic Acid is built in phases. **The sequencer, the sound machines and
-> the sampler work** (phases 1-3); effects and the mix come in phase 4. The
-> panel is a working panel; the finished one comes in phase 5.
+> Rhythmic Acid is built in phases. **The sequencer, the sound machines, the
+> sampler and the mix work** (phases 1-4). The panel is a working panel; the
+> finished one comes in phase 5.
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
 - [The machines](#the-machines)
 - [The channel strip](#the-channel-strip)
 - [The sampler](#the-sampler)
+- [The mix](#the-mix)
 - [The working panel](#the-working-panel)
 - [Notes and keys](#notes-and-keys)
 - [Testing it in your DAW](#testing-it-in-your-daw)
@@ -36,10 +37,11 @@ routing, automation and patterns:
   and your DAW has that output switched on.
 - **One sidechain input** (stereo or mono): the input funny mode will listen to.
 - **MIDI in and MIDI out.**
-- **Parameters:** for each of the 12 channels its 20 sound settings (below),
-  Mute and Output; then Master Level, Tempo (the tempo of the own clock when
-  the DAW gives none) and **Pattern**. Every one can be automated, and every
-  sound setting can also be locked on a step.
+- **Parameters:** for each of the 12 channels its 23 sound settings (below),
+  Mute, Output and Solo; then Master Level, Tempo (the tempo of the own clock
+  when the DAW gives none), **Pattern**, and the mix's 15 settings. Every one
+  can be automated, and every sound setting can also be locked on a step
+  (a single snare hit into the reverb, say).
 - **Patterns** are saved with your project, and so is the **sample** (as
   lossless FLAC inside the project).
 
@@ -98,7 +100,8 @@ After the machine, every channel has:
 - two **LFOs**, locked to the tempo (1/32 note to 16 bars): LFO 1 a smooth
   sine, LFO 2 a random step on every cycle. Each goes to the pitch, the
   cutoff, the level, the pan or the colour, as deep as **LFO Depth** says,
-- **Level** and **Pan**.
+- **Level** and **Pan**,
+- **Delay** and **Reverb** sends and **Duck** (see [The mix](#the-mix)).
 
 Sound settings are read every 32 samples, counted from the start of the
 song, so a pattern renders the same at any buffer size.
@@ -136,16 +139,53 @@ into 16 slices.
   Press the button again to stop, or to cancel while it waits for the bar.
   The recording becomes the new sample.
 
+## The mix
+
+Every channel on the main mix can send to two effects, made from the
+collection's own pedals and run 100 % wet:
+
+- **Delay:** *Digital*, *Analog*, *Ping-Pong* (repeats bounce left and right)
+  or *Tape* (a tape echo with wow and flutter). The time follows the tempo:
+  1/2 to 1/16, dotted and triplet. **Feedback** and **Tone**.
+- **Reverb:** *Room*, *Hall*, *Plate*, *Spring* or *Shimmer* (a tail that
+  rises an octave). **Decay** and **Tone**.
+
+A channel's **Delay** and **Reverb** knobs (in SOUND) set how much it sends.
+They start at a little delay on the acid line and the perc, and reverb on the
+pad and the snare. A channel on its **own output** is dry: it sends nothing,
+so you can add your DAW's effects to it instead.
+
+- **Duck** is sidechain ducking from the kick: every kick pushes the channel
+  down, and it comes back within **Release** (the classic pump). It starts on
+  for the bass and the pad. Nothing is analysed: the kick's notes drive it, so
+  it is exact and costs nothing.
+- **Solo** (**S** on each channel) leaves only the soloed channels playing,
+  and sends MIDI out only for them.
+- **Compressor:** one knob of glue for the main mix (0 = off).
+- **Limiter:** keeps the main mix under -0.2 dBFS (on by default; it adds no
+  latency and does nothing until the mix gets that loud).
+- **Input:** the sidechain input as a channel of its own: **Level** and
+  **Pan** put it into the main mix (off by default, so nothing is doubled),
+  **Delay** and **Reverb** send it to the effects even with its level at zero
+  (play your guitar through Rhythmic Acid's reverb only), and **Duck** lets the
+  kick push it down too.
+
+The effects rest when nothing has reached them for a second, and they wake
+on the very sample that reaches them, so they cost nothing while unused and
+render the same at any buffer size.
+
+<p align="center"><img src="../assets/rhythmic-acid-mix.png" width="100%" alt="Rhythmic Acid with the pad selected (its Delay, Reverb and Duck knobs in SOUND) and the MIX strip: ping-pong delay at a dotted eighth, hall reverb, duck release, compressor, limiter and the input channel"></p>
+
 ## The working panel
 
 | Part | What it does |
 | --- | --- |
 | **Clock and patterns** | **PLAY OWN CLOCK** runs the sequencer without the DAW's transport (standalone app, or DAW stopped). The 16 pattern buttons choose a pattern: the playing one is lit, the next one blinks until the bar ends, the one you edit has a white frame. |
-| **Channels** | A light for each channel when it plays, where it goes (*MAIN*, *OWN OUTPUT*, or *MAIN (OFF)* when the DAW has that output switched off), **OWN** and mute (**M**). Click a channel to edit its track. |
+| **Channels** | A light for each channel when it plays, where it goes (*MAIN*, *OWN OUTPUT*, or *MAIN (OFF)* when the DAW has that output switched off), **OWN**, solo (**S**) and mute (**M**). Click a channel to edit its track. |
 | **Sequencer** | 16 step buttons, and pages 1-8 for longer tracks. Click a step to set or clear it, shift-click to only select it. **LENGTH**, **SPEED**, **CLEAR**, **EUCLID** (pulses, steps, rotation) and **SWING**. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
 | **Step** | The selected step: trig, accent, slide, note, velocity, length, probability, micro timing, retrigs and their rate. Under **PARAMETER LOCKS**, four slots: choose a setting in a slot, then set its value for this step (choose "-" to remove the lock). |
-| **Sound** | All 20 sound settings of the selected channel. |
-| **Sampler** | The sample's waveform with its slices, and the sampler's buttons (see [The sampler](#the-sampler)). |
+| **Sound** | All 23 sound settings of the selected channel. |
+| **Sampler / Mix** | The bottom strip shows either the sampler (the sample's waveform with its slices, and the sampler's buttons) or the mix (delay, reverb, duck release, compressor, limiter, input channel). Switch with **SAMPLER** and **MIX**. |
 | **Top line** | The host checks: the sidechain level, the last MIDI note in, how many notes went out, whether keys reach the plugin and the last key. **SEND MIDI** sends what the sequencer plays, on MIDI channels 1-8 (one per channel). |
 
 ## Notes and keys
@@ -208,7 +248,7 @@ results decide how the finished panel and routing will work.
 | 1 | The sequencer (done) |
 | 2 | The channels and their machines: four drum machines, the acid line, the bass, the space pad; a filter, drive, envelope and two LFOs on every channel (done) |
 | 3 | The sampler: slices, pitch, reverse, Lo-Fi, time-stretch, loading, recording from the input, resampling (done) |
-| 4 | Effects and the mix: delay, reverb, sidechain ducking, master compressor, solo |
+| 4 | The mix: delay and reverb sends (with tape delay and shimmer), sidechain ducking from the kick, solo, the input channel, compressor and limiter (done) |
 | 5 | The real panel, MIDI learn, scale lock, live recording that fits your timing (sync mode), presets, and the key map (on top of the panel, and as a full page) |
 | **1.0** | **The first release** |
 | 6 | Funny mode: listening to your instrument; locking to an outside tempo |

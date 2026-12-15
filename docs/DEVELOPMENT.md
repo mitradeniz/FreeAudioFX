@@ -37,8 +37,9 @@ FreeAudioFX/
 │   │   ├── Sequencer.*         # patterns + clock -> the notes of one block
 │   │   ├── Machines.*          # kick, snare, hats, FM perc, acid, bass, pad, sampler
 │   │   ├── Sampler.*           # samples, slices, the default break, the clock-synced recorder
+│   │   ├── Mix.*               # delay/reverb send buses, kick ducking, glue compressor, limiter
 │   │   ├── SynthDsp.h          # band-limited oscillators, ladder filter, envelopes, noise
-│   │   └── GrooveboxEngine.*   # clock, sequencer, key zones, channel strips, outputs, sidechain, recording
+│   │   └── GrooveboxEngine.*   # clock, sequencer, key zones, channel strips, outputs, sidechain, recording, mix
 │   ├── art/                    # one SVG artwork per amp (generated, embedded into the plugins)
 │   ├── plugin/                 # AmpProcessorBase, PedalProcessor, PedalboardProcessor, LooperProcessor, RhythmicAcidProcessor
 │   └── ui/                     # look-and-feel, knobs, switches, cab panel, pedal, board, looper and Rhythmic Acid editors
@@ -233,6 +234,21 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   locks replace the channel's settings for that note only. The sidechain is
   read before any output is written, because in a plugin its buffers are the
   same as the main output's. Levels leave 3 dB of headroom for the mix.
+  The engine works in pieces of at most 512 samples (`maxChunk`, what the
+  mix's buffers hold), splitting the host's block, the notes and the clock.
+- **The mix** (`Mix.*`): every strip on the main mix adds into the delay and
+  reverb `SendBus`es after its fader, pan and ducking; the buses run the
+  collection's own Delay / Tape Echo and Reverb / Shimmer at 100 % wet and
+  add their returns to the main mix, then the `BusCompressor` and the
+  `Limiter` (no look-ahead, exactly transparent below its ceiling) work on it.
+  A bus wakes on the first non-zero sample sent to it (setting the effect's
+  parameters before its reset, so its smoothing starts there) and rests after
+  a second of silence in and out, both found per sample: with the effects
+  themselves independent of how they are called, the whole mix renders the
+  same at any block size. Ducking is an envelope started by the kick's notes,
+  rendered per sample for the piece and read by every strip (and the input
+  channel). The input channel is the sidechain, copied before the outputs are
+  cleared; its sends are taken before its level.
 - **`RhythmicAcidProcessor`** is an instrument with 13 stereo outputs (main +
   12 channels) and a sidechain input, which it marks as an auxiliary input for
   VST3 hosts (`getPluginHasMainInput()` returns false). The message thread
@@ -308,7 +324,7 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   time signature, memory limits, and copying / loading / resizing the loop
   from another thread while audio runs, starts and stops) and the loop
   helpers. `oap_dsp_tests --only looper` runs just these.
-- `GrooveboxTests.cpp`, `SequencerTests.cpp`, `MachineTests.cpp` and `SamplerTests.cpp`:
+- `GrooveboxTests.cpp`, `SequencerTests.cpp`, `MachineTests.cpp`, `SamplerTests.cpp` and `MixTests.cpp`:
   Rhythmic Acid's engine, sequencer and machines (steps on the exact sample at any block size and on half samples,
   odd tempos and sample rates, swing, micro timing, retrigs, probability,
   polymeters and speeds, pattern changes on the bar, transport stops, loops
@@ -320,7 +336,10 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   types, drive, both LFOs, and CPU; slices played sample for sample, pitch,
   reverse, Start, Decay, Lo-Fi, the stretch's length, pitch and evenness,
   other sample rates, the choke, recording on the bar line, free recording,
-  resampling, and swapping samples while one plays).
+  resampling, and swapping samples while one plays; the delay's timing and
+  ping-pong, the reverb's tail, rest and wake, dry own outputs, ducking,
+  solo, the input channel and its sends, compressor, limiter, and all of the
+  mix at any block size).
   `oap_dsp_tests --only groovebox` runs just these.
 
 `oap_plugin_tests` (`PluginTests.cpp`) tests the plugin layer: it runs the
@@ -335,7 +354,8 @@ the MIDI out test, program changes, the computer keyboard, the own clock, the
 sidechain, editing patterns while audio runs, pattern changes on the bar, the
 saved state with its patterns, the sampler (loading a WAV file, playing it,
 saving it as FLAC with the project, recording the sidechain on the bar line,
-resampling, slices to steps), and the editor (`oap_plugin_tests --only rhythmicacid`).
+resampling, slices to steps), the mix (solo, the input channel), and the
+editor (`oap_plugin_tests --only rhythmicacid`).
 
 Run them after every change to the DSP or to a processor. For host-level testing,
 [pluginval](https://github.com/Tracktion/pluginval) is recommended:
