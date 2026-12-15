@@ -6,6 +6,7 @@ target_sources(oap_dsp_tests PRIVATE
     FxTests.cpp
     EffectAmpTests.cpp
     LooperTests.cpp
+    GrooveboxTests.cpp
     "${CMAKE_SOURCE_DIR}/shared/amps/AmpModels.cpp"
     "${CMAKE_SOURCE_DIR}/shared/amps/EffectAmpEngine.cpp"
     "${CMAKE_SOURCE_DIR}/plugins/DriveAmp/Source/DriveAmpEngine.cpp"

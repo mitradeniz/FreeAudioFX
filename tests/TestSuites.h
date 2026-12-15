@@ -4,3 +4,4 @@
 void runFxTests();        // FxTests.cpp
 void runEffectAmpTests(); // EffectAmpTests.cpp
 void runLooperTests();    // LooperTests.cpp
+void runGrooveboxTests(); // GrooveboxTests.cpp

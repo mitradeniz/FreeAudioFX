@@ -19,11 +19,12 @@ function(oap_configure_static_library target)
 endfunction()
 
 # Effects library (plain C++17, no JUCE): every pedal's DSP plus the registry
-# used by the pedal plugins, the Pedalboard and the effect amps, and the
-# looper engine.
+# used by the pedal plugins, the Pedalboard and the effect amps, the looper
+# engine and the groovebox engine (Rhythmic Acid).
 add_library(oap_fx STATIC
     looper/LooperEngine.cpp
     looper/Rhythm.cpp
+    groovebox/GrooveboxEngine.cpp
     fx/Effect.cpp
     fx/Registry.cpp
     fx/DriveEffects.cpp
