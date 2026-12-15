@@ -16,7 +16,13 @@ const juce::Colour channelColours[activeChannels] = {
     juce::Colour (0xffb6ff2e), juce::Colour (0xff2ec5ff), juce::Colour (0xff9b6bff), juce::Colour (0xff2effc4)
 };
 
-constexpr int editorWidth = 1200, editorHeight = 780;
+constexpr int editorWidth = 1200, editorHeight = 900;
+constexpr int waveX = 36, waveY = 800, waveWidth = 620, waveHeight = 76;   // the sampler's waveform
+constexpr int sliceChoices[] = { 1, 2, 3, 4, 6, 8, 12, 16, 24, 32 };
+constexpr const char* audioExtensions = "wav;aif;aiff;flac;ogg;mp3;m4a;caf";
+
+/** 0 (free), 1, 2, 4 or 8 bars from a bars menu's item id. */
+int barsOfItem (int id) { return id <= 1 ? 0 : 1 << (id - 2); }
 
 juce::Font font (float size, bool bold = false)
 {
@@ -234,6 +240,72 @@ RhythmicAcidEditor::RhythmicAcidEditor (RhythmicAcidProcessor& p)
     }
     attachSound();
 
+    // The sampler
+    for (auto* b : { &loadButton, &slicesDown, &slicesUp, &toStepsButton, &recordButton, &resampleButton })
+    {
+        styleButton (*b, text, false);
+        addAndMakeVisible (*b);
+    }
+    styleButton (reverseButton, channelColours[7]);
+    addAndMakeVisible (reverseButton);
+    loadButton.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Load a sample", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a;*.caf");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  const auto file = fc.getResult();
+                                  if (file.existsAsFile())
+                                      loadSample (file);
+                              });
+    };
+    recordButton.onClick = [this] { record (groovebox::Recorder::Source::input); };
+    resampleButton.onClick = [this] { record (groovebox::Recorder::Source::output); };
+    slicesDown.onClick = [this]
+    {
+        changeSampler ([] (groovebox::SamplerSettings& s)
+        {
+            int lower = 1;
+            for (int c : sliceChoices)
+                if (c < s.slices)
+                    lower = c;
+            s.slices = lower;
+        });
+    };
+    slicesUp.onClick = [this]
+    {
+        changeSampler ([] (groovebox::SamplerSettings& s)
+        {
+            for (int c : sliceChoices)
+                if (c > s.slices)
+                {
+                    s.slices = c;
+                    return;
+                }
+        });
+    };
+    reverseButton.onClick = [this] { changeSampler ([this] (groovebox::SamplerSettings& s) { s.reverse = reverseButton.getToggleState(); }); };
+    toStepsButton.onClick = [this]
+    {
+        processor.slicesToSteps (editing);
+        selectChannel (7);
+    };
+    barsBox.addItemList ({ "REC: FREE", "REC: 1 BAR", "REC: 2 BARS", "REC: 4 BARS", "REC: 8 BARS" }, 1);
+    barsBox.setSelectedId (2, juce::dontSendNotification);
+    stretchBox.addItemList ({ "FIT: OFF", "FIT: 1 BAR", "FIT: 2 BARS", "FIT: 4 BARS", "FIT: 8 BARS" }, 1);
+    stretchBox.onChange = [this]
+    {
+        if (updating)
+            return;
+        const int bars = barsOfItem (stretchBox.getSelectedId());
+        changeSampler ([bars] (groovebox::SamplerSettings& s) { s.stretchBars = bars; });
+    };
+    for (auto* box : { &barsBox, &stretchBox })
+    {
+        box->setWantsKeyboardFocus (false);
+        addAndMakeVisible (*box);
+    }
+
     setWantsKeyboardFocus (true);
     setSize (editorWidth, editorHeight);
     refresh();
@@ -301,6 +373,16 @@ void RhythmicAcidEditor::resized()
     for (int row = 0; row < 2; ++row)
         for (int i = 0; i < 10; ++i)
             soundKnobs[(size_t) order[row][i]].setBounds (30 + i * 75, 610 + row * 80, 70, 62);
+
+    loadButton.setBounds (672, 800, 64, 26);
+    recordButton.setBounds (742, 800, 78, 26);
+    resampleButton.setBounds (826, 800, 88, 26);
+    barsBox.setBounds (920, 800, 118, 26);
+    slicesDown.setBounds (726, 848, 28, 26);
+    slicesUp.setBounds (800, 848, 28, 26);
+    reverseButton.setBounds (826, 848, 88, 26);
+    stretchBox.setBounds (920, 848, 118, 26);
+    toStepsButton.setBounds (1046, 800, 118, 74);
 }
 
 void RhythmicAcidEditor::attachSound()
@@ -469,7 +551,188 @@ void RhythmicAcidEditor::refresh()
     playButton.setToggleState (processor.getOwnClockRunning(), juce::dontSendNotification);
     midiOutButton.setToggleState (processor.getMidiOutTest(), juce::dontSendNotification);
     updateInspector();
+    refreshSampler();
     repaint();
+}
+
+//==============================================================================
+void RhythmicAcidEditor::refreshSampler()
+{
+    using State = groovebox::Recorder::State;
+    samplerSettings = processor.getSamplerSettings();
+
+    const auto version = processor.getSampleVersion();
+    if (version != shownSampleVersion)
+    {
+        shownSampleVersion = version;
+        const auto sample = processor.getSample();
+        waveform.assign ((size_t) waveWidth, { 0.0f, 0.0f });
+        sampleName = sample != nullptr ? juce::String (sample->name) : juce::String ("no sample");
+        sampleSeconds = sample != nullptr && sample->sampleRate > 0.0 ? sample->length() / sample->sampleRate : 0.0;
+        const int n = sample != nullptr ? sample->length() : 0;
+        for (int x = 0; x < waveWidth && n > 0; ++x)
+        {
+            const int from = (int) ((juce::int64) n * x / waveWidth);
+            const int to = juce::jmax (from + 1, (int) ((juce::int64) n * (x + 1) / waveWidth));
+            float lo = 0.0f, hi = 0.0f;
+            for (int i = from; i < to && i < n; ++i)
+            {
+                const float v = 0.5f * (sample->left[(size_t) i] + sample->right[(size_t) i]);
+                lo = juce::jmin (lo, v);
+                hi = juce::jmax (hi, v);
+            }
+            waveform[(size_t) x] = { lo, hi };
+        }
+    }
+
+    const auto previous = recorderState;
+    recorderState = processor.getRecorderState();
+    const bool busy = recorderState == State::armed || recorderState == State::recording;
+    const bool fromInput = processor.getRecorderSource() == groovebox::Recorder::Source::input;
+    if ((previous == State::armed || previous == State::recording) && ! busy)
+        samplerMessage = "New sample: " + sampleName;
+
+    recordButton.setButtonText (busy && fromInput ? (recorderState == State::armed ? "CANCEL" : "STOP") : "REC IN");
+    resampleButton.setButtonText (busy && ! fromInput ? (recorderState == State::armed ? "CANCEL" : "STOP") : "RESAMPLE");
+    reverseButton.setToggleState (samplerSettings.reverse, juce::dontSendNotification);
+    int stretchItem = 1;
+    for (int id = 2; id <= 5; ++id)
+        if (barsOfItem (id) == samplerSettings.stretchBars)
+            stretchItem = id;
+    updating = true;
+    stretchBox.setSelectedId (stretchItem, juce::dontSendNotification);
+    updating = false;
+}
+
+void RhythmicAcidEditor::changeSampler (const std::function<void (groovebox::SamplerSettings&)>& change)
+{
+    auto settings = processor.getSamplerSettings();
+    change (settings);
+    processor.setSamplerSettings (settings);
+    refreshSampler();
+    repaint();
+}
+
+void RhythmicAcidEditor::record (groovebox::Recorder::Source source)
+{
+    using State = groovebox::Recorder::State;
+    const auto state = processor.getRecorderState();
+    if (state == State::armed)
+    {
+        processor.cancelRecording();
+        samplerMessage = "Recording cancelled";
+    }
+    else if (state == State::recording)
+    {
+        processor.stopRecording();
+    }
+    else
+    {
+        processor.startRecording (source, barsOfItem (barsBox.getSelectedId()));
+        if (source == groovebox::Recorder::Source::output)
+            samplerMessage = "Resampling the main mix";
+        else
+            samplerMessage = processor.isSidechainEnabled() ? "Recording the sidechain input"
+                                                            : "Waiting for the sidechain input: route audio to it in the host";
+    }
+    refreshSampler();
+    repaint();
+}
+
+bool RhythmicAcidEditor::loadSample (const juce::File& file)
+{
+    juce::String error;
+    const bool ok = processor.loadSampleFile (file, error);
+    samplerMessage = ok ? (error.isNotEmpty() ? error : "Loaded " + file.getFileName()) : error;
+    refreshSampler();
+    repaint();
+    return ok;
+}
+
+bool RhythmicAcidEditor::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (const auto& f : files)
+        if (juce::File (f).hasFileExtension (audioExtensions))
+            return true;
+    return false;
+}
+
+void RhythmicAcidEditor::filesDropped (const juce::StringArray& files, int, int)
+{
+    for (const auto& f : files)
+        if (juce::File (f).hasFileExtension (audioExtensions) && loadSample (juce::File (f)))
+            break;
+}
+
+void RhythmicAcidEditor::paintSampler (juce::Graphics& g)
+{
+    using State = groovebox::Recorder::State;
+    const auto colour = channelColours[7];
+    const int slices = samplerSettings.slices;
+    drawPanel (g, { 20, 770, 1160, 120 }, "SAMPLER  -  " + sampleName + "  -  " + juce::String (sampleSeconds, 2) + " s", colour);
+
+    // Recording, or the last message.
+    const bool blink = (juce::Time::getMillisecondCounter() / 300) % 2 == 0;
+    g.setFont (font (11.0f, true));
+    if (recorderState == State::armed)
+    {
+        g.setColour (blink ? pink : pink.withAlpha (0.4f));
+        g.drawText ("ARMED  -  starts on the next bar", 520, 776, 644, 18, juce::Justification::centredRight);
+    }
+    else if (recorderState == State::recording)
+    {
+        g.setColour (pink);
+        g.drawText ("REC  " + juce::String (processor.getSecondsRecorded(), 1) + " s", 520, 776, 644, 18, juce::Justification::centredRight);
+    }
+    else if (samplerMessage.isNotEmpty())
+    {
+        g.setColour (dim);
+        g.drawText (samplerMessage, 520, 776, 644, 18, juce::Justification::centredRight);
+    }
+
+    // The waveform, with its slices.
+    const juce::Rectangle<int> area (waveX, waveY, waveWidth, waveHeight);
+    g.setColour (juce::Colour (0xff0a0d14));
+    g.fillRoundedRectangle (area.toFloat(), 6.0f);
+    for (int i = 1; i < slices; i += 2)
+    {
+        const int x0 = waveX + waveWidth * i / slices, x1 = waveX + waveWidth * (i + 1) / slices;
+        g.setColour (colour.withAlpha (0.06f));
+        g.fillRect (x0, waveY, x1 - x0, waveHeight);
+    }
+    const float mid = (float) waveY + waveHeight * 0.5f, half = waveHeight * 0.46f;
+    g.setColour (colour.withAlpha (0.9f));
+    for (int x = 0; x < (int) waveform.size(); ++x)
+    {
+        const auto [lo, hi] = waveform[(size_t) x];
+        g.drawVerticalLine (waveX + x, mid - juce::jmin (1.0f, hi) * half, mid - juce::jmax (-1.0f, lo) * half + 1.0f);
+    }
+    g.setFont (font (9.0f, true));
+    for (int i = 0; i < slices; ++i)
+    {
+        const int x = waveX + waveWidth * i / slices;
+        if (i > 0)
+        {
+            g.setColour (lime.withAlpha (0.55f));
+            g.drawVerticalLine (x, (float) waveY, (float) (waveY + waveHeight));
+        }
+        if (slices <= 16)
+        {
+            g.setColour (dim);
+            g.drawText (juce::String (i + 1), x + 3, waveY + 2, 24, 12, juce::Justification::centredLeft);
+        }
+    }
+    if (samplerSettings.reverse || samplerSettings.stretchBars > 0)
+    {
+        g.setColour (pink);
+        g.drawText (juce::String (samplerSettings.reverse ? "REVERSED  " : "") + (samplerSettings.stretchBars > 0 ? "STRETCHED" : ""),
+                    waveX + 8, waveY + waveHeight - 16, waveWidth - 16, 14, juce::Justification::centredRight);
+    }
+
+    label (g, "SLICES", 672, 849, 54);
+    g.setColour (text);
+    g.setFont (font (13.0f, true));
+    g.drawText (juce::String (slices), 754, 849, 46, 24, juce::Justification::centred);
 }
 
 //==============================================================================
@@ -568,7 +831,7 @@ void RhythmicAcidEditor::paint (juce::Graphics& g)
         g.drawText (second, 24 + firstWidth, 14, 110, 36, juce::Justification::centredLeft);
         g.setColour (pink);
         g.setFont (font (11.0f, true));
-        g.drawText ("PHASE 2  -  SOUND", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
+        g.drawText ("PHASE 3  -  SAMPLER", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
 
         const bool knownHost = hostName.isNotEmpty() && hostName != "Unknown";
         const auto rate = transport.sampleRate > 0.0 ? juce::String (juce::roundToInt (transport.sampleRate)) + " Hz" : juce::String ("not running");
@@ -726,7 +989,13 @@ void RhythmicAcidEditor::paint (juce::Graphics& g)
                 continue;
 
             g.setColour (juce::Colour (0xff05070b));
-            if (pitched)
+            if (roleOf (channel) == Role::sampler && samplerSettings.slices > 1)
+            {
+                const int slices = samplerSettings.slices;
+                g.setFont (font (11.0f, true));
+                g.drawText ("S" + juce::String (((s.note - 60) % slices + slices) % slices + 1), r.toNearestInt(), juce::Justification::centred);
+            }
+            else if (pitched)
             {
                 g.setFont (font (11.0f, true));
                 g.drawText (noteName (s.note), r.toNearestInt(), juce::Justification::centred);
@@ -784,6 +1053,8 @@ void RhythmicAcidEditor::paint (juce::Graphics& g)
             g.drawText (juce::String (paramName (k, channel)).toUpperCase(), r.getX() - 4, r.getY() - 14, r.getWidth() + 8, 14, juce::Justification::centred);
         }
     }
+
+    paintSampler (g);
 }
 
 } // namespace oap::ui

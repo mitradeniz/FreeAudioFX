@@ -28,6 +28,7 @@ add_library(oap_fx STATIC
     groovebox/Pattern.cpp
     groovebox/Sequencer.cpp
     groovebox/Machines.cpp
+    groovebox/Sampler.cpp
     groovebox/GrooveboxEngine.cpp
     fx/Effect.cpp
     fx/Registry.cpp

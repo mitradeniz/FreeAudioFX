@@ -36,12 +36,15 @@ struct Rig
     explicit Rig (double sampleRate = 48000.0) : fs (sampleRate)
     {
         engine.prepare (fs);
+        sample = makeDefaultSample (fs);
+        settings.sample = sample.get();
         for (auto& v : left) v.clear();
         for (auto& v : right) v.clear();
     }
 
     Engine engine;
     Settings settings;
+    std::unique_ptr<SampleData> sample;
     std::unique_ptr<Bank> bank = makeDefaultBank();
     int pattern = numPatterns - 1;   // the channel test pattern
     double fs, bpm = 120.0;

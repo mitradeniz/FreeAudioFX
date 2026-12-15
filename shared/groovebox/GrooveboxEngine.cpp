@@ -42,9 +42,10 @@ Target noteTarget (int note, float velocity) noexcept
         if (velocity > 90.0f / 127.0f)
             t.layer = 6;
     }
-    else if (note >= 84 && note <= 96) // C5-C6
+    else if (note >= 84 && note <= 96) // C5-C6: the sampler, C5 playing its first slice (or its own pitch)
     {
         t.channel = 7;
+        t.pitch = note - 24;
     }
 
     return t;
@@ -142,6 +143,7 @@ void Engine::updateControls (const Settings& settings, int c, double atBeat) noe
     m.cutoff = std::clamp (cutoffHz (p (paramCutoff)) * std::exp2 (4.0f * mods[lfoCutoff]), 20.0f, 20000.0f);
     m.resonance = p (paramResonance);
     m.envMod = p (paramEnvMod);
+    m.samplesPerBeat = samplesPerBeat;
 
     s.cutoffTarget = m.cutoff;
     s.resonance = m.resonance;
@@ -309,32 +311,7 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
     if (numSamples <= 0)
         return;
 
-    // 1. The sidechain, before anything is written (its buffers may be the outputs').
-    if (sidechain != nullptr)
-    {
-        float peak = 0.0f;
-        for (int c = 0; c < sidechainChannels; ++c)
-            if (const float* x = sidechain[c])
-                for (int i = 0; i < numSamples; ++i)
-                    peak = std::max (peak, std::abs (x[i]));
-
-        float previous = sidechainPeak.load (std::memory_order_relaxed);
-        while (peak > previous && ! sidechainPeak.compare_exchange_weak (previous, peak, std::memory_order_relaxed))
-        {
-        }
-    }
-
-    // 2. Clear every output.
-    const auto clear = [numSamples] (float* p) { if (p != nullptr) std::memset (p, 0, sizeof (float) * (size_t) numSamples); };
-    clear (out.mainLeft);
-    clear (out.mainRight);
-    for (int c = 0; c < maxChannels; ++c)
-    {
-        clear (out.left[(size_t) c]);
-        clear (out.right[(size_t) c]);
-    }
-
-    // 3. The clock: the host's while its transport runs, else the own one if asked for.
+    // 1. The clock: the host's while its transport runs, else the own one if asked for.
     bool running = false, own = false;
     double bpm = 120.0, start = 0.0;
 
@@ -365,6 +342,38 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
         beat.store (start, std::memory_order_relaxed);
     if (own)
         ownBeat = start + numSamples / samplesPerBeat;
+
+    // 2. The sidechain, before anything is written (its buffers may be the outputs'):
+    //    its level, and the sampler's recording when it records the input.
+    if (sidechain != nullptr)
+    {
+        float peak = 0.0f;
+        for (int c = 0; c < sidechainChannels; ++c)
+            if (const float* x = sidechain[c])
+                for (int i = 0; i < numSamples; ++i)
+                    peak = std::max (peak, std::abs (x[i]));
+
+        float previous = sidechainPeak.load (std::memory_order_relaxed);
+        while (peak > previous && ! sidechainPeak.compare_exchange_weak (previous, peak, std::memory_order_relaxed))
+        {
+        }
+
+        if (sidechainChannels > 0 && recorder.wants (Recorder::Source::input))
+            recorder.capture (sidechain[0], sidechainChannels > 1 ? sidechain[1] : sidechain[0], numSamples,
+                              running, start, samplesPerBeat);
+    }
+
+    // 3. Clear every output, and hand the sampler its sample.
+    const auto clear = [numSamples] (float* p) { if (p != nullptr) std::memset (p, 0, sizeof (float) * (size_t) numSamples); };
+    clear (out.mainLeft);
+    clear (out.mainRight);
+    for (int c = 0; c < maxChannels; ++c)
+    {
+        clear (out.left[(size_t) c]);
+        clear (out.right[(size_t) c]);
+    }
+    for (auto& strip : strips)
+        strip.machine->setSample (settings.sample, settings.sampler);
 
     // 4. What the sequencer plays in this block.
     const int numEvents = bank != nullptr
@@ -441,6 +450,10 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
 
     render (settings, out, position, numSamples);
     sampleCount += numSamples;
+
+    // 6. Resampling: the sampler records the main mix.
+    if (recorder.wants (Recorder::Source::output))
+        recorder.capture (out.mainLeft, out.mainRight, numSamples, running, start, samplesPerBeat);
 }
 
 } // namespace oap::groovebox

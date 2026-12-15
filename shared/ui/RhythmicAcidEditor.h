@@ -18,9 +18,11 @@ namespace oap::ui
     clock and the 16 patterns, the channels (with their outputs), a step
     sequencer for one channel at a time with a step inspector (note, velocity,
     length, probability, micro timing, retrigs, accent, slide and parameter
-    locks), Euclidean rhythms and swing, the selected channel's sound, and the
-    host checks of phase 0 (the sidechain, MIDI and the computer keyboard). */
+    locks), Euclidean rhythms and swing, the selected channel's sound, the
+    sampler (its sample with the slices, loading, recording, resampling), and
+    the host checks of phase 0 (the sidechain, MIDI and the computer keyboard). */
 class RhythmicAcidEditor : public juce::AudioProcessorEditor,
+                           public juce::FileDragAndDropTarget,
                            private juce::Timer
 {
 public:
@@ -35,6 +37,9 @@ public:
     void focusGained (FocusChangeType) override { repaint(); }
     void focusLost (FocusChangeType) override   { repaint(); }
 
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
+
     /** Reads the processor's state (the timer calls it; tests may too). */
     void refresh();
 
@@ -47,6 +52,9 @@ public:
     /** Clicks a step button of the current page (0-15), as the mouse would. */
     void clickStep (int button, bool selectOnly = false);
     void selectChannel (int index);
+    /** Loads a sample as dropping the file on the panel would; the message is what the panel shows. */
+    bool loadSample (const juce::File&);
+    juce::String getSamplerMessage() const { return samplerMessage; }
 
 private:
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -86,6 +94,10 @@ private:
     int lastNoteOfTrack() const;
     void attachSound();
     juce::String valueText (int param, double normalised) const;
+    void refreshSampler();
+    void paintSampler (juce::Graphics&);
+    void changeSampler (const std::function<void (groovebox::SamplerSettings&)>&);
+    void record (groovebox::Recorder::Source);
 
     juce::Rectangle<int> tileBounds (int channel) const;
     juce::Rectangle<int> patternBounds (int index) const;
@@ -111,6 +123,18 @@ private:
     std::array<juce::Slider, groovebox::numParams> soundKnobs;
     std::array<std::unique_ptr<SliderAttachment>, groovebox::numParams> soundAttachments;
     int attachedChannel = -1;
+
+    // The sampler
+    juce::TextButton loadButton { "LOAD" }, recordButton { "REC IN" }, resampleButton { "RESAMPLE" },
+                     slicesDown { "-" }, slicesUp { "+" }, reverseButton { "REVERSE" }, toStepsButton { "SLICES TO STEPS" };
+    juce::ComboBox barsBox, stretchBox;
+    std::unique_ptr<juce::FileChooser> chooser;
+    std::vector<std::pair<float, float>> waveform;   // lowest and highest value per pixel column
+    std::uint32_t shownSampleVersion = 0xffffffffu;
+    juce::String sampleName, samplerMessage;
+    double sampleSeconds = 0.0;
+    groovebox::SamplerSettings samplerSettings;
+    groovebox::Recorder::State recorderState = groovebox::Recorder::State::idle;
 
     groovebox::Pattern pattern;      // a copy of the pattern being edited
     int editing = 0, channel = 4, selectedStep = 0, page = 0;

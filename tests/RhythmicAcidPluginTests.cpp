@@ -410,6 +410,127 @@ void testPatternState()
     check (demo.tracks[0].steps[0].hasTrig() && demo.tracks[4].steps[0].hasTrig(), "an older project without patterns gets the demo bank");
 }
 
+void testSampler()
+{
+    section ("Rhythmic Acid plugin: sampler");
+
+    using namespace oap::groovebox;
+    RhythmicAcidProcessor p;
+    const auto initial = p.getSample();
+    check (initial != nullptr && initial->length() == 96000 && p.getSamplerSettings().slices == 16,
+           "it starts with the default break, in 16 slices");
+
+    // A 44.1 kHz stereo WAV file.
+    const auto file = juce::File::createTempFile (".wav");
+    {
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (file);
+        auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (44100.0).withNumChannels (2).withBitsPerSample (24));
+        juce::AudioBuffer<float> audio (2, 22050);
+        for (int i = 0; i < 22050; ++i)
+        {
+            audio.setSample (0, i, 0.5f * std::sin ((float) i * 0.05f));
+            audio.setSample (1, i, 0.25f * std::sin ((float) i * 0.05f));
+        }
+        if (writer != nullptr)
+            writer->writeFromAudioSampleBuffer (audio, 0, 22050);
+    }
+    juce::String error;
+    const bool loaded = p.loadSampleFile (file, error);
+    const auto sample = p.getSample();
+    check (loaded && sample->length() == 22050 && sample->sampleRate == 44100.0 && sample->name == file.getFileNameWithoutExtension().toStdString()
+               && std::abs (sample->left[100] - 0.5f * std::sin (5.0f)) < 1.0e-5f && std::abs (2.0f * sample->right[100] - sample->left[100]) < 1.0e-5f,
+           "a 44.1 kHz stereo WAV file loads");
+    check (! p.loadSampleFile (file.getSiblingFile ("no-such-file.wav"), error) && error.isNotEmpty(), "a file that cannot be read is refused, with a reason");
+
+    // It plays: C5 is the first slice.
+    {
+        Rig rig (p);
+        rig.head.playing = false;
+        rig.midiIn = { { juce::MidiMessage::noteOn (1, 84, (juce::uint8) 100), 0 } };
+        rig.run (0.1);
+        check (rig.peaks[0] > 0.05f && rig.finite, "C5 plays it");
+    }
+
+    // Saved with the project as FLAC, with the sampler's settings.
+    SamplerSettings settings;
+    settings.slices = 8;
+    settings.reverse = true;
+    settings.stretchBars = 2;
+    p.setSamplerSettings (settings);
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    RhythmicAcidProcessor q;
+    q.setStateInformation (state.getData(), (int) state.getSize());
+    const auto back = q.getSample();
+    double worst = 0.0;
+    for (int i = 0; back != nullptr && i < back->length() && i < sample->length(); ++i)
+        worst = juce::jmax (worst, (double) std::abs (back->left[(size_t) i] - sample->left[(size_t) i]),
+                            (double) std::abs (back->right[(size_t) i] - sample->right[(size_t) i]));
+    const auto restored = q.getSamplerSettings();
+    check (back != nullptr && back->length() == sample->length() && back->sampleRate == 44100.0 && back->name == sample->name && worst < 1.0e-6,
+           "the sample comes back with the project (24-bit, error " + std::to_string (worst) + ")");
+    check (restored.slices == 8 && restored.reverse && restored.stretchBars == 2, "and so do slices, reverse and stretch");
+
+    // The default sample is not saved, only remembered.
+    RhythmicAcidProcessor fresh;
+    juce::MemoryBlock small;
+    fresh.getStateInformation (small);
+    const auto xml = juce::AudioProcessor::getXmlFromBinary (small.getData(), (int) small.getSize());
+    const auto* saved = xml != nullptr ? xml->getChildByName ("Sample") : nullptr;
+    check (saved != nullptr && saved->getBoolAttribute ("default") && ! saved->hasAttribute ("data"), "the default break is not stored in the project");
+    q.setStateInformation (small.getData(), (int) small.getSize());
+    check (q.getSample()->length() == 96000 && q.getSamplerSettings().slices == 16, "and loading such a project brings it back");
+
+    // Recording the sidechain: one bar from the next bar.
+    {
+        Rig rig (p);
+        rig.head.beat = 3.75;
+        p.startRecording (Recorder::Source::input, 1);
+        rig.run (3.0, [] (std::int64_t i) { return 0.25f * std::sin ((float) i * 0.01f); });
+        p.collectRecording();
+        const auto rec = p.getSample();
+        bool exact = rec->length() == 96000;
+        for (int i = 0; exact && i < rec->length(); i += 97)
+            exact = rec->left[(size_t) i] == 0.25f * std::sin ((float) (6000 + i) * 0.01f);
+        check (exact && rec->name == "Recording 1" && p.getRecorderState() == Recorder::State::idle,
+               "REC IN records one bar of the sidechain from the next bar, sample for sample");
+    }
+
+    // Resampling the main mix while the demo pattern plays.
+    {
+        Rig rig (p);
+        rig.head.beat = 0.0;
+        p.selectPattern (0);
+        p.startRecording (Recorder::Source::output, 1);
+        rig.run (2.5);
+        p.collectRecording();
+        const auto rec = p.getSample();
+        float loudest = 0.0f;
+        for (float x : rec->left)
+            loudest = juce::jmax (loudest, std::abs (x));
+        check (rec->name == "Resample 2" && rec->length() == 96000 && loudest > 0.05f, "RESAMPLE records a bar of the groovebox itself");
+    }
+
+    // Slices to steps.
+    settings.slices = 8;
+    settings.reverse = false;
+    settings.stretchBars = 0;
+    p.setSamplerSettings (settings);
+    p.slicesToSteps (2);
+    Pattern laid;
+    p.copyPattern (2, laid);
+    bool even = true;
+    for (int i = 0; i < 16; ++i)
+    {
+        const auto& step = laid.tracks[7].steps[(size_t) i];
+        even = even && step.hasTrig() == (i % 2 == 0) && (! step.hasTrig() || step.note == 60 + i / 2);
+    }
+    check (even, "SLICES TO STEPS lays eight slices on every other step");
+
+    file.deleteFile();
+}
+
 void testEditor()
 {
     section ("Rhythmic Acid plugin: editor");
@@ -453,6 +574,9 @@ void testEditor()
     const bool after = [&p] { oap::groovebox::Pattern pt; p.copyPattern (p.getSelectedPattern(), pt); return pt.tracks[0].steps[1].hasTrig(); }();
     check (before != after && view->getSelectedStep() == 1, "clicking a step sets or clears it in the pattern");
 
+    const auto missing = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rhythmic-acid-missing.wav");
+    check (! view->loadSample (missing) && view->getSamplerMessage().isNotEmpty(), "a sample that cannot be loaded says why");
+
     p.editorBeingDeleted (editor.get());
     editor.reset();
     rig.run (0.1);
@@ -468,6 +592,7 @@ void runRhythmicAcidPluginTests()
     testMidi();
     testClockAndSidechain();
     testState();
+    testSampler();
     testPatterns();
     testPatternState();
     testEditor();

@@ -114,7 +114,7 @@ const char* paramName (int param, int channel) noexcept
             case Role::acid:  return color ? "Wave" : "Growl";
             case Role::bass:  return color ? "Sub" : "Detune";
             case Role::pad:   return color ? "Pulse" : "Spread";
-            case Role::sampler:
+            case Role::sampler: return color ? "Start" : "Lo-Fi";
             case Role::reserved:
             default:          break;
         }
@@ -177,9 +177,11 @@ float defaultValue (int param, int channel) noexcept
             if (param == paramAttack)    return attackNormalised (0.3f);
             if (param == paramLevel)     return levelNormalised (-4.0f);
             break;
+        case Role::sampler:
+            if (param == paramColor || param == paramShape) return 0.0f; // from the start, clean
+            break;
         case Role::snare:
         case Role::perc:
-        case Role::sampler:
         case Role::reserved:
         default:
             break;

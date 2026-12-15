@@ -548,49 +548,239 @@ private:
 };
 
 //==============================================================================
-/** Stands in for the sampler until phase 3: a plucked tone. */
-class TestTone final : public Machine
+/** The sampler: one slice at a time (a new note chokes the last one with a
+    short fade), pitched, reversed, from a later start point (Start), shorter
+    or longer (Decay: the slice's length times 0.25 .. 4), through a sample
+    rate and bit crusher (Lo-Fi), and optionally stretched to a number of bars
+    at the clock's tempo without changing its pitch (overlapping grains). */
+class SamplerMachine final : public Machine
 {
 public:
-    void prepare (double r) override { fs = r; reset(); }
-    void reset() noexcept override   { amp = 0.0f; active = false; }
+    void prepare (double r) override
+    {
+        fs = r;
+        fadeLength = (float) std::max (1.0, 0.003 * fs);
+        grainLength = 2 * (int) std::lround (0.0215 * fs);
+        reset();
+    }
+
+    void reset() noexcept override
+    {
+        for (auto& v : voices)
+            v.on = false;
+        heldLeft = heldRight = 0.0f;
+        holdCount = 0;
+    }
+
+    void setSample (const SampleData* s, const SamplerSettings& st) noexcept override
+    {
+        if (s != sample)
+        {
+            reset();
+            sample = s;
+        }
+        settings = st;
+    }
 
     void noteOn (const NoteStart& n, const MachineControls& c) noexcept override
     {
-        note = n.note;
-        level = accentGain (n, c) * 0.3f;
-        amp = 1.0f;
-        coef = decayFactor (0.25 * c.decayScale, fs);
-        osc.phase = 0.0;
-        active = true;
+        if (sample == nullptr || sample->empty())
+            return;
+
+        // A free voice, else the one already fading; the other one fades out.
+        Voice* v = &voices[0];
+        if (voices[0].on && (! voices[1].on || voices[1].fadingOut))
+            v = &voices[1];
+        for (auto& other : voices)
+            if (&other != v && other.on)
+                other.fadingOut = true;
+
+        const int len = sample->length();
+        const int slices = std::clamp (settings.slices, 1, maxSlices);
+        int start = 0, count = len;
+        v->semitones = 0.0f;
+        if (slices > 1)
+            sliceBounds (len, slices, ((n.note - 60) % slices + slices) % slices, start, count);
+        else
+            v->semitones = (float) (n.note - 60);
+
+        const int offset = std::min (count - 1, (int) (0.95f * c.color * (float) count));
+        v->reverse = settings.reverse;
+        v->headStart = v->reverse ? (double) (start + count - 1 - offset) : (double) (start + offset);
+        const double available = v->reverse ? v->headStart + 1.0 : (double) len - v->headStart;
+        v->playFrames = std::min (available, (double) (count - offset) * (double) c.decayScale);
+        v->head = v->headStart;
+        v->stretchBars = std::max (0, settings.stretchBars);
+        v->level = accentGain (n, c) * 0.5f;
+        v->attack = 0.0f;
+        v->attackStep = 1.0f / (float) std::max (1.0, std::max (0.0005, (double) c.attack) * fs);
+        v->fade = 1.0f;
+        v->fadingOut = false;
+        v->grains[0] = { v->head, grainLength / 2 };   // at the top of its window ...
+        v->grains[1] = { v->head, 0 };                 // ... while the next one starts
+        v->on = true;
     }
 
-    void noteOff (std::uint32_t, int) noexcept override {}
+    void noteOff (std::uint32_t, int) noexcept override {}   // one shots: Decay sets the length
 
-    void render (float* l, float*, int n, const MachineControls& c) noexcept override
+    void render (float* l, float* r, int n, const MachineControls& c) noexcept override
     {
-        if (! active) return clear (l, n);
-        const double inc = noteHz ((float) note + c.pitch) / fs;
-        for (int i = 0; i < n; ++i)
+        clear (l, n);
+        clear (r, n);
+        if (sample == nullptr || ! isActive())
+            return;
+
+        const int len = sample->length();
+        const float* srcL = sample->left.data();
+        const float* srcR = sample->right.data();
+        const double baseRate = sample->sampleRate / fs;
+
+        for (auto& v : voices)
         {
-            if (! active) { l[i] = 0.0f; continue; }
-            const double p = kTwoPi * osc.phase;
-            const float s = (float) (std::sin (p) + 0.3 * std::sin (2.0 * p) * c.color);
-            osc.advance (inc);
-            l[i] = s * amp * level;
-            amp *= coef;
-            active = amp > 1.0e-4f;
+            if (! v.on)
+                continue;
+
+            const double pitchInc = baseRate * std::exp2 ((c.pitch + v.semitones) / 12.0);
+            const bool stretching = v.stretchBars > 0;
+            const double headInc = stretching ? (double) len / (v.stretchBars * 4.0 * std::max (1.0, c.samplesPerBeat)) : pitchInc;
+            const double dir = v.reverse ? -1.0 : 1.0;
+
+            for (int i = 0; i < n; ++i)
+            {
+                if (! v.on)
+                    break;
+
+                float a = 0.0f, b = 0.0f;
+                if (! stretching)
+                {
+                    a = hermite (srcL, len, v.head);
+                    b = hermite (srcR, len, v.head);
+                }
+                else
+                {
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        auto& g = v.grains[k];
+                        const float w = 0.5f - 0.5f * (float) std::cos (kTwoPi * g.age / grainLength);
+                        a += w * hermite (srcL, len, g.position);
+                        b += w * hermite (srcR, len, g.position);
+                        g.position += dir * pitchInc;
+                        if (++g.age >= grainLength)
+                            g = { bestStart (srcL, len, v.head, v.grains[1 - k].position, dir * pitchInc), 0 };
+                    }
+                }
+
+                // Envelope: attack, the fade at the end of the play length, the choke.
+                const double remaining = (v.playFrames - std::abs (v.head - v.headStart)) / headInc;
+                float gain = std::min (1.0f, (float) remaining / fadeLength);
+                v.attack = std::min (1.0f, v.attack + v.attackStep);
+                gain *= v.attack * v.level;
+                if (v.fadingOut)
+                {
+                    v.fade -= 1.0f / fadeLength;
+                    gain *= std::max (0.0f, v.fade);
+                }
+
+                l[i] += a * gain;
+                r[i] += b * gain;
+                v.head += dir * headInc;
+                v.on = remaining > 0.0 && v.fade > 0.0f;
+            }
+        }
+
+        // Lo-Fi: hold every few samples and keep fewer bits.
+        if (c.shape > 0.01f)
+        {
+            const int hold = 1 + (int) (c.shape * c.shape * 23.0f);
+            const float steps = std::exp2 (15.0f - 11.0f * c.shape);
+            for (int i = 0; i < n; ++i)
+            {
+                if (holdCount <= 0)
+                {
+                    heldLeft = std::round (l[i] * steps) / steps;
+                    heldRight = std::round (r[i] * steps) / steps;
+                    holdCount = hold;
+                }
+                --holdCount;
+                l[i] = heldLeft;
+                r[i] = heldRight;
+            }
+            if (! isActive())
+                heldLeft = heldRight = 0.0f;
         }
     }
 
-    bool isActive() const noexcept override { return active; }
+    bool isActive() const noexcept override { return voices[0].on || voices[1].on; }
+    bool isStereo() const noexcept override { return true; }
 
 private:
+    struct Grain
+    {
+        double position = 0.0;
+        int age = 0;
+    };
+
+    struct Voice
+    {
+        double head = 0.0, headStart = 0.0, playFrames = 0.0;
+        Grain grains[2];
+        float semitones = 0.0f, level = 0.0f, attack = 0.0f, attackStep = 1.0f, fade = 1.0f;
+        int stretchBars = 0;
+        bool reverse = false, fadingOut = false, on = false;
+    };
+
+    static float at (const float* d, int len, int i) noexcept { return i >= 0 && i < len ? d[i] : 0.0f; }
+
+    /** Where near `head` a new grain should start so that it carries on the
+        sound of the grain playing at `reference` (WSOLA): the position whose
+        next few milliseconds look most like the reference's. Without it, a
+        steady tone would come out slightly sharp or flat. */
+    static double bestStart (const float* d, int len, double head, double reference, double step) noexcept
+    {
+        constexpr int range = 480, window = 160;
+        const int centre = (int) std::lround (head);
+        int best = centre;
+        double bestScore = -1.0e30;
+        for (int offset = -range; offset <= range; offset += 2)
+        {
+            double cross = 0.0, energy = 1.0e-9;
+            for (int k = 0; k < window; k += 2)
+            {
+                const float x = at (d, len, centre + offset + (int) std::lround (k * step));
+                cross += x * at (d, len, (int) std::lround (reference + k * step));
+                energy += x * x;
+            }
+            const double score = cross / std::sqrt (energy);
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = centre + offset;
+            }
+        }
+        return best + (reference - std::floor (reference));   // keeps the reference's fraction of a sample
+    }
+
+    /** Cubic Hermite interpolation; silence outside the sample. */
+    static float hermite (const float* d, int len, double position) noexcept
+    {
+        const double floored = std::floor (position);
+        const int i = (int) floored;
+        if (i < -2 || i > len)
+            return 0.0f;
+        const float t = (float) (position - floored);
+        const float xm1 = at (d, len, i - 1), x0 = at (d, len, i), x1 = at (d, len, i + 1), x2 = at (d, len, i + 2);
+        const float c1 = 0.5f * (x1 - xm1);
+        const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
+        const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+        return ((c3 * t + c2) * t + c1) * t + x0;
+    }
+
     double fs = 48000.0;
-    Osc osc;
-    int note = 60;
-    float level = 0.0f, amp = 0.0f, coef = 0.0f;
-    bool active = false;
+    const SampleData* sample = nullptr;
+    SamplerSettings settings;
+    std::array<Voice, 2> voices {};
+    float fadeLength = 144.0f, heldLeft = 0.0f, heldRight = 0.0f;
+    int grainLength = 2064, holdCount = 0;
 };
 
 class Silent final : public Machine
@@ -616,7 +806,7 @@ std::unique_ptr<Machine> makeMachine (Role role)
         case Role::acid:     return std::make_unique<Acid>();
         case Role::bass:     return std::make_unique<Bass>();
         case Role::pad:      return std::make_unique<Pad>();
-        case Role::sampler:  return std::make_unique<TestTone>();
+        case Role::sampler:  return std::make_unique<SamplerMachine>();
         case Role::reserved: break;
     }
     return std::make_unique<Silent>();

@@ -13,13 +13,15 @@
 //   - a channel strip per channel: its machine (Machines.h), a filter with an
 //     envelope, drive, two tempo-locked LFOs, level and pan,
 //   - one stereo output per channel, with a fallback to the main mix,
-//   - the level of the sidechain input (the input funny mode will listen to).
+//   - the level of the sidechain input (the input funny mode will listen to),
+//   - a recorder for the sampler: the sidechain input, or its own main mix.
 // Sound settings are read every 32 samples, counted from the start, so the
 // output does not depend on the host's block size.
 
 #include "Channels.h"
 #include "Machines.h"
 #include "Pattern.h"
+#include "Sampler.h"
 #include "Sequencer.h"
 #include "fx/FxDsp.h"
 
@@ -57,6 +59,9 @@ struct Settings
     float master = 1.0f;       // linear, applies to every output
     bool ownClock = false;     // run the own clock while the host's transport is not running
     double ownTempo = 120.0;   // BPM of the own clock
+
+    const SampleData* sample = nullptr;   // the sampler's sample (must outlive the block)
+    SamplerSettings sampler;
 };
 
 /** The host's transport for one block. */
@@ -146,6 +151,9 @@ public:
     int getQueuedPattern() const noexcept        { return sequencer.getQueuedPattern(); }
     int getTrackStep (int channel) const noexcept { return sequencer.getTrackStep (channel); }
 
+    /** Arm and collect recordings on the message thread; the engine feeds it. */
+    Recorder& getRecorder() noexcept { return recorder; }
+
 private:
     static constexpr int controlInterval = 32;
 
@@ -185,6 +193,7 @@ private:
 
     Sequencer sequencer;
     std::array<SeqEvent, maxEventsPerBlock> events {};
+    Recorder recorder;
 
     std::array<std::atomic<std::uint32_t>, maxChannels> triggerCounts;
     std::atomic<float> sidechainPeak { 0.0f };

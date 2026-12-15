@@ -1,5 +1,6 @@
 #pragma once
 
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "groovebox/GrooveboxEngine.h"
@@ -23,7 +24,12 @@ namespace oap
     published to the audio thread as a fresh copy (handed over through atomics,
     never locked or freed on the audio thread). The bank is saved with the
     project. The Pattern parameter (and MIDI program changes) choose the pattern;
-    a new pattern starts on the playing pattern's change length. */
+    a new pattern starts on the playing pattern's change length.
+
+    The sample: the message thread keeps it (shown and saved with the project as
+    FLAC) and gives the audio thread its own copy, handed over the same way. It
+    comes from a file, from a recording of the sidechain input, or from
+    resampling the groovebox's own main mix. */
 class RhythmicAcidProcessor : public juce::AudioProcessor,
                               private juce::VST3ClientExtensions,
                               private juce::Timer
@@ -72,6 +78,34 @@ public:
     int getPlayingPattern() const noexcept       { return engine.getPlayingPattern(); }
     int getQueuedPattern() const noexcept        { return engine.getQueuedPattern(); }
     int getTrackStep (int channel) const noexcept { return engine.getTrackStep (channel); }
+
+    //==============================================================================
+    // The sampler (message thread)
+
+    /** The sample as it is now (never changed: a new one replaces it). */
+    std::shared_ptr<const groovebox::SampleData> getSample() const;
+    /** Counts up whenever the sample is replaced. */
+    std::uint32_t getSampleVersion() const noexcept { return sampleVersion.load(); }
+    void setSample (std::unique_ptr<groovebox::SampleData>, bool isDefault = false);
+
+    /** Loads up to 30 seconds of an audio file (WAV, AIFF, FLAC, Ogg ...). */
+    bool loadSampleFile (const juce::File&, juce::String& error);
+
+    groovebox::SamplerSettings getSamplerSettings() const noexcept;
+    void setSamplerSettings (const groovebox::SamplerSettings&) noexcept;
+
+    /** Records the sidechain input (or the main mix) from the next bar, for a number of bars (0: until stopped). */
+    void startRecording (groovebox::Recorder::Source, int bars);
+    void stopRecording() noexcept      { engine.getRecorder().stop(); }
+    void cancelRecording() noexcept    { engine.getRecorder().cancel(); }
+    groovebox::Recorder::State getRecorderState() const noexcept;
+    groovebox::Recorder::Source getRecorderSource() noexcept { return engine.getRecorder().getSource(); }
+    double getSecondsRecorded() noexcept { return engine.getRecorder().getSecondsRecorded(); }
+    /** Makes a finished recording the sample (the timer does this by itself). */
+    void collectRecording();
+
+    /** Lays the slices out on the sampler's track of a pattern, in order and evenly spaced. */
+    void slicesToSteps (int pattern);
 
     //==============================================================================
     // For the editor (message thread)
@@ -169,6 +203,7 @@ private:
 
     void timerCallback() override;
     void takeNewBank() noexcept;
+    void takeNewSample() noexcept;
     groovebox::Settings readSettings() const noexcept;
     groovebox::Timing readTiming() noexcept;
     void collectNotes (const juce::MidiBuffer&, int numSamples) noexcept;
@@ -195,6 +230,17 @@ private:
     groovebox::Bank* audioBank = nullptr;             // owned by the audio thread
     std::atomic<groovebox::Bank*> incomingBank { nullptr }, retiredBank { nullptr };
     std::atomic<int> programRequest { -1 };           // a MIDI program change, until the parameter follows
+
+    // The sample: kept here, copied to the audio thread.
+    mutable juce::CriticalSection sampleLock;
+    std::shared_ptr<const groovebox::SampleData> sample;
+    bool sampleIsDefault = true;
+    int recordings = 0;
+    groovebox::SampleData* audioSample = nullptr;     // owned by the audio thread
+    std::atomic<groovebox::SampleData*> incomingSample { nullptr }, retiredSample { nullptr };
+    std::atomic<std::uint32_t> sampleVersion { 0 };
+    std::atomic<int> samplerSlices { 16 }, samplerStretch { 0 };
+    std::atomic<bool> samplerReverse { false };
 
     std::array<groovebox::Note, groovebox::maxNotesPerBlock> notes {};
     int numNotes = 0;

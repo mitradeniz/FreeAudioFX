@@ -38,8 +38,10 @@ struct Rendered
 Rendered play (Role role, const std::vector<std::pair<int, NoteStart>>& ons, const std::vector<std::pair<int, NoteStart>>& offs,
                int samples, MachineControls controls = {})
 {
+    static const auto sample = makeDefaultSample (fs);
     auto m = makeMachine (role);
     m->prepare (fs);
+    m->setSample (sample.get(), {});
     Rendered out;
     out.left.assign ((size_t) samples, 0.0f);
     out.right.assign ((size_t) samples, 0.0f);

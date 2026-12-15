@@ -4,13 +4,15 @@
 //
 // One machine per channel makes the raw sound of a note: four drum machines
 // (kick, snare, hats, FM perc), an acid line with its own resonant ladder
-// filter, slide and accent, a mono bass (sub, detuned saws), and an
-// eight-voice pad with chorus. The channel strip around each machine (filter,
-// filter envelope, drive, LFOs, level and pan) lives in the engine.
+// filter, slide and accent, a mono bass (sub, detuned saws), an eight-voice
+// pad with chorus, and a sampler that slices, pitches, reverses, crushes and
+// stretches its sample (see Sampler.h). The channel strip around each machine
+// (filter, filter envelope, drive, LFOs, level and pan) lives in the engine.
 // All of them are original designs; the classic machines are only a guide to
 // the kind of sound.
 
 #include "Channels.h"
+#include "Sampler.h"
 
 #include <cstdint>
 #include <memory>
@@ -29,6 +31,7 @@ struct MachineControls
     float cutoff = 20000.0f;     // for machines with their own filter (Hz)
     float resonance = 0.1f;
     float envMod = 0.0f;
+    double samplesPerBeat = 24000.0;   // the clock's tempo, for anything that follows it
 };
 
 struct NoteStart
@@ -54,6 +57,10 @@ public:
 
     /** Writes `numSamples` samples to `left` (and to `right` when isStereo()). */
     virtual void render (float* left, float* right, int numSamples, const MachineControls&) noexcept = 0;
+
+    /** The sampler's sample and how to play it; other machines ignore it. The
+        sample must stay alive until a different one (or nullptr) is set. */
+    virtual void setSample (const SampleData*, const SamplerSettings&) noexcept {}
 
     virtual bool isActive() const noexcept = 0;
     virtual bool isStereo() const noexcept      { return false; }

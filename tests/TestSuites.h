@@ -7,3 +7,4 @@ void runLooperTests();    // LooperTests.cpp
 void runGrooveboxTests(); // GrooveboxTests.cpp
 void runSequencerTests(); // SequencerTests.cpp
 void runMachineTests();   // MachineTests.cpp
+void runSamplerTests();   // SamplerTests.cpp

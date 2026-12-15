@@ -3,6 +3,7 @@
 #include "ui/RhythmicAcidEditor.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace oap
 {
@@ -25,6 +26,73 @@ juce::String panText (float value, int)
 {
     const int v = juce::roundToInt (value);
     return v == 0 ? juce::String ("C") : (v < 0 ? "L" + juce::String (-v) : "R" + juce::String (v));
+}
+
+/** A sample as 24-bit FLAC. Samples louder than full scale are first turned
+    down by a power of two (`scale`), which is exact. */
+bool encodeSample (const groovebox::SampleData& sample, juce::MemoryBlock& out, int& channels, float& scale)
+{
+    const int n = sample.length();
+    if (n <= 0)
+        return false;
+
+    channels = sample.left == sample.right ? 1 : 2;
+    const auto rangeLeft = juce::FloatVectorOperations::findMinAndMax (sample.left.data(), n);
+    const auto rangeRight = juce::FloatVectorOperations::findMinAndMax (sample.right.data(), n);
+    const float peak = juce::jmax (-rangeLeft.getStart(), rangeLeft.getEnd(), -rangeRight.getStart(), rangeRight.getEnd());
+    if (! std::isfinite (peak) || peak > 1.0e6f)
+        return false;
+    scale = 1.0f;
+    while (peak >= scale)
+        scale *= 2.0f;
+
+    out.reset();
+    std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::MemoryOutputStream> (out, false);
+    juce::FlacAudioFormat format;   // (FLAC wants a standard rate; the real one is saved beside it)
+    auto writer = format.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (48000.0)
+                                                      .withNumChannels (channels).withBitsPerSample (24)
+                                                      .withQualityOptionIndex (3));
+    if (writer == nullptr)
+        return false;
+
+    constexpr int chunk = 16384, fullScale = 8388608;
+    std::vector<int> converted[2] = { std::vector<int> (chunk), std::vector<int> (chunk) };
+    const float* sources[2] = { sample.left.data(), sample.right.data() };
+    const float gain = (float) fullScale / scale;
+    for (int start = 0; start < n; start += chunk)
+    {
+        const int len = juce::jmin (chunk, n - start);
+        for (int ch = 0; ch < channels; ++ch)
+            for (int i = 0; i < len; ++i)   // (24 bits at the top of 32)
+                converted[ch][(size_t) i] = juce::jlimit (-fullScale, fullScale - 1, juce::roundToInt (sources[ch][start + i] * gain)) * 256;
+
+        const int* data[3] = { converted[0].data(), channels > 1 ? converted[1].data() : nullptr, nullptr };
+        if (! writer->write (data, len))
+            return false;
+    }
+    writer.reset();
+    return out.getSize() > 0;
+}
+
+bool decodeSample (const void* data, size_t size, float scale, groovebox::SampleData& sample)
+{
+    juce::FlacAudioFormat format;
+    std::unique_ptr<juce::AudioFormatReader> reader (format.createReaderFor (new juce::MemoryInputStream (data, size, false), true));
+    if (reader == nullptr || reader->lengthInSamples <= 0 || reader->numChannels == 0)
+        return false;
+
+    const int n = (int) juce::jmin (reader->lengthInSamples, (juce::int64) (groovebox::maxSampleSeconds * 192000.0));
+    sample.left.assign ((size_t) n, 0.0f);
+    sample.right.assign ((size_t) n, 0.0f);
+    float* channels[2] = { sample.left.data(), sample.right.data() };
+    juce::AudioBuffer<float> view (channels, 2, n);
+    if (! reader->read (&view, 0, n, 0, true, true))
+        return false;
+    if (reader->numChannels == 1)
+        sample.right = sample.left;
+    if (std::isfinite (scale) && scale > 1.0f && scale <= 1.0e6f)
+        view.applyGain (scale);
+    return true;
 }
 
 /** A level control that puts -12 dB in the middle (the engine uses the same curve). */
@@ -199,6 +267,7 @@ RhythmicAcidProcessor::RhythmicAcidProcessor()
     patternChoice = parameters.getRawParameterValue ("pattern");
 
     audioBank = new groovebox::Bank (*bank);
+    setSample (groovebox::makeDefaultSample (48000.0), true);
     startTimerHz (30);
 }
 
@@ -208,6 +277,9 @@ RhythmicAcidProcessor::~RhythmicAcidProcessor()
     delete audioBank;
     delete incomingBank.exchange (nullptr);
     delete retiredBank.exchange (nullptr);
+    delete audioSample;
+    delete incomingSample.exchange (nullptr);
+    delete retiredSample.exchange (nullptr);
 }
 
 //==============================================================================
@@ -249,6 +321,8 @@ void RhythmicAcidProcessor::timerCallback()
 {
     publishBank();
     delete retiredBank.exchange (nullptr, std::memory_order_acq_rel);
+    delete retiredSample.exchange (nullptr, std::memory_order_acq_rel);
+    collectRecording();
 
     // A MIDI program change: let the Pattern parameter follow.
     int program = programRequest.load();
@@ -258,6 +332,137 @@ void RhythmicAcidProcessor::timerCallback()
         if (getSelectedPattern() == program)
             programRequest.compare_exchange_strong (program, -1);
     }
+}
+
+//==============================================================================
+std::shared_ptr<const groovebox::SampleData> RhythmicAcidProcessor::getSample() const
+{
+    const juce::ScopedLock sl (sampleLock);
+    return sample;
+}
+
+void RhythmicAcidProcessor::setSample (std::unique_ptr<groovebox::SampleData> fresh, bool isDefault)
+{
+    if (fresh == nullptr)
+        return;
+
+    auto copy = std::make_unique<groovebox::SampleData> (*fresh);
+    {
+        const juce::ScopedLock sl (sampleLock);
+        sample = std::move (fresh);
+        sampleIsDefault = isDefault;
+    }
+    delete incomingSample.exchange (copy.release(), std::memory_order_acq_rel); // one the audio thread never took
+    ++sampleVersion;
+}
+
+void RhythmicAcidProcessor::takeNewSample() noexcept
+{
+    if (incomingSample.load (std::memory_order_acquire) == nullptr || retiredSample.load (std::memory_order_acquire) != nullptr)
+        return;
+
+    if (auto* fresh = incomingSample.exchange (nullptr, std::memory_order_acq_rel))
+    {
+        retiredSample.store (audioSample, std::memory_order_release);
+        audioSample = fresh;
+    }
+}
+
+bool RhythmicAcidProcessor::loadSampleFile (const juce::File& file, juce::String& error)
+{
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+    if (reader == nullptr || reader->lengthInSamples <= 0 || reader->numChannels == 0 || reader->sampleRate <= 0.0)
+    {
+        error = "Can't read " + file.getFileName() + " as audio";
+        return false;
+    }
+
+    const auto longest = (juce::int64) (groovebox::maxSampleSeconds * reader->sampleRate);
+    const int n = (int) juce::jmin (reader->lengthInSamples, longest);
+    auto loaded = std::make_unique<groovebox::SampleData>();
+    loaded->sampleRate = reader->sampleRate;
+    loaded->name = file.getFileNameWithoutExtension().toStdString();
+    loaded->left.assign ((size_t) n, 0.0f);
+    loaded->right.assign ((size_t) n, 0.0f);
+    float* channels[2] = { loaded->left.data(), loaded->right.data() };
+    juce::AudioBuffer<float> view (channels, 2, n);
+    if (! reader->read (&view, 0, n, 0, true, true))
+    {
+        error = "Can't read " + file.getFileName();
+        return false;
+    }
+    if (reader->numChannels == 1)
+        loaded->right = loaded->left;
+
+    error = reader->lengthInSamples > longest ? "Kept the first 30 seconds" : juce::String();
+    setSample (std::move (loaded));
+    return true;
+}
+
+groovebox::SamplerSettings RhythmicAcidProcessor::getSamplerSettings() const noexcept
+{
+    groovebox::SamplerSettings s;
+    s.slices = samplerSlices.load();
+    s.reverse = samplerReverse.load();
+    s.stretchBars = samplerStretch.load();
+    return s;
+}
+
+void RhythmicAcidProcessor::setSamplerSettings (const groovebox::SamplerSettings& s) noexcept
+{
+    samplerSlices = juce::jlimit (1, groovebox::maxSlices, s.slices);
+    samplerReverse = s.reverse;
+    samplerStretch = juce::jlimit (0, 16, s.stretchBars);
+}
+
+void RhythmicAcidProcessor::startRecording (groovebox::Recorder::Source source, int bars)
+{
+    auto& recorder = engine.getRecorder();
+    if (recorder.getState() == groovebox::Recorder::State::done)
+        collectRecording();
+    const double rate = preparedRate.load();
+    recorder.arm (source, bars, rate > 0.0 ? rate : 48000.0);
+}
+
+groovebox::Recorder::State RhythmicAcidProcessor::getRecorderState() const noexcept
+{
+    return const_cast<groovebox::Engine&> (engine).getRecorder().getState();
+}
+
+void RhythmicAcidProcessor::collectRecording()
+{
+    auto& recorder = engine.getRecorder();
+    if (recorder.getState() != groovebox::Recorder::State::done)
+        return;
+
+    auto recorded = std::make_unique<groovebox::SampleData>();
+    const bool resampled = recorder.getSource() == groovebox::Recorder::Source::output;
+    if (recorder.takeResult (*recorded))
+    {
+        recorded->name = (resampled ? "Resample " : "Recording ") + std::to_string (++recordings);
+        setSample (std::move (recorded));
+    }
+}
+
+void RhythmicAcidProcessor::slicesToSteps (int index)
+{
+    const int slices = samplerSlices.load();
+    editPattern (index, [slices] (groovebox::Pattern& p)
+    {
+        auto& track = p.tracks[7];
+        for (auto& step : track.steps)
+            step = groovebox::Step {};
+        const int count = juce::jmin (slices, (int) track.length);
+        for (int i = 0; i < count; ++i)
+        {
+            auto& step = track.steps[(size_t) (i * track.length / count)];
+            step.setFlag (groovebox::Step::trigFlag, true);
+            step.note = (std::uint8_t) (60 + i);
+            step.velocity = 100;
+        }
+    });
 }
 
 void RhythmicAcidProcessor::selectPattern (int index)
@@ -327,6 +532,8 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
 
     s.master = gainOf (masterLevel->load());
     s.ownClock = ownClock.load();
+    s.sample = audioSample;
+    s.sampler = getSamplerSettings();
     return s;
 }
 
@@ -453,6 +660,7 @@ void RhythmicAcidProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const int numSamples = buffer.getNumSamples();
 
     takeNewBank();
+    takeNewSample();
     collectNotes (midi, numSamples);
 
     // The sidechain (its channels are shared with the outputs; the engine reads it first).
@@ -555,6 +763,31 @@ void RhythmicAcidProcessor::getStateInformation (juce::MemoryBlock& destData)
     }
     root.createNewChildElement ("Patterns")->setAttribute ("data", juce::Base64::toBase64 (data.data(), data.size()));
 
+    // The sampler: its settings, and its sample unless it is the default one.
+    auto* sampler = root.createNewChildElement ("Sample");
+    const auto settings = getSamplerSettings();
+    sampler->setAttribute ("slices", settings.slices);
+    sampler->setAttribute ("reverse", settings.reverse);
+    sampler->setAttribute ("stretch", settings.stretchBars);
+    std::shared_ptr<const groovebox::SampleData> current;
+    bool isDefault = true;
+    {
+        const juce::ScopedLock sl (sampleLock);
+        current = sample;
+        isDefault = sampleIsDefault;
+    }
+    juce::MemoryBlock audio;
+    int channels = 1;
+    float scale = 1.0f;
+    sampler->setAttribute ("default", isDefault || current == nullptr);
+    if (! isDefault && current != nullptr && encodeSample (*current, audio, channels, scale))
+    {
+        sampler->setAttribute ("name", juce::String (current->name));
+        sampler->setAttribute ("rate", current->sampleRate);
+        sampler->setAttribute ("scale", scale);
+        sampler->setAttribute ("data", audio.toBase64Encoding());
+    }
+
     copyXmlToBinary (root, destData);
 }
 
@@ -586,6 +819,41 @@ void RhythmicAcidProcessor::setStateInformation (const void* data, int sizeInByt
         bankChanged = true;
     }
     publishBank();
+
+    // The sampler (states before phase 3 have none: the default break, in 16 slices).
+    groovebox::SamplerSettings settings;
+    settings.slices = 16;
+    std::unique_ptr<groovebox::SampleData> restored;
+    if (const auto* sampler = xml->getChildByName ("Sample"))
+    {
+        settings.slices = sampler->getIntAttribute ("slices", 16);
+        settings.reverse = sampler->getBoolAttribute ("reverse", false);
+        settings.stretchBars = sampler->getIntAttribute ("stretch", 0);
+
+        juce::MemoryBlock audio;
+        const double rate = sampler->getDoubleAttribute ("rate", 0.0);
+        if (! sampler->getBoolAttribute ("default", true) && rate >= 8000.0 && rate <= 768000.0
+            && audio.fromBase64Encoding (sampler->getStringAttribute ("data")))
+        {
+            auto candidate = std::make_unique<groovebox::SampleData>();
+            if (decodeSample (audio.getData(), audio.getSize(), (float) sampler->getDoubleAttribute ("scale", 1.0), *candidate))
+            {
+                candidate->sampleRate = rate;
+                candidate->name = sampler->getStringAttribute ("name").toStdString();
+                restored = std::move (candidate);
+            }
+        }
+    }
+    setSamplerSettings (settings);
+    bool hasDefault = false;
+    {
+        const juce::ScopedLock sl (sampleLock);
+        hasDefault = sampleIsDefault;
+    }
+    if (restored != nullptr)
+        setSample (std::move (restored));
+    else if (! hasDefault)
+        setSample (groovebox::makeDefaultSample (48000.0), true);
 }
 
 } // namespace oap
