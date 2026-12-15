@@ -1,7 +1,8 @@
-// Tests for the Rhythmic Acid plugin (phase 0): its buses and parameters as a
-// host sees them, the channels' own outputs and the fallback to the main mix,
-// MIDI in and out, the computer keyboard, the sidechain, the own clock, the
-// saved state and the editor.
+// Tests for the Rhythmic Acid plugin: its buses and parameters as a host sees
+// them, the channels' own outputs and the fallback to the main mix, MIDI in and
+// out, program changes, the computer keyboard, the sidechain, the own clock,
+// patterns (editing while audio runs, changing pattern on the bar), the saved
+// state with its patterns, and the editor.
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -20,6 +21,8 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <thread>
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -145,7 +148,8 @@ void testLayout()
         for (const auto& id : { RhythmicAcidProcessor::levelId (c), RhythmicAcidProcessor::panId (c),
                                 RhythmicAcidProcessor::muteId (c), RhythmicAcidProcessor::outputId (c) })
             allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 50, "50 parameters: level, pan, mute and output for 12 channels, master, tempo");
+    check (allThere && p.getParameters().processor.getParameters().size() == 75,
+           "75 parameters: level, pan, mute, output, tune and decay for 12 channels, master, tempo, pattern");
 
     juce::AudioProcessor::BusesLayout layout = p.getBusesLayout();
     layout.outputBuses.getReference (3) = juce::AudioChannelSet::disabled();
@@ -191,7 +195,6 @@ void testMidi()
     section ("Rhythmic Acid plugin: MIDI in and out, computer keyboard");
 
     RhythmicAcidProcessor p;
-    p.setTestPattern (false);
     Rig rig (p);
     rig.head.playing = false;
     rig.midiIn = { { juce::MidiMessage::noteOn (1, 69, (juce::uint8) 100), 1000 },
@@ -202,6 +205,7 @@ void testMidi()
     check (rig.midiOut.empty() && monitor.sent == 0, "nothing goes out while the MIDI out test is off");
 
     RhythmicAcidProcessor q;
+    q.selectPattern (oap::groovebox::numPatterns - 1); // the channel test pattern
     q.setMidiOutTest (true);
     Rig out (q);
     out.run (1.99); // one bar
@@ -226,7 +230,6 @@ void testMidi()
 
     // Computer keyboard
     RhythmicAcidProcessor k;
-    k.setTestPattern (false);
     Rig keys (k);
     keys.head.playing = false;
     keys.run (0.1);
@@ -268,7 +271,6 @@ void testClockAndSidechain()
     check (std::abs (p.getTransport().bpm - 140.0) < 0.01, "and at the host's tempo when the host has one");
 
     RhythmicAcidProcessor s;
-    s.setTestPattern (false);
     Rig side (s);
     side.head.playing = false;
     side.run (0.3, [] (std::int64_t i) { return 0.4f * (float) std::sin (0.03 * (double) i); });
@@ -305,6 +307,98 @@ void testState()
     check (parameterValue (c, "tempo") == 120.0f, "a broken state is ignored");
 }
 
+void testPatterns()
+{
+    section ("Rhythmic Acid plugin: patterns");
+
+    using namespace oap::groovebox;
+
+    // Editing while audio runs reaches the sequencer.
+    RhythmicAcidProcessor p;
+    p.selectPattern (2); // empty
+    Rig rig (p);
+    rig.run (1.0);
+    check (rig.peaks[0] == 0.0f, "an empty pattern is silent");
+    p.editPattern (2, [] (Pattern& pt) { pt.tracks[0].steps[0].setFlag (Step::trigFlag, true); });
+    rig.resetPeaks();
+    rig.run (2.1);
+    check (rig.peaks[0] > 0.3f, "a step set from the message thread plays");
+
+    // The Pattern parameter waits for the bar.
+    RhythmicAcidProcessor q;
+    Rig bars (q);
+    bars.run (0.75);  // 1.5 beats in
+    q.selectPattern (5);
+    bars.run (0.05);
+    const bool waiting = q.getQueuedPattern() == 5 && q.getPlayingPattern() == 0;
+    bars.run (1.4);
+    check (waiting && q.getPlayingPattern() == 5 && q.getQueuedPattern() == -1, "a new pattern starts on the next bar");
+
+    // A MIDI program change chooses the pattern too.
+    RhythmicAcidProcessor r;
+    Rig program (r);
+    program.head.playing = false;
+    program.midiIn = { { juce::MidiMessage::programChange (1, 7), 10 } };
+    program.run (0.05);
+    check (r.getPlayingPattern() == 7, "program change 8 plays A08 (taken straight away with the clock stopped)");
+
+    // Many edits while audio runs: every copy of the bank is handed over and freed safely.
+    RhythmicAcidProcessor t;
+    Rig busy (t);
+    std::atomic<bool> stop { false };
+    std::thread audio ([&busy, &stop] { while (! stop) busy.run (0.01); });
+    for (int i = 0; i < 400; ++i)
+        t.editPattern (i % numPatterns, [i] (Pattern& pt) { pt.tracks[(size_t) (i % 8)].steps[(size_t) (i % 16)].setFlag (Step::trigFlag, i % 3 != 0); });
+    stop = true;
+    audio.join();
+    check (busy.finite, "400 edits while audio runs");
+}
+
+void testPatternState()
+{
+    section ("Rhythmic Acid plugin: patterns are saved with the project");
+
+    using namespace oap::groovebox;
+    RhythmicAcidProcessor a;
+    a.editPattern (3, [] (Pattern& pt)
+    {
+        pt.swing = 66;
+        auto& s = pt.tracks[4].steps[9];
+        s.setFlag (Step::trigFlag, true);
+        s.note = 52;
+        s.setLock (paramTune, 0.75f);
+        pt.tracks[4].length = 23;
+    });
+    a.selectPattern (3);
+    juce::MemoryBlock state;
+    a.getStateInformation (state);
+
+    RhythmicAcidProcessor b;
+    b.setStateInformation (state.getData(), (int) state.getSize());
+    Pattern x, y;
+    a.copyPattern (3, x);
+    b.copyPattern (3, y);
+    bool same = x.swing == y.swing && b.getSelectedPattern() == 3;
+    for (int c = 0; c < maxChannels; ++c)
+    {
+        same = same && x.tracks[(size_t) c].length == y.tracks[(size_t) c].length;
+        for (int i = 0; i < maxSteps; ++i)
+            same = same && x.tracks[(size_t) c].steps[(size_t) i] == y.tracks[(size_t) c].steps[(size_t) i];
+    }
+    check (same, "patterns and the chosen pattern come back");
+
+    // A phase 0 project (no patterns saved) gets the default bank.
+    juce::XmlElement old ("RhythmicAcid");
+    old.setAttribute ("version", 1);
+    old.addChildElement (b.getParameters().copyState().createXml().release());
+    juce::MemoryBlock oldState;
+    juce::AudioProcessor::copyXmlToBinary (old, oldState);
+    b.setStateInformation (oldState.getData(), (int) oldState.getSize());
+    Pattern demo;
+    b.copyPattern (0, demo);
+    check (demo.tracks[0].steps[0].hasTrig() && demo.tracks[4].steps[0].hasTrig(), "an older project without patterns gets the demo bank");
+}
+
 void testEditor()
 {
     section ("Rhythmic Acid plugin: editor");
@@ -330,7 +424,6 @@ void testEditor()
         }
     check (seen.size() > 100, "it draws the test panel");
 
-    p.setTestPattern (false);
     rig.head.playing = false;
     rig.run (2.0);
     rig.resetPeaks();
@@ -342,6 +435,12 @@ void testEditor()
     const bool clockBefore = p.getOwnClockRunning();
     view->keyPressed (juce::KeyPress (juce::KeyPress::spaceKey));
     check (p.getOwnClockRunning() != clockBefore, "space starts the own clock");
+
+    view->selectChannel (0);
+    const bool before = [&p] { oap::groovebox::Pattern pt; p.copyPattern (p.getSelectedPattern(), pt); return pt.tracks[0].steps[1].hasTrig(); }();
+    view->clickStep (1);
+    const bool after = [&p] { oap::groovebox::Pattern pt; p.copyPattern (p.getSelectedPattern(), pt); return pt.tracks[0].steps[1].hasTrig(); }();
+    check (before != after && view->getSelectedStep() == 1, "clicking a step sets or clears it in the pattern");
 
     p.editorBeingDeleted (editor.get());
     editor.reset();
@@ -358,5 +457,7 @@ void runRhythmicAcidPluginTests()
     testMidi();
     testClockAndSidechain();
     testState();
+    testPatterns();
+    testPatternState();
     testEditor();
 }

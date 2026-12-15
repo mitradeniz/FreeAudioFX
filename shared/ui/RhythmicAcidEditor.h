@@ -6,6 +6,7 @@
 #include "plugin/RhythmicAcidProcessor.h"
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -13,10 +14,12 @@ namespace oap::ui
 {
 
 //==============================================================================
-/** Rhythmic Acid's phase 0 editor: a test panel that shows what the host does
-    with the plugin - the clock, every channel's output, the sidechain input,
-    MIDI in and out, and keys from the computer keyboard. The real panel comes
-    in phase 5. */
+/** Rhythmic Acid's working panel until the real one arrives in phase 5: the
+    clock and the 16 patterns, the channels (with their outputs), a step
+    sequencer for one channel at a time with a step inspector (note, velocity,
+    length, probability, micro timing, retrigs, accent, slide and parameter
+    locks), Euclidean rhythms and swing, and the host checks of phase 0 (the
+    sidechain, MIDI and the computer keyboard). */
 class RhythmicAcidEditor : public juce::AudioProcessorEditor,
                            private juce::Timer
 {
@@ -38,6 +41,13 @@ public:
     /** The note a key plays with the default key map (Turkish Q and US layouts), or -1. */
     static int noteForKey (const juce::KeyPress&) noexcept;
 
+    // For tests: what the panel is editing.
+    int getSelectedChannel() const noexcept { return channel; }
+    int getSelectedStep() const noexcept    { return selectedStep; }
+    /** Clicks a step button of the current page (0-15), as the mouse would. */
+    void clickStep (int button, bool selectOnly = false);
+    void selectChannel (int index);
+
 private:
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
@@ -47,6 +57,12 @@ private:
         std::unique_ptr<ButtonAttachment> ownAttachment, muteAttachment;
         std::uint32_t lastCount = 0;
         float light = 0.0f;
+    };
+
+    struct LockRow
+    {
+        juce::TextButton toggle { "LOCK" };
+        juce::Slider slider;
     };
 
     struct HeldKey
@@ -62,12 +78,34 @@ private:
 
     void timerCallback() override { refresh(); }
     void releaseKeys();
+    void updateInspector();
+    void editStep (const std::function<void (groovebox::Step&)>&);
+    void editTrack (const std::function<void (groovebox::Track&)>&);
+    int lastNoteOfTrack() const;
+
     juce::Rectangle<int> tileBounds (int channel) const;
+    juce::Rectangle<int> patternBounds (int index) const;
+    juce::Rectangle<int> stepBounds (int button) const;
+    juce::Rectangle<int> pageBounds (int page) const;
 
     RhythmicAcidProcessor& processor;
     Look look;
     std::array<ChannelControls, groovebox::activeChannels> channels;
-    juce::TextButton playButton { "PLAY OWN CLOCK" }, patternButton { "TEST PATTERN" }, midiOutButton { "SEND TEST NOTES" };
+    juce::TextButton playButton { "PLAY OWN CLOCK" }, midiOutButton { "SEND MIDI" };
+
+    // Sequencer
+    juce::TextButton lengthDown { "-" }, lengthUp { "+" }, speedDown { "<" }, speedUp { ">" }, clearButton { "CLEAR" },
+                     euclidButton { "EUCLID" };
+    juce::Slider pulsesSlider, stepsSlider, rotationSlider, swingSlider;
+
+    // Step inspector
+    juce::TextButton trigButton { "TRIG" }, accentButton { "ACCENT" }, slideButton { "SLIDE" };
+    juce::Slider noteSlider, velocitySlider, lengthSlider, probabilitySlider, microSlider, retrigSlider, rateSlider;
+    std::array<LockRow, groovebox::numParams> lockRows;
+
+    groovebox::Pattern pattern;      // a copy of the pattern being edited
+    int editing = 0, channel = 4, selectedStep = 0, page = 0;
+    bool updating = false;
 
     RhythmicAcidProcessor::Transport transport;
     RhythmicAcidProcessor::MidiMonitor midi;

@@ -9,7 +9,6 @@ namespace oap::groovebox
 namespace
 {
 constexpr double kTwoPi = 6.283185307179586;
-constexpr double kStep = 4.0 / (double) stepsPerBar; // quarter notes per step
 
 /** How each role sounds in phase 0: simple test tones, one per channel. */
 struct ToneShape
@@ -39,11 +38,6 @@ ToneShape shapeOf (Role role) noexcept
     return { 0.0, 0.0, 0.0, 0.0f, 0.0f, 0.0f, 0.0f, false, 0.0f, 0.1f, 0.0f };
 }
 
-bool isPitched (Role role) noexcept
-{
-    return role == Role::acid || role == Role::bass || role == Role::pad || role == Role::sampler;
-}
-
 float decayFactor (double seconds, double sampleRate) noexcept
 {
     // -60 dB after `seconds`
@@ -57,26 +51,6 @@ double pitchToHz (int pitch) noexcept
 } // namespace
 
 //==============================================================================
-Role roleOf (int channel) noexcept
-{
-    static constexpr Role roles[] = { Role::kick, Role::snare, Role::hats, Role::perc,
-                                      Role::acid, Role::bass, Role::pad, Role::sampler };
-    return channel >= 0 && channel < activeChannels ? roles[channel] : Role::reserved;
-}
-
-const char* channelName (int channel) noexcept
-{
-    static constexpr const char* names[maxChannels] = { "KICK", "SNARE", "HATS", "PERC", "ACID", "BASS",
-                                                        "PAD", "SAMPLER", "CH 9", "CH 10", "CH 11", "CH 12" };
-    return channel >= 0 && channel < maxChannels ? names[channel] : "";
-}
-
-int defaultNote (int channel) noexcept
-{
-    static constexpr int notes[maxChannels] = { 36, 38, 42, 45, 57, 45, 64, 69, 60, 60, 60, 60 };
-    return channel >= 0 && channel < maxChannels ? notes[channel] : 60;
-}
-
 Target noteTarget (int note, float velocity) noexcept
 {
     Target t;
@@ -121,6 +95,7 @@ Engine::Engine()
 void Engine::prepare (double newSampleRate) noexcept
 {
     sampleRate = newSampleRate > 0.0 ? newSampleRate : 48000.0;
+    sequencer.prepare (sampleRate);
     reset();
 }
 
@@ -128,9 +103,10 @@ void Engine::reset() noexcept
 {
     for (auto& v : voices)
         v = Voice {};
+    for (auto& l : locks)
+        l.fill (Lock {});
 
     numTriggers = 0;
-    lastStep = std::numeric_limits<std::int64_t>::min();
     ownBeat = 0.0;
     clockRunning = false;
     ownClockRunning = false;
@@ -141,7 +117,15 @@ std::uint32_t Engine::getTriggerCount (int channel) const noexcept
     return channel >= 0 && channel < maxChannels ? triggerCounts[(size_t) channel].load (std::memory_order_relaxed) : 0u;
 }
 
-void Engine::startVoice (int channel, int pitch, float velocity) noexcept
+float Engine::param (const Settings& settings, int channel, int p) const noexcept
+{
+    for (const auto& lock : locks[(size_t) channel])
+        if (lock.active() && lock.param == p)
+            return lock.normalised();
+    return settings.channels[(size_t) channel].params[(size_t) p];
+}
+
+void Engine::startVoice (const Settings& settings, int channel, int pitch, float velocity, bool accent) noexcept
 {
     const auto role = roleOf (channel);
     if (role == Role::reserved)
@@ -156,11 +140,12 @@ void Engine::startVoice (int channel, int pitch, float velocity) noexcept
     v.pitch = pitch;
     v.active = true;
 
-    const double base = shape.startHz > 0.0 ? shape.startHz : pitchToHz (pitch);
+    const double tune = std::pow (2.0, tuneSemitones (param (settings, channel, paramTune)) / 12.0);
+    const double base = (shape.startHz > 0.0 ? shape.startHz : pitchToHz (pitch)) * tune;
     v.freq = base;
     if (shape.glideFromHz > 0.0)
     {
-        v.freqDelta = shape.glideFromHz - base;
+        v.freqDelta = shape.glideFromHz * tune - base;
         v.glide = std::exp (-1.0 / (shape.glideSeconds * sampleRate));
     }
 
@@ -169,8 +154,8 @@ void Engine::startVoice (int channel, int pitch, float velocity) noexcept
     v.buzz = shape.buzz;
     v.detune = shape.detune;
     v.brightNoise = shape.brightNoise;
-    v.level = shape.gain * std::clamp (velocity, 0.0f, 1.0f);
-    v.decay = decayFactor (shape.decaySeconds, sampleRate);
+    v.level = shape.gain * std::clamp (velocity, 0.0f, 1.0f) * (accent ? 1.3f : 1.0f);
+    v.decay = decayFactor (shape.decaySeconds * decayScale (param (settings, channel, paramDecay)), sampleRate);
     v.release = decayFactor (0.06, sampleRate);
 
     if (shape.attackSeconds > 0.0f)
@@ -211,8 +196,8 @@ void Engine::render (const Settings& settings, const Outputs& out, int start, in
         float* dl = own ? out.left[(size_t) c] : out.mainLeft;
         float* dr = own ? out.right[(size_t) c] : out.mainRight;
 
-        const float angle = (std::clamp (ch.pan, -1.0f, 1.0f) + 1.0f) * 0.25f * 3.14159265f;
-        const float g = ch.mute ? 0.0f : ch.gain * settings.master;
+        const float angle = (panPosition (param (settings, c, paramPan)) + 1.0f) * 0.25f * 3.14159265f;
+        const float g = ch.mute ? 0.0f : levelGain (param (settings, c, paramLevel)) * settings.master;
         const float gl = g * std::cos (angle) * 1.41421356f; // constant power, unity in the centre
         const float gr = g * std::sin (angle) * 1.41421356f;
 
@@ -273,8 +258,9 @@ void Engine::render (const Settings& settings, const Outputs& out, int start, in
 }
 
 //==============================================================================
-void Engine::process (const Settings& settings, const Timing& timing, const Note* notes, int numNotes,
-                      const Outputs& out, int numSamples, const float* const* sidechain, int sidechainChannels) noexcept
+void Engine::process (const Settings& settings, const Timing& timing, const Bank* bank, int requestedPattern,
+                      const Note* notes, int numNotes, const Outputs& out, int numSamples,
+                      const float* const* sidechain, int sidechainChannels) noexcept
 {
     numTriggers = 0;
     if (numSamples <= 0)
@@ -328,61 +314,48 @@ void Engine::process (const Settings& settings, const Timing& timing, const Note
     }
 
     bpm = std::clamp (bpm, 20.0, 999.0);
-    const double samplesPerBeat = sampleRate * 60.0 / bpm;
-    const double end = start + numSamples / samplesPerBeat;
-
     clockRunning.store (running, std::memory_order_relaxed);
     ownClockRunning.store (own, std::memory_order_relaxed);
     if (running)
         beat.store (start, std::memory_order_relaxed);
-    else
-        lastStep = std::numeric_limits<std::int64_t>::min();
-
-    // 4. The steps that start in this block.
-    struct StepHit { int offset, channel; };
-    std::array<StepHit, maxTriggersPerBlock> steps {};
-    int numSteps = 0;
-
-    if (running)
-    {
-        for (auto k = (std::int64_t) std::ceil (start / kStep - 1.0e-9); (double) k * kStep < end; ++k)
-        {
-            if (k == lastStep)
-                continue;
-
-            const auto offset = (int) std::llround (((double) k * kStep - start) * samplesPerBeat);
-            if (offset >= numSamples)
-                break; // falls into the next block
-
-            lastStep = k;
-            const int step = (int) (((k % stepsPerBar) + stepsPerBar) % stepsPerBar);
-
-            if (settings.testPattern && step % 2 == 0 && numSteps < maxTriggersPerBlock)
-                steps[(size_t) numSteps++] = { std::max (0, offset), step / 2 };
-        }
-    }
-
     if (own)
-        ownBeat = end;
+        ownBeat = start + numSamples * bpm / (60.0 * sampleRate);
 
-    // 5. Play the steps and the notes in time order, rendering the audio in between.
-    int position = 0, si = 0, ni = 0;
-    while (si < numSteps || ni < numNotes)
+    // 4. What the sequencer plays in this block.
+    const int numEvents = bank != nullptr
+                            ? sequencer.process (*bank, requestedPattern, running, start, bpm, numSamples, events.data(), (int) events.size())
+                            : 0;
+
+    // 5. Play the sequencer's and the MIDI notes in time order, rendering the audio in between.
+    int position = 0, ei = 0, ni = 0;
+    while (ei < numEvents || ni < numNotes)
     {
-        const bool takeStep = ni >= numNotes
-                           || (si < numSteps && steps[(size_t) si].offset <= std::clamp (notes[ni].sampleOffset, 0, numSamples - 1));
-        const int offset = takeStep ? steps[(size_t) si].offset : std::clamp (notes[ni].sampleOffset, 0, numSamples - 1);
+        const int noteOffset = ni < numNotes ? std::clamp (notes[ni].sampleOffset, 0, numSamples - 1) : numSamples;
+        const bool takeEvent = ei < numEvents && events[(size_t) ei].sampleOffset <= noteOffset;
+        const int offset = takeEvent ? events[(size_t) ei].sampleOffset : noteOffset;
 
         render (settings, out, position, offset);
         position = std::max (position, offset);
 
-        if (takeStep)
+        if (takeEvent)
         {
-            const int c = steps[(size_t) si++].channel;
-            const int note = defaultNote (c);
-            startVoice (c, note, 0.8f);
-            if (! settings.channels[(size_t) c].mute)
-                addTrigger (offset, c, note, 0.8f, true);
+            const auto& e = events[(size_t) ei++];
+            const int c = e.channel;
+            if (roleOf (c) == Role::reserved)
+                continue;
+
+            if (e.on)
+            {
+                locks[(size_t) c] = e.locks;
+                startVoice (settings, c, e.note, e.velocity, e.accent);
+                voices[(size_t) c].noteId = e.id;
+                if (! settings.channels[(size_t) c].mute)
+                    addTrigger (offset, c, e.note, e.velocity, true);
+            }
+            else if (isPitched (roleOf (c)) && voices[(size_t) c].noteId == e.id)
+            {
+                voices[(size_t) c].released = true; // only the note that this note-off belongs to
+            }
         }
         else
         {
@@ -396,11 +369,12 @@ void Engine::process (const Settings& settings, const Timing& timing, const Note
 
                 if (n.on && n.velocity > 0.0f)
                 {
-                    startVoice (c, target.pitch, n.velocity);
+                    locks[(size_t) c].fill (Lock {});   // played live: the channel's own settings
+                    startVoice (settings, c, target.pitch, n.velocity, false);
                     if (! settings.channels[(size_t) c].mute)
                         addTrigger (offset, c, n.number, n.velocity, false);
                 }
-                else if (isPitched (roleOf (c)) && voices[(size_t) c].pitch == target.pitch)
+                else if (isPitched (roleOf (c)) && voices[(size_t) c].noteId == 0 && voices[(size_t) c].pitch == target.pitch)
                 {
                     voices[(size_t) c].released = true;
                 }

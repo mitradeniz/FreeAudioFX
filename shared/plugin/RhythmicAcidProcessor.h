@@ -6,6 +6,7 @@
 
 #include <array>
 #include <atomic>
+#include <memory>
 
 namespace oap
 {
@@ -14,30 +15,64 @@ namespace oap
 /** Rhythmic Acid, the groovebox: an instrument with one stereo output per
     channel, a sidechain input and MIDI in and out.
 
-    Phase 0 is a host test build: the engine plays test tones, and the editor
-    shows what the host does with the outputs, the sidechain, MIDI and the
-    computer keyboard. The parameter and bus layout is the final one (12
-    channels), so projects made with it keep working.
-
     Outputs: bus 0 is the main mix; buses 1-12 belong to channels 1-12. A channel
     plays on its own bus when its Output parameter says so and the host has the
-    bus enabled; otherwise it plays on the main mix. */
+    bus enabled; otherwise it plays on the main mix.
+
+    Patterns: the message thread owns the bank and edits it; every change is
+    published to the audio thread as a fresh copy (handed over through atomics,
+    never locked or freed on the audio thread). The bank is saved with the
+    project. The Pattern parameter (and MIDI program changes) choose the pattern;
+    a new pattern starts on the playing pattern's change length. */
 class RhythmicAcidProcessor : public juce::AudioProcessor,
-                              private juce::VST3ClientExtensions
+                              private juce::VST3ClientExtensions,
+                              private juce::Timer
 {
 public:
     static constexpr int numChannels = groovebox::maxChannels;
 
     RhythmicAcidProcessor();
-    ~RhythmicAcidProcessor() override = default;
+    ~RhythmicAcidProcessor() override;
 
     juce::AudioProcessorValueTreeState& getParameters() noexcept { return parameters; }
 
     /** Parameter IDs of a channel (index 0-11). They never change. */
-    static juce::String levelId (int channel)  { return "ch" + juce::String (channel + 1) + "_level"; }
-    static juce::String panId (int channel)    { return "ch" + juce::String (channel + 1) + "_pan"; }
-    static juce::String muteId (int channel)   { return "ch" + juce::String (channel + 1) + "_mute"; }
-    static juce::String outputId (int channel) { return "ch" + juce::String (channel + 1) + "_out"; }
+    static juce::String levelId (int channel)  { return channelId (channel, "level"); }
+    static juce::String panId (int channel)    { return channelId (channel, "pan"); }
+    static juce::String muteId (int channel)   { return channelId (channel, "mute"); }
+    static juce::String outputId (int channel) { return channelId (channel, "out"); }
+    static juce::String tuneId (int channel)   { return channelId (channel, "tune"); }
+    static juce::String decayId (int channel)  { return channelId (channel, "decay"); }
+    /** The parameter behind a sound parameter (groovebox::Param) of a channel. */
+    static juce::String paramId (int channel, int param);
+
+    //==============================================================================
+    // Patterns (message thread)
+
+    /** Copies a pattern of the bank. */
+    void copyPattern (int index, groovebox::Pattern& out) const;
+
+    /** Changes a pattern; the audio thread gets the change within a few milliseconds. */
+    template <typename Edit>
+    void editPattern (int index, Edit&& edit)
+    {
+        {
+            const juce::ScopedLock sl (bankLock);
+            edit (bank->patterns[(size_t) juce::jlimit (0, groovebox::numPatterns - 1, index)]);
+            bankChanged = true;
+        }
+        publishBank();
+    }
+
+    /** Hands the bank to the audio thread if it has changed. */
+    void publishBank();
+
+    /** Chooses the pattern to play (through the Pattern parameter, so the host sees it). */
+    void selectPattern (int index);
+    int getSelectedPattern() const noexcept;
+    int getPlayingPattern() const noexcept       { return engine.getPlayingPattern(); }
+    int getQueuedPattern() const noexcept        { return engine.getQueuedPattern(); }
+    int getTrackStep (int channel) const noexcept { return engine.getTrackStep (channel); }
 
     //==============================================================================
     // For the editor (message thread)
@@ -63,10 +98,7 @@ public:
     };
     Transport getTransport() const noexcept;
 
-    void setTestPattern (bool on) noexcept       { testPattern = on; }
-    bool getTestPattern() const noexcept         { return testPattern.load(); }
-
-    /** Sends a MIDI note on every step the test pattern plays (MIDI channel = groovebox channel). */
+    /** Sends a MIDI note for every note the sequencer plays (MIDI channel = groovebox channel). */
     void setMidiOutTest (bool on) noexcept       { midiOutTest = on; }
     bool getMidiOutTest() const noexcept         { return midiOutTest.load(); }
 
@@ -129,12 +161,15 @@ private:
         int channel = 1, note = 60, samplesLeft = 0;
     };
 
+    static juce::String channelId (int channel, const char* what) { return "ch" + juce::String (channel + 1) + "_" + what; }
     static BusesProperties makeBuses();
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
     // The sidechain is an auxiliary input, not the main one (VST3).
     bool getPluginHasMainInput() const override { return false; }
 
+    void timerCallback() override;
+    void takeNewBank() noexcept;
     groovebox::Settings readSettings() const noexcept;
     groovebox::Timing readTiming() noexcept;
     void collectNotes (const juce::MidiBuffer&, int numSamples) noexcept;
@@ -145,14 +180,22 @@ private:
 
     struct ChannelParameters
     {
-        std::atomic<float>* level = nullptr;
-        std::atomic<float>* pan = nullptr;
+        std::array<juce::RangedAudioParameter*, groovebox::numParams> sound {};
         std::atomic<float>* mute = nullptr;
         std::atomic<float>* output = nullptr;
     };
     std::array<ChannelParameters, numChannels> channelParameters {};
     std::atomic<float>* masterLevel = nullptr;
     std::atomic<float>* tempo = nullptr;
+    std::atomic<float>* patternChoice = nullptr;
+
+    // The bank: edited on the message thread, copied to the audio thread.
+    juce::CriticalSection bankLock;
+    std::unique_ptr<groovebox::Bank> bank;            // the one that is edited and saved
+    bool bankChanged = false;
+    groovebox::Bank* audioBank = nullptr;             // owned by the audio thread
+    std::atomic<groovebox::Bank*> incomingBank { nullptr }, retiredBank { nullptr };
+    std::atomic<int> programRequest { -1 };           // a MIDI program change, until the parameter follows
 
     std::array<groovebox::Note, groovebox::maxNotesPerBlock> notes {};
     int numNotes = 0;
@@ -163,7 +206,7 @@ private:
     std::array<PendingOff, 64> pendingOffs {};
     int numPendingOffs = 0;
 
-    std::atomic<bool> testPattern { true }, midiOutTest { false }, ownClock { false };
+    std::atomic<bool> midiOutTest { false }, ownClock { false };
     std::atomic<bool> hostPlaying { false }, hostTempo { false };
     std::atomic<double> currentBpm { 120.0 };
     std::atomic<int> lastNote { -1 };

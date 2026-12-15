@@ -24,6 +24,9 @@ endfunction()
 add_library(oap_fx STATIC
     looper/LooperEngine.cpp
     looper/Rhythm.cpp
+    groovebox/Channels.cpp
+    groovebox/Pattern.cpp
+    groovebox/Sequencer.cpp
     groovebox/GrooveboxEngine.cpp
     fx/Effect.cpp
     fx/Registry.cpp

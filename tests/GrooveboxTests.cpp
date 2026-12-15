@@ -1,6 +1,6 @@
-// Tests for the groovebox engine (Rhythmic Acid, phase 0): the clock against
-// the host's transport and on its own, the test pattern landing on exact
-// samples whatever the block size, routing to the channels' own outputs and
+// Tests for the groovebox engine (Rhythmic Acid): the clock against the host's
+// transport and on its own, the channel test pattern landing on exact samples
+// whatever the block size, routing to the channels' own outputs and
 // back to the main mix, MIDI notes through the default key zones, mute, pan,
 // the sidechain level, and silence.
 
@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
@@ -41,6 +42,8 @@ struct Rig
 
     Engine engine;
     Settings settings;
+    std::unique_ptr<Bank> bank = makeDefaultBank();
+    int pattern = numPatterns - 1;   // the channel test pattern
     double fs, bpm = 120.0;
     bool playing = true;
     double startBeat = 0.0;
@@ -88,7 +91,7 @@ struct Rig
                 for (int i = 0; i < n; ++i)
                     sc[(size_t) i] = sidechain (now + i);
 
-            engine.process (settings, timing, notes.data(), (int) notes.size(), out, n,
+            engine.process (settings, timing, bank.get(), pattern, notes.data(), (int) notes.size(), out, n,
                             sidechain ? sidechainChannels : nullptr, sidechain ? 1 : 0);
 
             for (int i = 0; i < engine.getNumTriggers(); ++i)
@@ -166,9 +169,9 @@ void testZones()
     check (noteTarget (64, 0.5f).layer == -1 && noteTarget (64, 100.0f / 127.0f).layer == 6, "hard hits on the acid zone add the pad");
 }
 
-void testPatternTiming()
+void testChannelPatternTiming()
 {
-    section ("Groovebox: the test pattern against the host's clock");
+    section ("Groovebox: the channel test pattern against the host's clock");
 
     Rig rig;
     rig.run (48000 * 2 + 1); // one bar at 120 BPM, and the first sample of the next
@@ -282,9 +285,9 @@ void testTransport()
     check (! own.engine.isOwnClockRunning() && own.engine.isClockRunning(), "the host's transport takes over when it runs");
 
     Rig off;
-    off.settings.testPattern = false;
+    off.pattern = 1; // an empty pattern
     off.run (48000 * 2);
-    check (off.triggers.empty() && peakOf (off.mainLeft) == 0.0, "test pattern off: the clock runs silently");
+    check (off.triggers.empty() && peakOf (off.mainLeft) == 0.0, "an empty pattern: the clock runs silently");
 }
 
 void testRouting()
@@ -313,12 +316,12 @@ void testRouting()
            "a muted channel is silent and reports no triggers");
 
     Rig panned;
-    panned.settings.channels[0].pan = -1.0f;
+    panned.settings.channels[0].params[paramPan] = 0.0f;
     panned.run (12000);
     check (peakOf (panned.mainLeft) > 0.3 && peakOf (panned.mainRight) < 1.0e-6, "pan hard left");
 
     Rig quiet;
-    quiet.settings.channels[0].gain = 0.5f;
+    quiet.settings.channels[0].params[paramLevel] = levelNormalised (20.0f * std::log10 (0.5f));
     quiet.run (12000);
     Rig loud;
     loud.run (12000);
@@ -336,7 +339,6 @@ void testNotes()
 
     Rig rig;
     rig.playing = false;
-    rig.settings.testPattern = false;
     rig.pendingNotes = { { 1000, 69, 0.6f, true },    // A3 on the acid zone (440 Hz), softly: no pad layer
                          { 30000, 36, 0.9f, true },   // C1: kick
                          { 60000, 50, 0.8f, true },   // D2: bass
@@ -355,7 +357,6 @@ void testNotes()
 
     Rig layered;
     layered.playing = false;
-    layered.settings.testPattern = false;
     layered.pendingNotes = { { 0, 64, 1.0f, true } };
     layered.run (1000);
     check (layered.triggers.size() == 2 && layered.triggers[1].channel == 6, "a hard hit on the acid zone plays the pad too");
@@ -365,7 +366,6 @@ void testNotes()
     for (auto* r : { &held, &released })
     {
         r->playing = false;
-        r->settings.testPattern = false;
         r->pendingNotes = { { 0, 50, 0.8f, true } };
     }
     released.pendingNotes.push_back ({ 2400, 50, 0.0f, false });
@@ -404,8 +404,7 @@ void testSidechainAndSilence()
     out.mainRight = other.data();
     const float* sc[1] = { shared.data() };
     Settings s;
-    s.testPattern = false;
-    engine.process (s, Timing {}, nullptr, 0, out, 512, sc, 1);
+    engine.process (s, Timing {}, nullptr, 0, nullptr, 0, out, 512, sc, 1);
     check (engine.takeSidechainPeak() == 0.25f && peakOf (shared) == 0.0, "a sidechain that shares the output buffer is read before it is cleared");
 
     Rig tail;
@@ -424,7 +423,7 @@ void testSidechainAndSilence()
 void runGrooveboxTests()
 {
     testZones();
-    testPatternTiming();
+    testChannelPatternTiming();
     testTransport();
     testRouting();
     testNotes();

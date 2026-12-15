@@ -3,57 +3,45 @@
 // The sound engine of Rhythmic Acid, the collection's groovebox (plain C++17,
 // no JUCE, nothing allocated while audio runs).
 //
-// Phase 0 builds the frame the later machines plug into:
+// It owns:
 //   - 12 channels (v1 uses the first 8; the layout of parameters and outputs is
 //     fixed for 12 from the start, so projects never lose their routing),
 //   - a clock that follows the host's transport, or runs on its own when there
 //     is none (the standalone app, or a stopped host),
-//   - a test pattern that gives every channel its own step, so each output can
-//     be told apart in a DAW,
+//   - the sequencer, which plays the patterns of a bank (see Sequencer.h),
 //   - MIDI notes played through the default key zones of the key map,
 //   - one stereo output per channel, with a fallback to the main mix,
 //   - the level of the sidechain input (the input funny mode will listen to).
-// The test tones stand in for the real machines, which come in phase 2.
+// Test tones stand in for the real machines, which come in phase 2.
+
+#include "Channels.h"
+#include "Pattern.h"
+#include "Sequencer.h"
 
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 
 namespace oap::groovebox
 {
-constexpr int maxChannels = 12;    // channels the layout is fixed for
-constexpr int activeChannels = 8;  // channels v1 uses
-constexpr int stepsPerBar = 16;
 constexpr int maxTriggersPerBlock = 64;
 constexpr int maxNotesPerBlock = 256;
-
-/** What a channel is for. Channels 9-12 are reserved for later machines. */
-enum class Role { kick, snare, hats, perc, acid, bass, pad, sampler, reserved };
-
-Role roleOf (int channel) noexcept;
-
-/** Short upper-case name of a channel: "KICK" ... "SAMPLER", then "CH 9" ... "CH 12". */
-const char* channelName (int channel) noexcept;
-
-/** The note a channel plays in the test pattern (also its MIDI out note). */
-int defaultNote (int channel) noexcept;
 
 //==============================================================================
 struct ChannelSettings
 {
-    float gain = 1.0f;        // linear
-    float pan = 0.0f;         // -1 = left, +1 = right
+    std::array<float, numParams> params {};   // normalised, see Channels.h
     bool mute = false;
-    bool ownOutput = false;   // false: main mix; true: the channel's own output
+    bool ownOutput = false;                   // false: main mix; true: the channel's own output
+
+    ChannelSettings() { for (int p = 0; p < numParams; ++p) params[(std::size_t) p] = defaultValue (p); }
 };
 
 struct Settings
 {
     std::array<ChannelSettings, maxChannels> channels {};
     float master = 1.0f;       // linear, applies to every output
-    bool testPattern = true;   // each channel plays on its own step of the bar
     bool ownClock = false;     // run the own clock while the host's transport is not running
     double ownTempo = 120.0;   // BPM of the own clock
 };
@@ -114,10 +102,12 @@ public:
     void reset() noexcept;
 
     /** Renders one block. Every output in `out` is written (not added to).
-        `notes` must be sorted by sampleOffset. The sidechain is read before any
-        output is written, so its buffers may be the same as the outputs'. */
-    void process (const Settings&, const Timing&, const Note* notes, int numNotes,
-                  const Outputs& out, int numSamples,
+        `bank` is what the sequencer plays (nullptr: nothing), `requestedPattern`
+        the pattern it should play. `notes` must be sorted by sampleOffset. The
+        sidechain is read before any output is written, so its buffers may be
+        the same as the outputs'. */
+    void process (const Settings&, const Timing&, const Bank* bank, int requestedPattern,
+                  const Note* notes, int numNotes, const Outputs& out, int numSamples,
                   const float* const* sidechain = nullptr, int sidechainChannels = 0) noexcept;
 
     /** The sounds started in the last block (unmuted channels only), in time order. */
@@ -133,14 +123,15 @@ public:
     /** Highest sidechain level since the last call (linear). */
     float takeSidechainPeak() noexcept { return sidechainPeak.exchange (0.0f); }
 
-    /** True while the clock runs (the host's or the own one). */
-    bool isClockRunning() const noexcept { return clockRunning.load (std::memory_order_relaxed); }
-
-    /** True while the own clock is the one running. */
+    bool isClockRunning() const noexcept    { return clockRunning.load (std::memory_order_relaxed); }
     bool isOwnClockRunning() const noexcept { return ownClockRunning.load (std::memory_order_relaxed); }
 
     /** Clock position at the start of the last block, in quarter notes. */
     double getBeat() const noexcept { return beat.load (std::memory_order_relaxed); }
+
+    int getPlayingPattern() const noexcept       { return sequencer.getPlayingPattern(); }
+    int getQueuedPattern() const noexcept        { return sequencer.getQueuedPattern(); }
+    int getTrackStep (int channel) const noexcept { return sequencer.getTrackStep (channel); }
 
 private:
     struct Voice
@@ -151,21 +142,25 @@ private:
         float level = 0.0f, noise = 0.0f, tone = 1.0f, buzz = 0.0f, detune = 0.0f;
         bool attacking = false, released = false, active = false, brightNoise = false;
         int pitch = 60;
+        std::uint32_t noteId = 0;     // the sequencer note playing (0: a MIDI note)
         std::uint32_t seed = 22222u;
         float lastNoise = 0.0f;
     };
 
-    void startVoice (int channel, int pitch, float velocity) noexcept;
+    float param (const Settings&, int channel, int p) const noexcept;
+    void startVoice (const Settings&, int channel, int pitch, float velocity, bool accent) noexcept;
     void addTrigger (int offset, int channel, int note, float velocity, bool fromSequencer) noexcept;
     void render (const Settings&, const Outputs&, int start, int end) noexcept;
 
     double sampleRate = 48000.0;
     std::array<Voice, maxChannels> voices {};
+    std::array<std::array<Lock, maxLocks>, maxChannels> locks {};   // locks of the note each channel plays
     std::array<Trigger, maxTriggersPerBlock> triggers {};
     int numTriggers = 0;
-
-    std::int64_t lastStep = std::numeric_limits<std::int64_t>::min();
     double ownBeat = 0.0;
+
+    Sequencer sequencer;
+    std::array<SeqEvent, maxEventsPerBlock> events {};
 
     std::array<std::atomic<std::uint32_t>, maxChannels> triggerCounts;
     std::atomic<float> sidechainPeak { 0.0f };

@@ -11,25 +11,14 @@ namespace
 constexpr const char* displayNames[groovebox::maxChannels] = { "Kick", "Snare", "Hats", "Perc", "Acid", "Bass",
                                                                "Pad", "Sampler", "Channel 9", "Channel 10",
                                                                "Channel 11", "Channel 12" };
-constexpr float silentDb = -60.0f;
-
 juce::String decibelText (float value, int)
 {
-    return value <= silentDb + 0.05f ? juce::String ("-inf") : juce::String (value, 1);
+    return value <= -59.95f ? juce::String ("-inf") : juce::String (value, 1);
 }
 
 float gainOf (float db) noexcept
 {
-    return db <= silentDb + 0.05f ? 0.0f : juce::Decibels::decibelsToGain (db);
-}
-
-std::unique_ptr<juce::AudioParameterFloat> decibels (const juce::String& id, const juce::String& name, float def)
-{
-    juce::NormalisableRange<float> range (silentDb, 6.0f, 0.1f);
-    range.setSkewForCentre (-12.0f);
-    return std::make_unique<juce::AudioParameterFloat> (
-        juce::ParameterID { id, 1 }, name, range, def,
-        juce::AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction (decibelText));
+    return db <= -59.95f ? 0.0f : juce::Decibels::decibelsToGain (db);
 }
 
 juce::String panText (float value, int)
@@ -38,6 +27,45 @@ juce::String panText (float value, int)
     return v == 0 ? juce::String ("C") : (v < 0 ? "L" + juce::String (-v) : "R" + juce::String (v));
 }
 
+/** A level control that puts -12 dB in the middle (the engine uses the same curve). */
+juce::NormalisableRange<float> levelRange()
+{
+    return { -60.0f, 6.0f,
+             [] (float, float, float n) { return groovebox::levelDb (n); },
+             [] (float, float, float v) { return groovebox::levelNormalised (v); },
+             [] (float lo, float hi, float v) { return juce::jlimit (lo, hi, std::round (v * 10.0f) / 10.0f); } };
+}
+
+/** The host parameter of one of a channel's sound parameters; normalised it is
+    exactly what the engine and the parameter locks use. */
+std::unique_ptr<juce::AudioParameterFloat> soundParameter (const juce::String& id, const juce::String& name, int param)
+{
+    using Attributes = juce::AudioParameterFloatAttributes;
+    switch (param)
+    {
+        case groovebox::paramLevel:
+            return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name, levelRange(), 0.0f,
+                                                                Attributes().withLabel ("dB").withStringFromValueFunction (decibelText));
+        case groovebox::paramPan:
+            return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name,
+                                                                juce::NormalisableRange<float> (-100.0f, 100.0f, 1.0f), 0.0f,
+                                                                Attributes().withStringFromValueFunction (panText));
+        case groovebox::paramTune:
+            return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 2 }, name,
+                                                                juce::NormalisableRange<float> (-24.0f, 24.0f, 0.01f), 0.0f,
+                                                                Attributes().withLabel ("st").withStringFromValueFunction ([] (float v, int)
+                                                                { return (v > 0.0f ? "+" : "") + juce::String (v, 2); }));
+        case groovebox::paramDecay:
+        default:
+            return std::make_unique<juce::AudioParameterFloat> (
+                juce::ParameterID { id, 2 }, name,
+                juce::NormalisableRange<float> (0.25f, 4.0f,
+                                                [] (float, float, float n) { return groovebox::decayScale (n); },
+                                                [] (float, float, float v) { return groovebox::decayNormalised (v); },
+                                                [] (float lo, float hi, float v) { return juce::jlimit (lo, hi, v); }),
+                1.0f, Attributes().withStringFromValueFunction ([] (float v, int) { return "x" + juce::String (v, 2); }));
+    }
+}
 } // namespace
 
 //==============================================================================
@@ -54,6 +82,18 @@ juce::AudioProcessor::BusesProperties RhythmicAcidProcessor::makeBuses()
 }
 
 //==============================================================================
+juce::String RhythmicAcidProcessor::paramId (int channel, int param)
+{
+    switch (param)
+    {
+        case groovebox::paramLevel: return levelId (channel);
+        case groovebox::paramPan:   return panId (channel);
+        case groovebox::paramTune:  return tuneId (channel);
+        case groovebox::paramDecay: return decayId (channel);
+        default:                    return {};
+    }
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::createLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
@@ -63,41 +103,122 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
         const juce::String name (displayNames[c]);
         auto group = std::make_unique<juce::AudioProcessorParameterGroup> ("ch" + juce::String (c + 1), name, " | ");
 
-        group->addChild (decibels (levelId (c), name + " Level", 0.0f));
-        group->addChild (std::make_unique<juce::AudioParameterFloat> (
-            juce::ParameterID { panId (c), 1 }, name + " Pan", juce::NormalisableRange<float> (-100.0f, 100.0f, 1.0f), 0.0f,
-            juce::AudioParameterFloatAttributes().withStringFromValueFunction (panText)));
+        group->addChild (soundParameter (levelId (c), name + " Level", groovebox::paramLevel));
+        group->addChild (soundParameter (panId (c), name + " Pan", groovebox::paramPan));
         group->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { muteId (c), 1 }, name + " Mute", false));
         group->addChild (std::make_unique<juce::AudioParameterChoice> (
             juce::ParameterID { outputId (c), 1 }, name + " Output", juce::StringArray { "Main", "Own Output" }, 0));
+        group->addChild (soundParameter (tuneId (c), name + " Tune", groovebox::paramTune));
+        group->addChild (soundParameter (decayId (c), name + " Decay", groovebox::paramDecay));
 
         layout.add (std::move (group));
     }
 
-    layout.add (decibels ("master", "Master Level", 0.0f));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "master", 1 }, "Master Level", levelRange(), 0.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction (decibelText)));
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "tempo", 1 }, "Tempo", juce::NormalisableRange<float> (40.0f, 240.0f, 0.1f), 120.0f,
         juce::AudioParameterFloatAttributes().withLabel ("BPM")
             .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1); })));
+
+    juce::StringArray patterns;
+    for (int i = 0; i < groovebox::numPatterns; ++i)
+        patterns.add (groovebox::patternName (i));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "pattern", 2 }, "Pattern", patterns, 0));
 
     return layout;
 }
 
 RhythmicAcidProcessor::RhythmicAcidProcessor()
     : AudioProcessor (makeBuses()),
-      parameters (*this, nullptr, "PARAMETERS", createLayout())
+      parameters (*this, nullptr, "PARAMETERS", createLayout()),
+      bank (groovebox::makeDefaultBank())
 {
     for (int c = 0; c < numChannels; ++c)
     {
         auto& p = channelParameters[(size_t) c];
-        p.level = parameters.getRawParameterValue (levelId (c));
-        p.pan = parameters.getRawParameterValue (panId (c));
+        for (int k = 0; k < groovebox::numParams; ++k)
+            p.sound[(size_t) k] = parameters.getParameter (paramId (c, k));
         p.mute = parameters.getRawParameterValue (muteId (c));
         p.output = parameters.getRawParameterValue (outputId (c));
     }
 
     masterLevel = parameters.getRawParameterValue ("master");
     tempo = parameters.getRawParameterValue ("tempo");
+    patternChoice = parameters.getRawParameterValue ("pattern");
+
+    audioBank = new groovebox::Bank (*bank);
+    startTimerHz (30);
+}
+
+RhythmicAcidProcessor::~RhythmicAcidProcessor()
+{
+    stopTimer();
+    delete audioBank;
+    delete incomingBank.exchange (nullptr);
+    delete retiredBank.exchange (nullptr);
+}
+
+//==============================================================================
+void RhythmicAcidProcessor::copyPattern (int index, groovebox::Pattern& out) const
+{
+    const juce::ScopedLock sl (bankLock);
+    out = bank->patterns[(size_t) juce::jlimit (0, groovebox::numPatterns - 1, index)];
+}
+
+void RhythmicAcidProcessor::publishBank()
+{
+    std::unique_ptr<groovebox::Bank> copy;
+    {
+        const juce::ScopedLock sl (bankLock);
+        if (! bankChanged)
+            return;
+        copy = std::make_unique<groovebox::Bank> (*bank);
+        bankChanged = false;
+    }
+
+    delete incomingBank.exchange (copy.release(), std::memory_order_acq_rel); // one the audio thread never took
+    delete retiredBank.exchange (nullptr, std::memory_order_acq_rel);
+}
+
+void RhythmicAcidProcessor::takeNewBank() noexcept
+{
+    // Only when the last retired bank has been collected, so nothing is ever lost or freed here.
+    if (incomingBank.load (std::memory_order_acquire) == nullptr || retiredBank.load (std::memory_order_acquire) != nullptr)
+        return;
+
+    if (auto* fresh = incomingBank.exchange (nullptr, std::memory_order_acq_rel))
+    {
+        retiredBank.store (audioBank, std::memory_order_release);
+        audioBank = fresh;
+    }
+}
+
+void RhythmicAcidProcessor::timerCallback()
+{
+    publishBank();
+    delete retiredBank.exchange (nullptr, std::memory_order_acq_rel);
+
+    // A MIDI program change: let the Pattern parameter follow.
+    int program = programRequest.load();
+    if (program >= 0)
+    {
+        selectPattern (program);
+        if (getSelectedPattern() == program)
+            programRequest.compare_exchange_strong (program, -1);
+    }
+}
+
+void RhythmicAcidProcessor::selectPattern (int index)
+{
+    if (auto* p = parameters.getParameter ("pattern"))
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) juce::jlimit (0, groovebox::numPatterns - 1, index)));
+}
+
+int RhythmicAcidProcessor::getSelectedPattern() const noexcept
+{
+    return juce::roundToInt (patternChoice->load());
 }
 
 //==============================================================================
@@ -148,14 +269,13 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
     {
         const auto& p = channelParameters[(size_t) c];
         auto& ch = s.channels[(size_t) c];
-        ch.gain = gainOf (p.level->load());
-        ch.pan = p.pan->load() / 100.0f;
+        for (int k = 0; k < groovebox::numParams; ++k)
+            ch.params[(size_t) k] = p.sound[(size_t) k]->getValue();
         ch.mute = p.mute->load() > 0.5f;
         ch.ownOutput = p.output->load() > 0.5f;
     }
 
     s.master = gainOf (masterLevel->load());
-    s.testPattern = testPattern.load();
     s.ownClock = ownClock.load();
     return s;
 }
@@ -229,6 +349,10 @@ void RhythmicAcidProcessor::collectNotes (const juce::MidiBuffer& midi, int numS
         {
             add (offset, message.getNoteNumber(), 0.0f, false);
         }
+        else if (message.isProgramChange() && message.getProgramChangeNumber() < groovebox::numPatterns)
+        {
+            programRequest = message.getProgramChangeNumber();
+        }
     }
 }
 
@@ -278,6 +402,7 @@ void RhythmicAcidProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     juce::ScopedNoDenormals noDenormals;
     const int numSamples = buffer.getNumSamples();
 
+    takeNewBank();
     collectNotes (midi, numSamples);
 
     // The sidechain (its channels are shared with the outputs; the engine reads it first).
@@ -317,7 +442,9 @@ void RhythmicAcidProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const auto timing = readTiming();
     auto settings = readSettings();
     settings.ownTempo = timing.bpm; // the own clock keeps the host's tempo when there is one
-    engine.process (settings, timing, notes.data(), numNotes, out, numSamples, sidechain, sidechainChannels);
+    const int program = programRequest.load();
+    const int pattern = program >= 0 ? program : getSelectedPattern();
+    engine.process (settings, timing, audioBank, pattern, notes.data(), numNotes, out, numSamples, sidechain, sidechainChannels);
 
     // Channels the buffer has beyond the outputs (inputs only) must not echo the input.
     for (int c = getTotalNumOutputChannels(); c < buffer.getNumChannels(); ++c)
@@ -367,9 +494,17 @@ juce::AudioProcessorEditor* RhythmicAcidProcessor::createEditor()
 void RhythmicAcidProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     juce::XmlElement root ("RhythmicAcid");
-    root.setAttribute ("version", 1);
+    root.setAttribute ("version", 2);
     if (auto xml = parameters.copyState().createXml())
         root.addChildElement (xml.release());
+
+    std::vector<std::uint8_t> data;
+    {
+        const juce::ScopedLock sl (bankLock);
+        data = groovebox::serialise (*bank);
+    }
+    root.createNewChildElement ("Patterns")->setAttribute ("data", juce::Base64::toBase64 (data.data(), data.size()));
+
     copyXmlToBinary (root, destData);
 }
 
@@ -381,6 +516,26 @@ void RhythmicAcidProcessor::setStateInformation (const void* data, int sizeInByt
 
     if (const auto* state = xml->getChildByName (parameters.state.getType()))
         parameters.replaceState (juce::ValueTree::fromXml (*state));
+
+    // The patterns (states from phase 0 have none: they get the default bank).
+    auto loaded = groovebox::makeDefaultBank();
+    if (const auto* patterns = xml->getChildByName ("Patterns"))
+    {
+        juce::MemoryOutputStream bytes;
+        if (juce::Base64::convertFromBase64 (bytes, patterns->getStringAttribute ("data")))
+        {
+            auto candidate = std::make_unique<groovebox::Bank>();
+            if (groovebox::deserialise (static_cast<const std::uint8_t*> (bytes.getData()), bytes.getDataSize(), *candidate))
+                loaded = std::move (candidate);
+        }
+    }
+
+    {
+        const juce::ScopedLock sl (bankLock);
+        *bank = *loaded;
+        bankChanged = true;
+    }
+    publishBank();
 }
 
 } // namespace oap
