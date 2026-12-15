@@ -31,17 +31,20 @@ FreeAudioFX/
 │   │   ├── LooperEngine.*      # record, play, overdub, undo, tempo sync, auto loop; lock-free towards other threads
 │   │   ├── Rhythm.*            # the guide rhythm: clicks and drum grooves, synthesised
 │   │   └── LoopUtils.h         # sample-rate conversion of a loop, waveform overview
+│   ├── groovebox/              # Rhythmic Acid's engine (plain C++17, no JUCE)
+│   │   └── GrooveboxEngine.*   # channels, clock, test pattern, key zones, outputs, sidechain level
 │   ├── art/                    # one SVG artwork per amp (generated, embedded into the plugins)
-│   ├── plugin/                 # AmpProcessorBase, PedalProcessor, PedalboardProcessor, LooperProcessor
-│   └── ui/                     # look-and-feel, knobs, switches, cab panel, pedal, board and looper editors
+│   ├── plugin/                 # AmpProcessorBase, PedalProcessor, PedalboardProcessor, LooperProcessor, RhythmicAcidProcessor
+│   └── ui/                     # look-and-feel, knobs, switches, cab panel, pedal, board, looper and Rhythmic Acid editors
 ├── plugins/
 │   ├── DriveAmp/Source/        # DriveAmpEngine (DSP), parameters, processor, editor
 │   ├── CleanAmp/Source/        # CleanAmpEngine (DSP), parameters, processor, editor
 │   ├── effectamps/             # 10 targets from one source file
 │   ├── pedals/                 # 20 targets from one source file
 │   ├── Pedalboard/
-│   └── Looper/
-├── tests/                      # console test runners: DSP (amps, effects, effect amps, looper) and plugin layer
+│   ├── Looper/
+│   └── RhythmicAcid/           # the groovebox (an instrument: MIDI in/out, 13 outputs, sidechain)
+├── tests/                      # console test runners: DSP (amps, effects, effect amps, looper, groovebox) and plugin layer
 ├── tools/
 │   ├── Snapshots.cpp           # renders editors to PNG for the docs
 │   └── art/make_amp_art.py     # draws the amp artwork (shared/art/*.svg)
@@ -169,6 +172,35 @@ threads all the time, so its parts are split strictly by thread:
   overview 30 times a second and sends switch events; it never touches the
   engine.
 
+## Rhythmic Acid (the groovebox)
+
+Rhythmic Acid is built in phases; phase 0 is a host test build that fixes the
+frame everything else plugs into.
+
+- **`groovebox::Engine`** (plain C++17, `shared/groovebox`) owns the 12
+  channels (8 used in v1), the clock (the host's transport, or an own clock
+  when the transport is stopped or there is no host), the test pattern, the
+  default key zones that turn MIDI notes into channels and pitches, and the
+  routing: every channel writes either to its own stereo pair or, when it has
+  none, to the main mix. Events (steps and notes) are played in time order
+  with the audio rendered between them, so the output is identical whatever
+  the block size. Steps are found from the host's position each block, and
+  the last step played is remembered, so host rounding never doubles or
+  loses one. The sidechain is read before any output is written, because in
+  a plugin its buffers are the same as the main output's. The test tones are
+  placeholders for the machines of phase 2.
+- **`RhythmicAcidProcessor`** is an instrument with 13 stereo outputs (main +
+  12 channels) and a sidechain input, which it marks as an auxiliary input for
+  VST3 hosts (`getPluginHasMainInput()` returns false). Its parameter IDs
+  (`ch1_level` ... `ch12_out`, `master`, `tempo`) and its buses are final.
+  The computer keyboard reaches the audio thread through a small FIFO;
+  the MIDI out test sends note-offs across blocks.
+- **`RhythmicAcidEditor`** is the phase 0 test panel. It reads the processor
+  30 times a second and never touches the engine.
+
+`oap_add_plugin` takes `SYNTH`, `MIDI_INPUT`, `MIDI_OUTPUT` and
+`KEYBOARD_FOCUS` for instruments like this one.
+
 ## Adding a completely new plugin
 
 1. Create `plugins/MyEffect/` with `Source/` and a `CMakeLists.txt`:
@@ -222,13 +254,22 @@ threads all the time, so its parts are split strictly by thread:
   time signature, memory limits, and copying / loading / resizing the loop
   from another thread while audio runs, starts and stops) and the loop
   helpers. `oap_dsp_tests --only looper` runs just these.
+- `GrooveboxTests.cpp`: Rhythmic Acid's engine (steps on the exact sample at
+  any block size, odd tempos and sample rates, transport stops and loops,
+  host rounding, the own clock, outputs and the fallback to the main mix,
+  mute, pan and levels, MIDI notes through the key zones, the sidechain,
+  silence). `oap_dsp_tests --only groovebox` runs just these.
 
 `oap_plugin_tests` (`PluginTests.cpp`) tests the plugin layer: it runs the
 Looper like a host does, with its audio on a separate thread, and checks the
 session state (the loop is saved and restored exactly, also at awkward
 moments and from broken data), sample-rate changes, audio files, host tempo
 and time signature, the auto loop, switches mapped to parameters, bus
-layouts and the editor.
+layouts and the editor. `RhythmicAcidPluginTests.cpp` checks Rhythmic Acid
+as a host sees it: buses and parameters, a channel moving to its own output
+and back to the main mix when the host switches that output off, MIDI in,
+the MIDI out test, the computer keyboard, the own clock, the sidechain, the
+saved state and the editor (`oap_plugin_tests --only rhythmicacid`).
 
 Run them after every change to the DSP or to a processor. For host-level testing,
 [pluginval](https://github.com/Tracktion/pluginval) is recommended:

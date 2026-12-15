@@ -94,8 +94,8 @@ recording and layers. Details in the
 
 ## Standalone apps
 
-All the amps, the Pedalboard and the Looper also come as standalone apps,
-handy for practising without a DAW:
+All the amps, the Pedalboard, the Looper and Rhythmic Acid also come as
+standalone apps, handy for practising without a DAW:
 
 | Plugin | Standalone app, after building (macOS shown) |
 | --- | --- |
@@ -103,6 +103,7 @@ handy for practising without a DAW:
 | Effect amps | `build/plugins/effectamps/DreamAmp_artefacts/Release/Standalone/OAP Dream Amp.app` (and all the others) |
 | Pedalboard | `build/plugins/Pedalboard/Pedalboard_artefacts/Release/Standalone/OAP Pedalboard.app` |
 | Looper | `build/plugins/Looper/Looper_artefacts/Release/Standalone/OAP Looper.app` |
+| Rhythmic Acid (in development) | `build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/Standalone/OAP Rhythmic Acid.app` |
 
 On Windows the same folders contain `.exe` files, and on Linux plain
 executables. Open

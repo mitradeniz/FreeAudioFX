@@ -5,8 +5,9 @@ the first time you configure, so the first configure needs an internet
 connection and takes a minute or two.
 
 One build produces every plugin in the collection: the 2 amps, 21 effect amps,
-20 pedals, the Pedalboard and the Looper, as VST3 everywhere, Audio Units on
-macOS, and standalone apps for the amps, the Pedalboard and the Looper. Once built, see [DAWS.md](DAWS.md) for loading
+20 pedals, the Pedalboard, the Looper and the Rhythmic Acid groovebox (in
+development), as VST3 everywhere, Audio Units on macOS, and standalone apps
+for the amps, the Pedalboard, the Looper and Rhythmic Acid. Once built, see [DAWS.md](DAWS.md) for loading
 them in your DAW.
 
 | Platform | Formats | Compiler |
@@ -67,6 +68,7 @@ cmake --build build --target OverdrivePedal_All   # every format of one plugin
 | Pedals | `CompressorPedal`, `BoostPedal`, `OverdrivePedal`, `DistortionPedal`, `FuzzPedal`, `ChorusPedal`, `FlangerPedal`, `PhaserPedal`, `TremoloPedal`, `DelayPedal`, `ReverbPedal`, `WahPedal`, `ShimmerPedal`, `TapeEchoPedal`, `PitchPedal`, `EnvFilterPedal`, `RotaryPedal`, `FreezePedal`, `SynthPedal`, `LoFiPedal` |
 | Pedalboard | `Pedalboard` |
 | Looper | `Looper` |
+| Groovebox (in development) | `RhythmicAcid` |
 
 ### 3. Where the plugins end up
 
@@ -82,12 +84,12 @@ The build products themselves are under `build/plugins/`:
 
 | Plugins | Folder |
 | --- | --- |
-| Drive Amp, Clean Amp, Pedalboard, Looper | `build/plugins/<Target>/<Target>_artefacts/Release/` |
+| Drive Amp, Clean Amp, Pedalboard, Looper, Rhythmic Acid | `build/plugins/<Target>/<Target>_artefacts/Release/` |
 | Effect amps | `build/plugins/effectamps/<Target>_artefacts/Release/` |
 | Pedals | `build/plugins/pedals/<Target>_artefacts/Release/` |
 
-Each has `VST3/`, `AU/` and, for the amps, the Pedalboard and the Looper,
-`Standalone/`.
+Each has `VST3/`, `AU/` and, for the amps, the Pedalboard, the Looper and
+Rhythmic Acid, `Standalone/`.
 The **Standalone** apps are handy for a quick test with your audio interface,
 without opening a DAW.
 
@@ -108,6 +110,8 @@ for code in Drva Clna Drem Dubx Spdl Blkm Wrmr Surf Shgz Aren Stjz Doom \
             Shim Tape Ptch Envf Rota Frez Synt Lofi Pdbd Loop; do
   auval -v aufx $code Oapl | tail -1
 done
+
+auval -v aumu Rhac Oapl   # OAP Rhythmic Acid is an instrument (aumu)
 ```
 
 ## Loading the plugins in a DAW
@@ -197,17 +201,20 @@ sync, the auto loop and the rhythms, other threads working on the loop while
 audio runs). Add
 `--render demos` to also write example WAV files (a synthetic guitar played
 through the Drive and Clean amps) into a `demos/` folder, or `--only looper`
-to run just the looper's tests.
+(or `--only groovebox`) to run just the looper's (or Rhythmic Acid's engine)
+tests.
 
 `oap_plugin_tests` runs the Looper plugin the way a host does, audio on one
 thread and everything else on another: the loop saved with the session and
 restored, sample-rate changes, audio files, host tempo, the auto loop,
-switches mapped to parameters, and the editor. It takes a few seconds.
+switches mapped to parameters, and the editor. It also checks Rhythmic Acid's
+buses, outputs, MIDI, sidechain, saved state and editor (`--only rhythmicacid`
+runs just those). It takes a few seconds.
 
 With CTest: `ctest --test-dir build`.
 
 The `oap_snapshots` tool renders the editor of every pedal, effect amp, the
-Pedalboard and the Looper to PNG files (used for the documentation images):
+Pedalboard, the Looper and Rhythmic Acid to PNG files (used for the documentation images):
 
 ```bash
 cmake --build build --target oap_snapshots
