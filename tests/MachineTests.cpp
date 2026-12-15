@@ -1,0 +1,371 @@
+// Tests for Rhythmic Acid's machines and channel strips: every machine sounds,
+// stays finite and falls exactly silent; pitch, slides and accents on the acid
+// line; kick pitch drop, open and closed hats, the pad's voices and chorus;
+// the filter types, drive and the tempo-locked LFOs; and how much CPU a full
+// groove takes.
+
+#include "TestFramework.h"
+#include "TestSuites.h"
+
+#if defined (__GNUC__) || defined (__clang__)
+ #pragma GCC diagnostic ignored "-Wfloat-equal"
+#endif
+
+#include "groovebox/GrooveboxEngine.h"
+#include "groovebox/Machines.h"
+
+#include <chrono>
+#include <cmath>
+#include <memory>
+#include <random>
+#include <string>
+#include <vector>
+
+using testing::check;
+using testing::section;
+using namespace oap::groovebox;
+
+namespace
+{
+constexpr double fs = 48000.0;
+
+struct Rendered
+{
+    std::vector<float> left, right;
+};
+
+/** Plays notes on one machine directly. */
+Rendered play (Role role, const std::vector<std::pair<int, NoteStart>>& ons, const std::vector<std::pair<int, NoteStart>>& offs,
+               int samples, MachineControls controls = {})
+{
+    auto m = makeMachine (role);
+    m->prepare (fs);
+    Rendered out;
+    out.left.assign ((size_t) samples, 0.0f);
+    out.right.assign ((size_t) samples, 0.0f);
+    for (int pos = 0; pos < samples; pos += 32)
+    {
+        for (const auto& on : ons)
+            if (on.first >= pos && on.first < pos + 32) m->noteOn (on.second, controls);
+        for (const auto& off : offs)
+            if (off.first >= pos && off.first < pos + 32) m->noteOff (off.second.id, off.second.note);
+        const int n = std::min (32, samples - pos);
+        m->render (out.left.data() + pos, out.right.data() + pos, n, controls);
+        if (! m->isStereo())
+            std::copy (out.left.begin() + pos, out.left.begin() + pos + n, out.right.begin() + pos);
+    }
+    return out;
+}
+
+NoteStart note (int number, float velocity = 0.8f, std::uint32_t id = 1, bool accent = false, bool legato = false)
+{
+    NoteStart n;
+    n.note = number;
+    n.velocity = velocity;
+    n.id = id;
+    n.accent = accent;
+    n.legato = legato;
+    return n;
+}
+
+double peak (const std::vector<float>& v, size_t from = 0, size_t to = SIZE_MAX)
+{
+    double p = 0.0;
+    for (size_t i = from; i < std::min (to, v.size()); ++i)
+        p = std::max (p, (double) std::abs (v[i]));
+    return p;
+}
+
+double rms (const std::vector<float>& v, size_t from, size_t to)
+{
+    double s = 0.0;
+    to = std::min (to, v.size());
+    for (size_t i = from; i < to; ++i)
+        s += (double) v[i] * v[i];
+    return to > from ? std::sqrt (s / (double) (to - from)) : 0.0;
+}
+
+bool finite (const std::vector<float>& v)
+{
+    for (float x : v)
+        if (! std::isfinite (x)) return false;
+    return true;
+}
+
+double frequency (const std::vector<float>& v, size_t from, size_t to)
+{
+    int crossings = 0;
+    size_t first = 0, last = 0;
+    for (size_t i = from + 1; i < to; ++i)
+        if (v[i - 1] <= 0.0f && v[i] > 0.0f)
+        {
+            if (crossings == 0) first = i;
+            last = i;
+            ++crossings;
+        }
+    return crossings > 1 ? (crossings - 1) * fs / (double) (last - first) : 0.0;
+}
+
+/** Brightness: share of the signal's energy in its first difference. */
+double brightness (const std::vector<float>& v, size_t from, size_t to)
+{
+    double diff = 0.0, all = 0.0;
+    for (size_t i = from + 1; i < to; ++i)
+    {
+        diff += (double) (v[i] - v[i - 1]) * (v[i] - v[i - 1]);
+        all += (double) v[i] * v[i];
+    }
+    return all > 0.0 ? diff / all : 0.0;
+}
+
+//==============================================================================
+void testEveryMachine()
+{
+    section ("Machines: every machine sounds and falls silent");
+
+    const std::pair<Role, int> machines[] = { { Role::kick, 36 }, { Role::snare, 38 }, { Role::hats, 42 }, { Role::perc, 45 },
+                                              { Role::acid, 45 }, { Role::bass, 45 }, { Role::pad, 57 }, { Role::sampler, 69 } };
+    for (const auto& [role, number] : machines)
+    {
+        auto m = makeMachine (role);
+        m->prepare (fs);
+        MachineControls c;
+        c.cutoff = 2000.0f;
+        c.resonance = 0.5f;
+        c.envMod = 0.5f;
+        const auto r = play (role, { { 0, note (number) } }, { { 4800, note (number) } }, (int) fs * 6, c);
+        const double p = peak (r.left);
+        const bool silentAtEnd = peak (r.left, r.left.size() - 4800) == 0.0 && peak (r.right, r.right.size() - 4800) == 0.0;
+        check (p > 0.05 && p < 1.6 && finite (r.left) && silentAtEnd,
+               std::string (channelName ((int) role)) + ": peak " + std::to_string (p) + ", then exactly silent");
+    }
+
+    // Wild settings: nothing explodes.
+    std::mt19937 rng (11);
+    std::uniform_real_distribution<float> u (0.0f, 1.0f);
+    bool allFinite = true;
+    double loudest = 0.0;
+    for (int trial = 0; trial < 40; ++trial)
+    {
+        const auto role = (Role) (trial % 8);
+        MachineControls c;
+        c.pitch = (u (rng) - 0.5f) * 48.0f;
+        c.decayScale = decayScale (u (rng));
+        c.attack = attackSeconds (u (rng));
+        c.color = u (rng); c.shape = u (rng); c.accent = u (rng);
+        c.glide = glideSeconds (u (rng));
+        c.cutoff = cutoffHz (u (rng));
+        c.resonance = u (rng);
+        c.envMod = u (rng);
+        std::vector<std::pair<int, NoteStart>> ons, offs;
+        for (int k = 0; k < 8; ++k)
+        {
+            const int n = 24 + (int) (u (rng) * 80.0f);
+            ons.push_back ({ k * 3000, note (n, 1.0f, (std::uint32_t) k + 1, k % 2 == 0, k % 3 == 1) });
+            offs.push_back ({ k * 3000 + 2500, note (n, 0.0f, (std::uint32_t) k + 1) });
+        }
+        const auto r = play (role, ons, offs, (int) fs, c);
+        allFinite = allFinite && finite (r.left) && finite (r.right);
+        loudest = std::max (loudest, peak (r.left));
+    }
+    check (allFinite && loudest < 4.0, "random settings and notes on every machine: finite, loudest " + std::to_string (loudest));
+}
+
+void testAcid()
+{
+    section ("Machines: the acid line");
+
+    MachineControls open;
+    open.cutoff = 3000.0f;
+    open.resonance = 0.3f;
+    const auto a = play (Role::acid, { { 0, note (57) } }, {}, 24000, open);
+    const double hz = frequency (a.left, 4800, 20000);
+    check (std::abs (hz - 220.0) < 2.0, "A2 plays at 220 Hz (" + std::to_string (hz) + ")");
+
+    // A slide glides to the next note and does not start the filter envelope again.
+    MachineControls c;
+    c.cutoff = 400.0f;
+    c.resonance = 0.6f;
+    c.envMod = 0.8f;
+    c.glide = 0.06f;
+    const auto slid = play (Role::acid, { { 0, note (45, 0.8f, 1) }, { 24000, note (57, 0.8f, 2, false, true) } }, { { 30000, note (45, 0.0f, 1) } }, 48000, c);
+    const auto fresh = play (Role::acid, { { 0, note (45, 0.8f, 1) }, { 24000, note (57, 0.8f, 2) } }, { { 23000, note (45, 0.0f, 1) } }, 48000, c);
+    const double during = frequency (slid.left, 24300, 26200), after = frequency (slid.left, 34000, 46000);
+    check (during > 115.0 && during < 205.0 && std::abs (after - 220.0) < 3.0,
+           "a slide glides from 110 Hz to 220 Hz (" + std::to_string (during) + " Hz on the way)");
+    check (brightness (slid.left, 24100, 25100) < 0.7 * brightness (fresh.left, 24100, 25100),
+           "and keeps the filter where it was, instead of opening it again");
+
+    const auto plain = play (Role::acid, { { 0, note (45) } }, {}, 12000, c);
+    MachineControls accented = c;
+    accented.accent = 1.0f;
+    const auto hit = play (Role::acid, { { 0, note (45, 0.8f, 1, true) } }, {}, 12000, accented);
+    check (peak (hit.left) > 1.25 * peak (plain.left), "an accent is louder");
+    check (brightness (hit.left, 0, 2400) > brightness (plain.left, 0, 2400), "and brighter");
+
+    MachineControls dark = c, bright = c;
+    dark.cutoff = 200.0f;
+    bright.cutoff = 4000.0f;
+    dark.envMod = bright.envMod = 0.0f;
+    const auto d = play (Role::acid, { { 0, note (45) } }, {}, 12000, dark);
+    const auto b = play (Role::acid, { { 0, note (45) } }, {}, 12000, bright);
+    check (brightness (b.left, 2000, 10000) > 3.0 * brightness (d.left, 2000, 10000), "the cutoff darkens and brightens it");
+
+    MachineControls squelch = dark;
+    squelch.resonance = 0.95f;
+    const auto s = play (Role::acid, { { 0, note (45) } }, {}, 12000, squelch);
+    check (finite (s.left) && peak (s.left) < 2.0, "full resonance stays tame (" + std::to_string (peak (s.left)) + ")");
+}
+
+void testDrumsAndPad()
+{
+    section ("Machines: drums, bass and pad");
+
+    const auto kick = play (Role::kick, { { 0, note (36) } }, {}, 24000);
+    const double early = frequency (kick.left, 0, 600), late = frequency (kick.left, 6000, 12000);
+    check (early > 1.5 * late && late > 35.0 && late < 70.0, "the kick drops from " + std::to_string (early) + " Hz to " + std::to_string (late) + " Hz");
+
+    MachineControls closed, opened;
+    closed.shape = 0.0f;
+    opened.shape = 1.0f;
+    const auto c = play (Role::hats, { { 0, note (42) } }, {}, 48000, closed);
+    const auto o = play (Role::hats, { { 0, note (42) } }, {}, 48000, opened);
+    check (rms (o.left, 9600, 14400) > 10.0 * rms (c.left, 9600, 14400), "open hats ring on, closed ones do not");
+    check (brightness (c.left, 0, 2000) > 1.0, "hats are bright");
+
+    MachineControls reese;
+    reese.shape = 1.0f;
+    reese.color = 0.0f;
+    const auto bass = play (Role::bass, { { 0, note (45) } }, { { 24000, note (45) } }, 48000, reese);
+    const auto held = rms (bass.left, 12000, 24000), released = rms (bass.left, 36000, 48000);
+    check (held > 0.05 && released == 0.0, "the bass holds while the note does and stops after it");
+    MachineControls withSub;
+    withSub.color = 1.0f;
+    MachineControls noSub;
+    noSub.color = 0.0f;
+    const auto sub = play (Role::bass, { { 0, note (45) } }, {}, 24000, withSub);
+    const auto nosub = play (Role::bass, { { 0, note (45) } }, {}, 24000, noSub);
+    check (brightness (sub.left, 6000, 18000) < brightness (nosub.left, 6000, 18000), "the sub adds low end");
+
+    std::vector<std::pair<int, NoteStart>> chord;
+    for (int k = 0; k < 4; ++k)
+        chord.push_back ({ 0, note (57 + 3 * k + (k > 1 ? 1 : 0), 0.8f, (std::uint32_t) k + 1) });
+    const auto pad = play (Role::pad, chord, {}, 48000);
+    double difference = 0.0;
+    for (size_t i = 24000; i < 48000; ++i)
+        difference = std::max (difference, (double) std::abs (pad.left[i] - pad.right[i]));
+    check (rms (pad.left, 24000, 48000) > 0.05 && difference > 0.01, "a four-note pad chord in stereo (chorus)");
+
+    MachineControls slow;
+    slow.attack = 0.5f;
+    const auto swell = play (Role::pad, { { 0, note (57) } }, {}, 48000, slow);
+    check (rms (swell.left, 0, 2400) < 0.3 * rms (swell.left, 24000, 28800), "the attack swells the pad in");
+}
+
+//==============================================================================
+/** Runs the whole engine on a pattern. */
+std::vector<float> renderEngine (const Settings& settings, const Bank& bank, int pattern, int samples, int block)
+{
+    Engine engine;
+    engine.prepare (fs);
+    std::vector<float> l ((size_t) samples), r ((size_t) samples);
+    Timing timing;
+    timing.hostPlaying = true;
+    for (int pos = 0; pos < samples; pos += block)
+    {
+        const int n = std::min (block, samples - pos);
+        Outputs out;
+        out.mainLeft = l.data() + pos;
+        out.mainRight = r.data() + pos;
+        timing.hostBeat = pos / fs * 2.0;
+        engine.process (settings, timing, &bank, pattern, nullptr, 0, out, n);
+    }
+    return l;
+}
+
+void testStrips()
+{
+    section ("Machines: filter, drive and LFOs on the channel strip");
+
+    auto bank = makeDefaultBank();
+    auto& bass = bank->patterns[2].tracks[5];
+    bass.steps[0].setFlag (Step::trigFlag, true);
+    bass.steps[0].note = 33;
+    bass.steps[0].length = 255;
+
+    Settings lowpass;
+    lowpass.channels[5].params[paramCutoff] = cutoffNormalised (20000.0f);
+    lowpass.channels[5].params[paramEnvMod] = 0.0f;
+    Settings highpass = lowpass;
+    highpass.channels[5].params[paramFilterType] = choiceNormalised (paramFilterType, filterHp);
+    highpass.channels[5].params[paramCutoff] = cutoffNormalised (2000.0f);
+    const auto open = renderEngine (lowpass, *bank, 2, 24000, 512);
+    const auto thin = renderEngine (highpass, *bank, 2, 24000, 512);
+    check (rms (thin, 4800, 24000) < 0.25 * rms (open, 4800, 24000), "a high-pass at 2 kHz takes the body out of a low bass");
+
+    Settings dark = lowpass;
+    dark.channels[5].params[paramCutoff] = cutoffNormalised (150.0f);   // nearly a sine
+    Settings driven = dark;
+    driven.channels[5].params[paramDrive] = 1.0f;
+    const auto soft = renderEngine (dark, *bank, 2, 24000, 512);
+    const auto hot = renderEngine (driven, *bank, 2, 24000, 512);
+    check (brightness (hot, 4800, 24000) > 1.5 * brightness (soft, 4800, 24000), "drive adds harmonics");
+
+    Settings wobble = lowpass;
+    wobble.channels[5].params[paramCutoff] = cutoffNormalised (400.0f);
+    wobble.channels[5].params[paramLfo1Depth] = 1.0f;
+    wobble.channels[5].params[paramLfo1Rate] = choiceNormalised (paramLfo1Rate, 5);   // a quarter note
+    wobble.channels[5].params[paramLfo1Target] = choiceNormalised (paramLfo1Target, lfoCutoff);
+    const auto w = renderEngine (wobble, *bank, 2, 48000, 512);
+    // At 120 BPM a quarter note is 24000 samples: brightest near 6000, darkest near 18000.
+    check (brightness (w, 4000, 8000) > 3.0 * brightness (w, 16000, 20000), "a quarter-note LFO sweeps the cutoff in time with the beat");
+    const auto w2 = renderEngine (wobble, *bank, 2, 48000, 97);
+    double worst = 0.0;
+    for (size_t i = 0; i < w.size(); ++i)
+        worst = std::max (worst, (double) std::abs (w[i] - w2[i]));
+    check (worst < 1.0e-4, "and does the same at another block size");
+
+    Settings stepped = lowpass;
+    stepped.channels[5].params[paramLfo2Depth] = 1.0f;
+    stepped.channels[5].params[paramLfo2Rate] = choiceNormalised (paramLfo2Rate, 3);  // an eighth
+    stepped.channels[5].params[paramLfo2Target] = choiceNormalised (paramLfo2Target, lfoPitch);
+    const auto sh = renderEngine (stepped, *bank, 2, 48000, 512);
+    const double f1 = frequency (sh, 1000, 11000), f2 = frequency (sh, 13000, 23000);
+    check (std::abs (f1 - f2) > 1.0, "the random LFO steps the pitch every eighth (" + std::to_string (f1) + " / " + std::to_string (f2) + " Hz)");
+}
+
+void testCpu()
+{
+    section ("Machines: CPU");
+
+    auto bank = makeDefaultBank();
+    Settings settings;
+    for (int c = 0; c < activeChannels; ++c)
+    {
+        settings.channels[(size_t) c].params[paramLfo1Depth] = 0.3f;
+        settings.channels[(size_t) c].params[paramCutoff] = cutoffNormalised (3000.0f);
+    }
+    // The demo groove plus an eight-note pad chord on every bar.
+    auto& pad = bank->patterns[0].tracks[6];
+    for (int k = 0; k < 8; ++k)
+        pad.steps[(size_t) k].setFlag (Step::trigFlag, true), pad.steps[(size_t) k].note = (std::uint8_t) (52 + 3 * k), pad.steps[(size_t) k].length = 255;
+
+    const int seconds = 20;
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto out = renderEngine (settings, *bank, 0, (int) fs * seconds, 512);
+    const double elapsed = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+    const double load = 100.0 * elapsed / seconds;
+    std::printf ("  demo groove, all 8 channels, 8-voice pad: %.2f %% of one core in real time\n", load);
+    check (finite (out) && load < 25.0, "the whole groove stays well inside real time");
+}
+} // namespace
+
+//==============================================================================
+void runMachineTests()
+{
+    testEveryMachine();
+    testAcid();
+    testDrumsAndPad();
+    testStrips();
+    testCpu();
+}

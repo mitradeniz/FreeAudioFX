@@ -10,18 +10,24 @@
 //     is none (the standalone app, or a stopped host),
 //   - the sequencer, which plays the patterns of a bank (see Sequencer.h),
 //   - MIDI notes played through the default key zones of the key map,
+//   - a channel strip per channel: its machine (Machines.h), a filter with an
+//     envelope, drive, two tempo-locked LFOs, level and pan,
 //   - one stereo output per channel, with a fallback to the main mix,
 //   - the level of the sidechain input (the input funny mode will listen to).
-// Test tones stand in for the real machines, which come in phase 2.
+// Sound settings are read every 32 samples, counted from the start, so the
+// output does not depend on the host's block size.
 
 #include "Channels.h"
+#include "Machines.h"
 #include "Pattern.h"
 #include "Sequencer.h"
+#include "fx/FxDsp.h"
 
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 
 namespace oap::groovebox
 {
@@ -40,6 +46,13 @@ struct ChannelSettings
 
 struct Settings
 {
+    Settings()
+    {
+        for (int c = 0; c < maxChannels; ++c)
+            for (int p = 0; p < numParams; ++p)
+                channels[(std::size_t) c].params[(std::size_t) p] = defaultValue (p, c);
+    }
+
     std::array<ChannelSettings, maxChannels> channels {};
     float master = 1.0f;       // linear, applies to every output
     bool ownClock = false;     // run the own clock while the host's transport is not running
@@ -134,30 +147,41 @@ public:
     int getTrackStep (int channel) const noexcept { return sequencer.getTrackStep (channel); }
 
 private:
-    struct Voice
+    static constexpr int controlInterval = 32;
+
+    /** One channel: its machine and everything after it. */
+    struct Strip
     {
-        double phase = 0.0, phase2 = 0.0;
-        double freq = 0.0, freqDelta = 0.0, glide = 1.0;   // freq + freqDelta, freqDelta *= glide
-        float env = 0.0f, attackStep = 0.0f, decay = 0.0f, release = 0.0f;
-        float level = 0.0f, noise = 0.0f, tone = 1.0f, buzz = 0.0f, detune = 0.0f;
-        bool attacking = false, released = false, active = false, brightNoise = false;
-        int pitch = 60;
-        std::uint32_t noteId = 0;     // the sequencer note playing (0: a MIDI note)
-        std::uint32_t seed = 22222u;
-        float lastNoise = 0.0f;
+        std::unique_ptr<Machine> machine;
+        MachineControls controls;
+        fx::Svf filter[2][2];                   // [left/right][stage]
+        fx::OnePoleHP dcBlock[2];               // takes out the DC some sounds start with
+        float cutoffTarget = 20000.0f, cutoff = 20000.0f, resonance = 0.1f, envMod = 0.0f;
+        float drive = 0.0f, gainLeftTarget = 0.0f, gainRightTarget = 0.0f, gainLeft = 0.0f, gainRight = 0.0f;
+        float filterEnv = 0.0f, filterEnvCoef = 0.0f;
+        int filterType = filterLp24, idleSamples = 0;
+        bool idle = true;
     };
 
     float param (const Settings&, int channel, int p) const noexcept;
-    void startVoice (const Settings&, int channel, int pitch, float velocity, bool accent) noexcept;
+    void updateControls (const Settings&, int channel, double beat) noexcept;
+    void startNote (const Settings&, int channel, const NoteStart&, double beat) noexcept;
+    void endNote (int channel, std::uint32_t id, int note) noexcept;
     void addTrigger (int offset, int channel, int note, float velocity, bool fromSequencer) noexcept;
+    void resetStrip (Strip&) noexcept;
     void render (const Settings&, const Outputs&, int start, int end) noexcept;
+    void renderStrip (int channel, const Settings&, const Outputs&, int start, int end) noexcept;
+    double beatAt (int offset) const noexcept { return blockBeat + offset / samplesPerBeat; }
 
     double sampleRate = 48000.0;
-    std::array<Voice, maxChannels> voices {};
+    std::array<Strip, maxChannels> strips;
     std::array<std::array<Lock, maxLocks>, maxChannels> locks {};   // locks of the note each channel plays
+    std::array<bool, maxChannels> slideNext {};                     // the last sequencer note slides into the next
+    std::array<int, maxChannels> heldLive {};                       // live notes held on each channel
     std::array<Trigger, maxTriggersPerBlock> triggers {};
     int numTriggers = 0;
-    double ownBeat = 0.0;
+    double ownBeat = 0.0, blockBeat = 0.0, samplesPerBeat = 24000.0;
+    std::int64_t sampleCount = 0;                                   // samples rendered since prepare()
 
     Sequencer sequencer;
     std::array<SeqEvent, maxEventsPerBlock> events {};

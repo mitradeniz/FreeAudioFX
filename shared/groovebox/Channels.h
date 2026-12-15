@@ -32,17 +32,42 @@ int defaultNote (int channel) noexcept;
 /** A channel's sound parameters, which parameter locks can also change. */
 enum Param : std::uint8_t
 {
-    paramLevel = 0,   // -60 dB (off) .. +6 dB
-    paramPan = 1,     // left .. right
-    paramTune = 2,    // -24 .. +24 semitones
-    paramDecay = 3,   // x0.25 .. x4 of the sound's decay
+    paramLevel = 0,       // -60 dB (off) .. +6 dB
+    paramPan = 1,         // left .. right
+    paramTune = 2,        // -24 .. +24 semitones
+    paramDecay = 3,       // x0.25 .. x4 of the sound's decay
+    paramCutoff = 4,      // 20 Hz .. 20 kHz
+    paramResonance = 5,   // 0 .. 1
+    paramFilterType = 6,  // low-pass 24 dB, low-pass 12 dB, band-pass, high-pass
+    paramEnvMod = 7,      // how far the filter envelope opens the filter
+    paramDrive = 8,       // 0 .. 1
+    paramAttack = 9,      // 0 .. 2 s
+    paramColor = 10,      // the machine's first timbre control (see paramName)
+    paramShape = 11,      // the machine's second timbre control
+    paramAccent = 12,     // how much an accent adds
+    paramGlide = 13,      // slide time, 5 .. 500 ms
+    paramLfo1Rate = 14,   // 1/32 note .. 16 bars, locked to the tempo
+    paramLfo1Depth = 15,
+    paramLfo1Target = 16, // pitch, cutoff, level, pan, color
+    paramLfo2Rate = 17,   // LFO 2 is a random step (sample & hold)
+    paramLfo2Depth = 18,
+    paramLfo2Target = 19,
     numParams
 };
 
-const char* paramName (int param) noexcept;
+/** Parameters that take one of a few values (stored normalised: index / (count - 1)). */
+int choiceCount (int param) noexcept;                 // 0 for continuous parameters
+const char* choiceName (int param, int index) noexcept;
+int choiceIndex (int param, float normalised) noexcept;
+float choiceNormalised (int param, int index) noexcept;
 
-/** Normalised value a parameter starts at. */
+/** Generic name ("Color") or, for a channel, the machine's own ("Click" on the kick). */
+const char* paramName (int param) noexcept;
+const char* paramName (int param, int channel) noexcept;
+
+/** Normalised value a parameter starts at (on a given channel). */
 float defaultValue (int param) noexcept;
+float defaultValue (int param, int channel) noexcept;
 
 float levelDb (float normalised) noexcept;         // -60 means off
 float levelNormalised (float db) noexcept;
@@ -52,5 +77,15 @@ float tuneSemitones (float normalised) noexcept;   // -24 .. +24
 float tuneNormalised (float semitones) noexcept;
 float decayScale (float normalised) noexcept;      // 0.25 .. 4
 float decayNormalised (float scale) noexcept;
+float cutoffHz (float normalised) noexcept;        // 20 .. 20000
+float cutoffNormalised (float hz) noexcept;
+float attackSeconds (float normalised) noexcept;   // 0 .. 2
+float attackNormalised (float seconds) noexcept;
+float glideSeconds (float normalised) noexcept;    // 0.005 .. 0.5
+float glideNormalised (float seconds) noexcept;
+double lfoBeats (float normalised) noexcept;       // length of one LFO cycle in quarter notes
+
+enum LfoTarget { lfoPitch, lfoCutoff, lfoLevel, lfoPan, lfoColor, numLfoTargets };
+enum FilterType { filterLp24, filterLp12, filterBp, filterHp, numFilterTypes };
 
 } // namespace oap::groovebox

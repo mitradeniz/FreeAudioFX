@@ -1,5 +1,7 @@
 #include "GrooveboxEngine.h"
 
+#include "SynthDsp.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -9,45 +11,8 @@ namespace oap::groovebox
 namespace
 {
 constexpr double kTwoPi = 6.283185307179586;
-
-/** How each role sounds in phase 0: simple test tones, one per channel. */
-struct ToneShape
-{
-    double startHz;      // 0: the note's pitch
-    double glideFromHz;  // the pitch falls from here to startHz (0 = no fall)
-    double glideSeconds;
-    float tone, noise, buzz, detune;
-    bool brightNoise;
-    float attackSeconds, decaySeconds, gain;
-};
-
-ToneShape shapeOf (Role role) noexcept
-{
-    switch (role)
-    {
-        case Role::kick:    return { 48.0, 160.0, 0.030, 1.00f, 0.00f, 0.0f, 0.0f, false, 0.000f, 0.28f, 0.90f };
-        case Role::snare:   return { 190.0, 250.0, 0.020, 0.45f, 0.55f, 0.0f, 0.0f, false, 0.000f, 0.16f, 0.60f };
-        case Role::hats:    return { 0.0, 0.0, 0.0, 0.00f, 1.00f, 0.0f, 0.0f, true, 0.000f, 0.05f, 0.35f };
-        case Role::perc:    return { 620.0, 920.0, 0.015, 1.00f, 0.00f, 0.0f, 0.0f, false, 0.000f, 0.09f, 0.50f };
-        case Role::acid:    return { 0.0, 0.0, 0.0, 1.00f, 0.00f, 0.6f, 0.0f, false, 0.000f, 0.32f, 0.35f };
-        case Role::bass:    return { 0.0, 0.0, 0.0, 1.00f, 0.00f, 0.0f, 0.0f, false, 0.000f, 0.50f, 0.50f };
-        case Role::pad:     return { 0.0, 0.0, 0.0, 1.00f, 0.00f, 0.0f, 0.8f, false, 0.040f, 1.40f, 0.25f };
-        case Role::sampler: return { 0.0, 0.0, 0.0, 1.00f, 0.00f, 0.3f, 0.0f, false, 0.000f, 0.22f, 0.40f };
-        case Role::reserved: break;
-    }
-    return { 0.0, 0.0, 0.0, 0.0f, 0.0f, 0.0f, 0.0f, false, 0.0f, 0.1f, 0.0f };
-}
-
-float decayFactor (double seconds, double sampleRate) noexcept
-{
-    // -60 dB after `seconds`
-    return (float) std::exp (std::log (0.001) / std::max (1.0, seconds * sampleRate));
-}
-
-double pitchToHz (int pitch) noexcept
-{
-    return 440.0 * std::pow (2.0, (pitch - 69) / 12.0);
-}
+constexpr int kIdleAfter = 4800;     // samples of silence from a machine before its strip rests
+constexpr float kHeadroom = 0.7f;    // -3 dB, so that the eight channels together stay below full scale
 } // namespace
 
 //==============================================================================
@@ -90,24 +55,49 @@ Engine::Engine()
 {
     for (auto& count : triggerCounts)
         count.store (0);
+    for (int c = 0; c < maxChannels; ++c)
+        strips[(size_t) c].machine = makeMachine (roleOf (c));
 }
 
 void Engine::prepare (double newSampleRate) noexcept
 {
     sampleRate = newSampleRate > 0.0 ? newSampleRate : 48000.0;
     sequencer.prepare (sampleRate);
+    for (auto& s : strips)
+    {
+        s.machine->prepare (sampleRate);
+        for (auto& dc : s.dcBlock)
+            dc.set (8.0f, sampleRate);
+    }
     reset();
+}
+
+void Engine::resetStrip (Strip& s) noexcept
+{
+    for (auto& side : s.filter)
+        for (auto& f : side)
+            f.reset();
+    for (auto& dc : s.dcBlock)
+        dc.reset();
+    s.filterEnv = 0.0f;
 }
 
 void Engine::reset() noexcept
 {
-    for (auto& v : voices)
-        v = Voice {};
+    for (auto& s : strips)
+    {
+        s.machine->reset();
+        resetStrip (s);
+        s.idle = true;
+    }
     for (auto& l : locks)
         l.fill (Lock {});
+    slideNext.fill (false);
+    heldLive.fill (0);
 
     numTriggers = 0;
     ownBeat = 0.0;
+    sampleCount = 0;
     clockRunning = false;
     ownClockRunning = false;
 }
@@ -125,49 +115,70 @@ float Engine::param (const Settings& settings, int channel, int p) const noexcep
     return settings.channels[(size_t) channel].params[(size_t) p];
 }
 
-void Engine::startVoice (const Settings& settings, int channel, int pitch, float velocity, bool accent) noexcept
+//==============================================================================
+void Engine::updateControls (const Settings& settings, int c, double atBeat) noexcept
 {
-    const auto role = roleOf (channel);
-    if (role == Role::reserved)
-        return;
+    auto& s = strips[(size_t) c];
+    const auto p = [&] (int k) { return param (settings, c, k); };
 
-    const auto shape = shapeOf (role);
-    auto& v = voices[(size_t) channel];
-    const auto seed = v.seed;
-
-    v = Voice {};
-    v.seed = seed;
-    v.pitch = pitch;
-    v.active = true;
-
-    const double tune = std::pow (2.0, tuneSemitones (param (settings, channel, paramTune)) / 12.0);
-    const double base = (shape.startHz > 0.0 ? shape.startHz : pitchToHz (pitch)) * tune;
-    v.freq = base;
-    if (shape.glideFromHz > 0.0)
+    // The LFOs: a sine, and a random step per cycle, both locked to the beat.
+    float mods[numLfoTargets] {};
     {
-        v.freqDelta = shape.glideFromHz * tune - base;
-        v.glide = std::exp (-1.0 / (shape.glideSeconds * sampleRate));
+        const double len1 = lfoBeats (p (paramLfo1Rate)), len2 = lfoBeats (p (paramLfo2Rate));
+        const float v1 = (float) std::sin (kTwoPi * (atBeat / len1 - std::floor (atBeat / len1))) * p (paramLfo1Depth);
+        const float v2 = synth::hashedRandom ((std::int64_t) std::floor (atBeat / len2), c) * p (paramLfo2Depth);
+        mods[choiceIndex (paramLfo1Target, p (paramLfo1Target))] += v1;
+        mods[choiceIndex (paramLfo2Target, p (paramLfo2Target))] += v2;
     }
 
-    v.tone = shape.tone;
-    v.noise = shape.noise;
-    v.buzz = shape.buzz;
-    v.detune = shape.detune;
-    v.brightNoise = shape.brightNoise;
-    v.level = shape.gain * std::clamp (velocity, 0.0f, 1.0f) * (accent ? 1.3f : 1.0f);
-    v.decay = decayFactor (shape.decaySeconds * decayScale (param (settings, channel, paramDecay)), sampleRate);
-    v.release = decayFactor (0.06, sampleRate);
+    auto& m = s.controls;
+    m.pitch = tuneSemitones (p (paramTune)) + 12.0f * mods[lfoPitch];
+    m.decayScale = decayScale (p (paramDecay));
+    m.attack = attackSeconds (p (paramAttack));
+    m.color = std::clamp (p (paramColor) + 0.5f * mods[lfoColor], 0.0f, 1.0f);
+    m.shape = p (paramShape);
+    m.accent = p (paramAccent);
+    m.glide = glideSeconds (p (paramGlide));
+    m.cutoff = std::clamp (cutoffHz (p (paramCutoff)) * std::exp2 (4.0f * mods[lfoCutoff]), 20.0f, 20000.0f);
+    m.resonance = p (paramResonance);
+    m.envMod = p (paramEnvMod);
 
-    if (shape.attackSeconds > 0.0f)
+    s.cutoffTarget = m.cutoff;
+    s.resonance = m.resonance;
+    s.envMod = m.envMod;
+    s.drive = p (paramDrive);
+    s.filterType = choiceIndex (paramFilterType, p (paramFilterType));
+
+    const auto& ch = settings.channels[(size_t) c];
+    const float level = ch.mute ? 0.0f : levelGain (p (paramLevel)) * settings.master * kHeadroom
+                                         * std::clamp (1.0f - 0.5f * (mods[lfoLevel] + std::abs (mods[lfoLevel])), 0.0f, 1.0f);
+    const float pan = std::clamp (panPosition (p (paramPan)) + mods[lfoPan], -1.0f, 1.0f);
+    const float angle = (pan + 1.0f) * 0.25f * 3.14159265f;
+    s.gainLeftTarget = level * std::cos (angle) * 1.41421356f;   // constant power, unity in the centre
+    s.gainRightTarget = level * std::sin (angle) * 1.41421356f;
+}
+
+void Engine::startNote (const Settings& settings, int c, const NoteStart& note, double atBeat) noexcept
+{
+    auto& s = strips[(size_t) c];
+    updateControls (settings, c, atBeat);
+    if (s.idle)
     {
-        v.env = 0.0f;
-        v.attacking = true;
-        v.attackStep = (float) (1.0 / std::max (1.0, (double) shape.attackSeconds * sampleRate));
+        // Coming out of silence: no glide from old settings.
+        s.cutoff = s.cutoffTarget;
+        s.gainLeft = s.gainLeftTarget;
+        s.gainRight = s.gainRightTarget;
+        s.idle = false;
     }
-    else
-    {
-        v.env = 1.0f;
-    }
+    s.idleSamples = 0;
+    s.filterEnv = 1.0f;
+    s.filterEnvCoef = synth::decayFactor (0.4 * s.controls.decayScale, sampleRate);
+    s.machine->noteOn (note, s.controls);
+}
+
+void Engine::endNote (int c, std::uint32_t id, int note) noexcept
+{
+    strips[(size_t) c].machine->noteOff (id, note);
 }
 
 void Engine::addTrigger (int offset, int channel, int note, float velocity, bool fromSequencer) noexcept
@@ -178,82 +189,114 @@ void Engine::addTrigger (int offset, int channel, int note, float velocity, bool
     triggerCounts[(size_t) channel].fetch_add (1, std::memory_order_relaxed);
 }
 
-void Engine::render (const Settings& settings, const Outputs& out, int start, int end) noexcept
+//==============================================================================
+void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, int start, int end) noexcept
 {
-    if (end <= start)
-        return;
+    auto& s = strips[(size_t) c];
+    const int n = end - start;
+    float left[controlInterval], right[controlInterval];
 
-    const double invRate = 1.0 / sampleRate;
+    s.machine->render (left, right, n, s.controls);
+    const bool stereo = s.machine->isStereo();
 
-    for (int c = 0; c < activeChannels; ++c)
+    // Filter (unless the machine filters itself, or it is wide open).
+    const bool filtering = ! s.machine->hasOwnFilter()
+                        && ! (s.filterType == filterLp24 || s.filterType == filterLp12 ? s.cutoffTarget >= 19000.0f && s.cutoff >= 19000.0f && s.envMod <= 0.0f
+                                                                                       : false);
+    const float smooth = 1.0f - synth::lagFactor (0.004, sampleRate);
+    const float q = 0.5f + 9.5f * s.resonance * s.resonance;
+    for (int i = 0; i < n; ++i)
     {
-        auto& v = voices[(size_t) c];
-        if (! v.active)
+        s.cutoff += (s.cutoffTarget - s.cutoff) * smooth;
+        const float env = s.filterEnv;
+        s.filterEnv *= s.filterEnvCoef;
+        if (! filtering)
             continue;
 
-        const auto& ch = settings.channels[(size_t) c];
-        const bool own = ch.ownOutput && out.left[(size_t) c] != nullptr && out.right[(size_t) c] != nullptr;
-        float* dl = own ? out.left[(size_t) c] : out.mainLeft;
-        float* dr = own ? out.right[(size_t) c] : out.mainRight;
-
-        const float angle = (panPosition (param (settings, c, paramPan)) + 1.0f) * 0.25f * 3.14159265f;
-        const float g = ch.mute ? 0.0f : levelGain (param (settings, c, paramLevel)) * settings.master;
-        const float gl = g * std::cos (angle) * 1.41421356f; // constant power, unity in the centre
-        const float gr = g * std::sin (angle) * 1.41421356f;
-
-        for (int i = start; i < end && v.active; ++i)
+        const float hz = std::min (s.cutoff * std::exp2 (5.0f * s.envMod * env), (float) (0.45 * sampleRate));
+        for (int side = 0; side < (stereo ? 2 : 1); ++side)
         {
-            float s = 0.0f;
-
-            if (v.tone > 0.0f)
+            float& x = side == 0 ? left[i] : right[i];
+            auto& stages = s.filter[side];
+            switch (s.filterType)
             {
-                const double p = kTwoPi * v.phase;
-                s += v.tone * (float) std::sin (p);
-                if (v.buzz > 0.0f)
-                    s += v.buzz * (0.5f * (float) std::sin (2.0 * p) + 0.33f * (float) std::sin (3.0 * p));
+                case filterLp24:
+                    stages[0].set (hz, 0.54f, sampleRate);
+                    stages[1].set (hz, q, sampleRate);
+                    x = stages[1].lowpass (stages[0].lowpass (x));
+                    break;
+                case filterLp12:
+                    stages[0].set (hz, q, sampleRate);
+                    x = stages[0].lowpass (x);
+                    break;
+                case filterBp:
+                    stages[0].set (hz, q, sampleRate);
+                    x = stages[0].bandpass (x);
+                    break;
+                default:
+                    stages[0].set (hz, q, sampleRate);
+                    x = stages[0].highpass (x);
+                    break;
             }
-
-            if (v.detune > 0.0f)
-                s += v.detune * (float) std::sin (kTwoPi * v.phase2);
-
-            if (v.noise > 0.0f)
-            {
-                v.seed = v.seed * 1664525u + 1013904223u;
-                const float white = (float) (v.seed >> 8) * (2.0f / 16777216.0f) - 1.0f;
-                s += v.noise * (v.brightNoise ? 0.5f * (white - v.lastNoise) : white);
-                v.lastNoise = white;
-            }
-
-            const double f = v.freq + v.freqDelta;
-            v.freqDelta *= v.glide;
-            v.phase += f * invRate;
-            v.phase -= std::floor (v.phase);
-            if (v.detune > 0.0f)
-            {
-                v.phase2 += f * 1.006 * invRate;
-                v.phase2 -= std::floor (v.phase2);
-            }
-
-            if (v.attacking)
-            {
-                v.env += v.attackStep;
-                if (v.env >= 1.0f)
-                {
-                    v.env = 1.0f;
-                    v.attacking = false;
-                }
-            }
-            else
-            {
-                v.env *= v.released ? v.release : v.decay;
-                if (v.env < 1.0e-4f)
-                    v.active = false;
-            }
-
-            const float y = s * v.env * v.level;
-            if (dl != nullptr) dl[i] += y * gl;
-            if (dr != nullptr) dr[i] += y * gr;
         }
+    }
+
+    // Drive, then level and pan.
+    const bool driving = s.drive > 0.001f;
+    const float driveGain = 1.0f + 24.0f * s.drive * s.drive;
+    const float driveNorm = 1.0f / std::sqrt (driveGain);
+    const auto own = settings.channels[(size_t) c].ownOutput && out.left[(size_t) c] != nullptr && out.right[(size_t) c] != nullptr;
+    float* dl = (own ? out.left[(size_t) c] : out.mainLeft) + start;
+    float* dr = (own ? out.right[(size_t) c] : out.mainRight) + start;
+
+    for (int i = 0; i < n; ++i)
+    {
+        float l = left[i];
+        float r = stereo ? right[i] : l;
+
+        // Rest once the machine has been silent for a while (counted per sample,
+        // so the moment does not depend on how the block was cut).
+        const bool silent = std::fpclassify (l) == FP_ZERO && std::fpclassify (r) == FP_ZERO;
+        s.idleSamples = (silent && ! s.machine->isActive()) ? s.idleSamples + 1 : 0;
+        if (s.idleSamples > kIdleAfter)
+        {
+            s.idle = true;
+            resetStrip (s);
+            return;
+        }
+
+        if (driving)
+        {
+            l = synth::saturate (l * driveGain) * driveNorm;
+            r = stereo ? synth::saturate (r * driveGain) * driveNorm : l;
+        }
+        l = s.dcBlock[0].process (l);
+        r = stereo ? s.dcBlock[1].process (r) : l;
+        s.gainLeft += (s.gainLeftTarget - s.gainLeft) * smooth;
+        s.gainRight += (s.gainRightTarget - s.gainRight) * smooth;
+        dl[i] += l * s.gainLeft;
+        dr[i] += r * s.gainRight;
+    }
+
+}
+
+void Engine::render (const Settings& settings, const Outputs& out, int start, int end) noexcept
+{
+    int position = start;
+    while (position < end)
+    {
+        const auto absolute = sampleCount + position;
+        const int intoTick = (int) (absolute % controlInterval);
+        if (intoTick == 0)
+            for (int c = 0; c < activeChannels; ++c)
+                if (! strips[(size_t) c].idle)
+                    updateControls (settings, c, beatAt (position));
+
+        const int sliceEnd = std::min (end, position + controlInterval - intoTick);
+        for (int c = 0; c < activeChannels; ++c)
+            if (! strips[(size_t) c].idle)
+                renderStrip (c, settings, out, position, sliceEnd);
+        position = sliceEnd;
     }
 }
 
@@ -314,12 +357,14 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
     }
 
     bpm = std::clamp (bpm, 20.0, 999.0);
+    samplesPerBeat = sampleRate * 60.0 / bpm;
+    blockBeat = running ? start : (double) sampleCount / samplesPerBeat; // LFOs run on even when the clock does not
     clockRunning.store (running, std::memory_order_relaxed);
     ownClockRunning.store (own, std::memory_order_relaxed);
     if (running)
         beat.store (start, std::memory_order_relaxed);
     if (own)
-        ownBeat = start + numSamples * bpm / (60.0 * sampleRate);
+        ownBeat = start + numSamples / samplesPerBeat;
 
     // 4. What the sequencer plays in this block.
     const int numEvents = bank != nullptr
@@ -347,14 +392,20 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
             if (e.on)
             {
                 locks[(size_t) c] = e.locks;
-                startVoice (settings, c, e.note, e.velocity, e.accent);
-                voices[(size_t) c].noteId = e.id;
+                NoteStart note;
+                note.note = e.note;
+                note.velocity = e.velocity;
+                note.accent = e.accent;
+                note.legato = slideNext[(size_t) c];
+                note.id = e.id;
+                slideNext[(size_t) c] = e.slide;
+                startNote (settings, c, note, beatAt (offset));
                 if (! settings.channels[(size_t) c].mute)
                     addTrigger (offset, c, e.note, e.velocity, true);
             }
-            else if (isPitched (roleOf (c)) && voices[(size_t) c].noteId == e.id)
+            else
             {
-                voices[(size_t) c].released = true; // only the note that this note-off belongs to
+                endNote (c, e.id, e.note);
             }
         }
         else
@@ -370,19 +421,26 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
                 if (n.on && n.velocity > 0.0f)
                 {
                     locks[(size_t) c].fill (Lock {});   // played live: the channel's own settings
-                    startVoice (settings, c, target.pitch, n.velocity, false);
+                    NoteStart note;
+                    note.note = target.pitch;
+                    note.velocity = n.velocity;
+                    note.legato = heldLive[(size_t) c] > 0;   // overlapping keys glide, as on a mono synth
+                    ++heldLive[(size_t) c];
+                    startNote (settings, c, note, beatAt (offset));
                     if (! settings.channels[(size_t) c].mute)
                         addTrigger (offset, c, n.number, n.velocity, false);
                 }
-                else if (isPitched (roleOf (c)) && voices[(size_t) c].noteId == 0 && voices[(size_t) c].pitch == target.pitch)
+                else
                 {
-                    voices[(size_t) c].released = true;
+                    heldLive[(size_t) c] = std::max (0, heldLive[(size_t) c] - 1);
+                    endNote (c, 0, target.pitch);
                 }
             }
         }
     }
 
     render (settings, out, position, numSamples);
+    sampleCount += numSamples;
 }
 
 } // namespace oap::groovebox

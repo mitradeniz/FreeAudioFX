@@ -18,8 +18,8 @@ namespace oap::ui
     clock and the 16 patterns, the channels (with their outputs), a step
     sequencer for one channel at a time with a step inspector (note, velocity,
     length, probability, micro timing, retrigs, accent, slide and parameter
-    locks), Euclidean rhythms and swing, and the host checks of phase 0 (the
-    sidechain, MIDI and the computer keyboard). */
+    locks), Euclidean rhythms and swing, the selected channel's sound, and the
+    host checks of phase 0 (the sidechain, MIDI and the computer keyboard). */
 class RhythmicAcidEditor : public juce::AudioProcessorEditor,
                            private juce::Timer
 {
@@ -50,6 +50,7 @@ public:
 
 private:
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
+    using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
 
     struct ChannelControls
     {
@@ -59,9 +60,10 @@ private:
         float light = 0.0f;
     };
 
+    /** One of a step's four parameter lock slots: which setting, and its value. */
     struct LockRow
     {
-        juce::TextButton toggle { "LOCK" };
+        juce::ComboBox param;
         juce::Slider slider;
     };
 
@@ -82,6 +84,8 @@ private:
     void editStep (const std::function<void (groovebox::Step&)>&);
     void editTrack (const std::function<void (groovebox::Track&)>&);
     int lastNoteOfTrack() const;
+    void attachSound();
+    juce::String valueText (int param, double normalised) const;
 
     juce::Rectangle<int> tileBounds (int channel) const;
     juce::Rectangle<int> patternBounds (int index) const;
@@ -101,7 +105,12 @@ private:
     // Step inspector
     juce::TextButton trigButton { "TRIG" }, accentButton { "ACCENT" }, slideButton { "SLIDE" };
     juce::Slider noteSlider, velocitySlider, lengthSlider, probabilitySlider, microSlider, retrigSlider, rateSlider;
-    std::array<LockRow, groovebox::numParams> lockRows;
+    std::array<LockRow, groovebox::maxLocks> lockRows;
+
+    // The selected channel's sound
+    std::array<juce::Slider, groovebox::numParams> soundKnobs;
+    std::array<std::unique_ptr<SliderAttachment>, groovebox::numParams> soundAttachments;
+    int attachedChannel = -1;
 
     groovebox::Pattern pattern;      // a copy of the pattern being edited
     int editing = 0, channel = 4, selectedStep = 0, page = 0;

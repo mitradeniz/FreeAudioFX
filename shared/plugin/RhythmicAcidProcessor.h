@@ -41,9 +41,8 @@ public:
     static juce::String panId (int channel)    { return channelId (channel, "pan"); }
     static juce::String muteId (int channel)   { return channelId (channel, "mute"); }
     static juce::String outputId (int channel) { return channelId (channel, "out"); }
-    static juce::String tuneId (int channel)   { return channelId (channel, "tune"); }
-    static juce::String decayId (int channel)  { return channelId (channel, "decay"); }
-    /** The parameter behind a sound parameter (groovebox::Param) of a channel. */
+    /** The parameter behind a sound parameter (groovebox::Param) of a channel:
+        ch1_level, ch1_pan, ch1_tune, ch1_decay, ch1_cutoff, ch1_reso ... */
     static juce::String paramId (int channel, int param);
 
     //==============================================================================

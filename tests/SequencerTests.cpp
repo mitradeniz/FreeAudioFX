@@ -450,8 +450,15 @@ void testSlideAndLocks()
         };
         const auto overlapping = render (48);   // ends at 12000, after the second note started at 6000
         const auto separate = render (12);      // ends at 3000
-        const bool same = std::equal (overlapping.begin() + 6000, overlapping.end(), separate.begin() + 6000);
-        check (same, "an earlier note ending does not cut the newer note on the same pitch");
+        const auto rmsOf = [] (const std::vector<float>& v, int from, int to)
+        {
+            double sum = 0.0;
+            for (int i = from; i < to; ++i)
+                sum += (double) v[(size_t) i] * v[(size_t) i];
+            return std::sqrt (sum / (to - from));
+        };
+        const double kept = rmsOf (overlapping, 13000, 15000), reference = rmsOf (separate, 13000, 15000);
+        check (reference > 0.01 && kept > 0.8 * reference, "an earlier note ending does not cut the newer note on the same pitch");
     }
 }
 } // namespace

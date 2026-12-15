@@ -148,8 +148,19 @@ void testLayout()
         for (const auto& id : { RhythmicAcidProcessor::levelId (c), RhythmicAcidProcessor::panId (c),
                                 RhythmicAcidProcessor::muteId (c), RhythmicAcidProcessor::outputId (c) })
             allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 75,
-           "75 parameters: level, pan, mute, output, tune and decay for 12 channels, master, tempo, pattern");
+    for (int c = 0; c < RhythmicAcidProcessor::numChannels; ++c)
+        for (int k = 0; k < oap::groovebox::numParams; ++k)
+            allThere = allThere && p.getParameters().getParameter (RhythmicAcidProcessor::paramId (c, k)) != nullptr;
+    check (allThere && p.getParameters().processor.getParameters().size() == 267,
+           "267 parameters: 20 sound settings, mute and output for 12 channels, master, tempo, pattern");
+
+    // Normalised host values are exactly the engine's, and every channel starts at its own defaults.
+    bool defaults = true;
+    for (int c = 0; c < oap::groovebox::activeChannels; ++c)
+        for (int k = 0; k < oap::groovebox::numParams; ++k)
+            defaults = defaults && std::abs (p.getParameters().getParameter (RhythmicAcidProcessor::paramId (c, k))->getValue()
+                                             - oap::groovebox::defaultValue (k, c)) < 2.0e-3f;
+    check (defaults, "every sound setting starts at its channel's default (the acid line darker, the pad slower ...)");
 
     juce::AudioProcessor::BusesLayout layout = p.getBusesLayout();
     layout.outputBuses.getReference (3) = juce::AudioChannelSet::disabled();

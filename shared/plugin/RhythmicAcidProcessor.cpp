@@ -36,35 +36,89 @@ juce::NormalisableRange<float> levelRange()
              [] (float lo, float hi, float v) { return juce::jlimit (lo, hi, std::round (v * 10.0f) / 10.0f); } };
 }
 
-/** The host parameter of one of a channel's sound parameters; normalised it is
-    exactly what the engine and the parameter locks use. */
-std::unique_ptr<juce::AudioParameterFloat> soundParameter (const juce::String& id, const juce::String& name, int param)
+/** A range whose normalised values are exactly the engine's. */
+juce::NormalisableRange<float> mappedRange (float lo, float hi, float (*toValue) (float), float (*toNormalised) (float))
 {
+    return { lo, hi,
+             [toValue] (float, float, float n) { return toValue (n); },
+             [toNormalised] (float, float, float v) { return toNormalised (v); },
+             [] (float l, float h, float v) { return juce::jlimit (l, h, v); } };
+}
+
+juce::String percentText (float v, int) { return juce::String (juce::roundToInt (v)) + "%"; }
+
+juce::String hertzText (float v, int)
+{
+    return v >= 1000.0f ? juce::String (v / 1000.0f, v >= 10000.0f ? 1 : 2) + " kHz" : juce::String (juce::roundToInt (v)) + " Hz";
+}
+
+juce::String secondsText (float v, int)
+{
+    return v < 1.0f ? juce::String (juce::roundToInt (v * 1000.0f)) + " ms" : juce::String (v, 2) + " s";
+}
+
+/** The host parameter of one of a channel's sound parameters. Normalised, it is
+    exactly what the engine and the parameter locks use, and it starts at the
+    channel's own default. */
+std::unique_ptr<juce::RangedAudioParameter> soundParameter (const juce::String& id, const juce::String& name, int param, int channel)
+{
+    using namespace groovebox;
     using Attributes = juce::AudioParameterFloatAttributes;
+    const float normalisedDefault = defaultValue (param, channel);
+
+    if (const int count = choiceCount (param); count > 0)
+    {
+        juce::StringArray items;
+        for (int i = 0; i < count; ++i)
+            items.add (choiceName (param, i));
+        return std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { id, 3 }, name, items, choiceIndex (param, normalisedDefault));
+    }
+
+    juce::NormalisableRange<float> range;
+    Attributes attributes;
+    int version = 3;
     switch (param)
     {
-        case groovebox::paramLevel:
-            return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name, levelRange(), 0.0f,
-                                                                Attributes().withLabel ("dB").withStringFromValueFunction (decibelText));
-        case groovebox::paramPan:
-            return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name,
-                                                                juce::NormalisableRange<float> (-100.0f, 100.0f, 1.0f), 0.0f,
-                                                                Attributes().withStringFromValueFunction (panText));
-        case groovebox::paramTune:
-            return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 2 }, name,
-                                                                juce::NormalisableRange<float> (-24.0f, 24.0f, 0.01f), 0.0f,
-                                                                Attributes().withLabel ("st").withStringFromValueFunction ([] (float v, int)
-                                                                { return (v > 0.0f ? "+" : "") + juce::String (v, 2); }));
-        case groovebox::paramDecay:
-        default:
-            return std::make_unique<juce::AudioParameterFloat> (
-                juce::ParameterID { id, 2 }, name,
-                juce::NormalisableRange<float> (0.25f, 4.0f,
-                                                [] (float, float, float n) { return groovebox::decayScale (n); },
-                                                [] (float, float, float v) { return groovebox::decayNormalised (v); },
-                                                [] (float lo, float hi, float v) { return juce::jlimit (lo, hi, v); }),
-                1.0f, Attributes().withStringFromValueFunction ([] (float v, int) { return "x" + juce::String (v, 2); }));
+        case paramLevel:
+            range = levelRange();
+            attributes = attributes.withLabel ("dB").withStringFromValueFunction (decibelText);
+            version = 1;
+            break;
+        case paramPan:
+            range = juce::NormalisableRange<float> (-100.0f, 100.0f, 1.0f);
+            attributes = attributes.withStringFromValueFunction (panText);
+            version = 1;
+            break;
+        case paramTune:
+            range = juce::NormalisableRange<float> (-24.0f, 24.0f, 0.01f);
+            attributes = attributes.withLabel ("st").withStringFromValueFunction ([] (float v, int) { return (v > 0.0f ? "+" : "") + juce::String (v, 2); });
+            version = 2;
+            break;
+        case paramDecay:
+            range = mappedRange (0.25f, 4.0f, decayScale, decayNormalised);
+            attributes = attributes.withStringFromValueFunction ([] (float v, int) { return "x" + juce::String (v, 2); });
+            version = 2;
+            break;
+        case paramCutoff:
+            range = mappedRange (20.0f, 20000.0f, cutoffHz, cutoffNormalised);
+            attributes = attributes.withStringFromValueFunction (hertzText);
+            break;
+        case paramAttack:
+            range = mappedRange (0.0f, 2.0f, attackSeconds, attackNormalised);
+            attributes = attributes.withStringFromValueFunction (secondsText);
+            break;
+        case paramGlide:
+            range = mappedRange (0.005f, 0.5f, glideSeconds, glideNormalised);
+            attributes = attributes.withStringFromValueFunction (secondsText);
+            break;
+        default: // resonance, env mod, drive, colour, shape, accent, LFO depths: 0-100 %
+            range = juce::NormalisableRange<float> (0.0f, 100.0f, 0.1f);
+            attributes = attributes.withLabel ("%").withStringFromValueFunction (percentText);
+            break;
     }
+
+    const float def = range.convertFrom0to1 (normalisedDefault);
+    return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, version }, name, range, def, attributes);
 }
 } // namespace
 
@@ -84,14 +138,10 @@ juce::AudioProcessor::BusesProperties RhythmicAcidProcessor::makeBuses()
 //==============================================================================
 juce::String RhythmicAcidProcessor::paramId (int channel, int param)
 {
-    switch (param)
-    {
-        case groovebox::paramLevel: return levelId (channel);
-        case groovebox::paramPan:   return panId (channel);
-        case groovebox::paramTune:  return tuneId (channel);
-        case groovebox::paramDecay: return decayId (channel);
-        default:                    return {};
-    }
+    static constexpr const char* names[groovebox::numParams] = { "level", "pan", "tune", "decay", "cutoff", "reso", "filter",
+                                                                 "envmod", "drive", "attack", "color", "shape", "accent", "glide",
+                                                                 "lfo1rate", "lfo1depth", "lfo1to", "lfo2rate", "lfo2depth", "lfo2to" };
+    return param >= 0 && param < groovebox::numParams ? channelId (channel, names[param]) : juce::String();
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::createLayout()
@@ -103,13 +153,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
         const juce::String name (displayNames[c]);
         auto group = std::make_unique<juce::AudioProcessorParameterGroup> ("ch" + juce::String (c + 1), name, " | ");
 
-        group->addChild (soundParameter (levelId (c), name + " Level", groovebox::paramLevel));
-        group->addChild (soundParameter (panId (c), name + " Pan", groovebox::paramPan));
+        group->addChild (soundParameter (levelId (c), name + " Level", groovebox::paramLevel, c));
+        group->addChild (soundParameter (panId (c), name + " Pan", groovebox::paramPan, c));
         group->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { muteId (c), 1 }, name + " Mute", false));
         group->addChild (std::make_unique<juce::AudioParameterChoice> (
             juce::ParameterID { outputId (c), 1 }, name + " Output", juce::StringArray { "Main", "Own Output" }, 0));
-        group->addChild (soundParameter (tuneId (c), name + " Tune", groovebox::paramTune));
-        group->addChild (soundParameter (decayId (c), name + " Decay", groovebox::paramDecay));
+        for (int k = groovebox::paramTune; k < groovebox::numParams; ++k)
+            group->addChild (soundParameter (paramId (c, k), name + " " + groovebox::paramName (k, c), k, c));
 
         layout.add (std::move (group));
     }
