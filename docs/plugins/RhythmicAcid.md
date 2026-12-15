@@ -1,6 +1,6 @@
 # OAP Rhythmic Acid (in development)
 
-<p align="center"><img src="../assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid's working panel: the 16 patterns, eight channels with their outputs, the step sequencer with an acid line, the step inspector with parameter locks, and the acid channel's sound settings"></p>
+<p align="center"><img src="../assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid's working panel: the 16 patterns, eight channels with their outputs, the step sequencer with an acid line, the step inspector with parameter locks, the acid channel's sound settings, and the sampler with a breakbeat cut into 16 slices"></p>
 
 Rhythmic Acid will be the collection's groovebox: a sequencer, drum machines,
 an acid line, a bass, a space pad and a sampler in one instrument, made for
@@ -10,15 +10,15 @@ play and answer it (**funny mode**), and fit its rhythm to yours (**sync
 mode**).
 
 > [!NOTE]
-> Rhythmic Acid is built in phases. **The sequencer and the sound machines
-> work** (phases 1 and 2); the sampler channel still plays a simple tone until
-> phase 3, and effects and the mix come in phase 4. The panel is a working
-> panel; the finished one comes in phase 5.
+> Rhythmic Acid is built in phases. **The sequencer, the sound machines and
+> the sampler work** (phases 1-3); effects and the mix come in phase 4. The
+> panel is a working panel; the finished one comes in phase 5.
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
 - [The machines](#the-machines)
 - [The channel strip](#the-channel-strip)
+- [The sampler](#the-sampler)
 - [The working panel](#the-working-panel)
 - [Notes and keys](#notes-and-keys)
 - [Testing it in your DAW](#testing-it-in-your-daw)
@@ -40,7 +40,8 @@ routing, automation and patterns:
   Mute and Output; then Master Level, Tempo (the tempo of the own clock when
   the DAW gives none) and **Pattern**. Every one can be automated, and every
   sound setting can also be locked on a step.
-- **Patterns** are saved with your project.
+- **Patterns** are saved with your project, and so is the **sample** (as
+  lossless FLAC inside the project).
 
 ## The sequencer
 
@@ -79,7 +80,7 @@ something different on each:
 | ACID | Saw or square into a resonant ladder filter (run at twice the sample rate), swept by an envelope; slides glide without starting the envelope again; accents open the filter further and build up over a run of accents | **Wave** (saw to square) | **Growl** (drive into the filter) |
 | BASS | Mono synth: a saw, a second detuned saw and a square sub an octave down; glides on slides | **Sub** | **Detune** (towards a reese) |
 | PAD | Eight voices of two detuned oscillators, saw or slowly moving pulse, with a stereo chorus | **Pulse** | **Spread** |
-| SAMPLER | A plucked tone until the sampler arrives in phase 3 | | |
+| SAMPLER | Plays its sample, or a slice of it (see [The sampler](#the-sampler)) | **Start** (a later start point in the slice) | **Lo-Fi** (fewer samples and bits, down to 2 kHz and 4 bits) |
 
 **Tune** shifts a channel by up to two octaves; the steps' notes play the
 drums at other pitches too (a kick on C1 is its normal pitch). **Decay**
@@ -102,6 +103,39 @@ After the machine, every channel has:
 Sound settings are read every 32 samples, counted from the start of the
 song, so a pattern renders the same at any buffer size.
 
+## The sampler
+
+The SAMPLER channel plays one sample, up to 30 seconds long. It starts with
+a one-bar breakbeat that Rhythmic Acid makes with its own drum machines, cut
+into 16 slices.
+
+- **Slices.** The sample is cut into 1-32 equal slices. Note C3 plays the
+  first slice, C#3 the second and so on (the steps show **S1**, **S2** ...).
+  With one slice, the note is the pitch: C3 plays the sample as it is, C4 an
+  octave up. **SLICES TO STEPS** lays the slices out on the sampler's track,
+  in order and evenly spaced, so the sample plays as it was before you start
+  moving slices around.
+- **Pitch and length.** **Tune** transposes. **Decay** sets how much of the
+  slice plays: x1 is the whole slice, x0.5 half of it, x2 plays on into the
+  next one. Notes are one-shots: a new note cuts the last one with a 3 ms fade.
+- **Start** begins later in the slice, **Attack** fades it in, **Lo-Fi**
+  crushes it, and the channel strip (filter, drive, LFOs) works as on every
+  channel. All of them can be locked on a step.
+- **REVERSE** plays every slice backwards.
+- **FIT** stretches the whole sample to 1, 2, 4 or 8 bars at the current
+  tempo without changing its pitch, so a loop follows the song. The stretch
+  is made of short overlapping grains that are lined up with each other; it
+  suits drum loops and textures better than long held notes.
+- **LOAD** opens WAV, AIFF, FLAC, Ogg (and MP3 where your system reads it); you
+  can also drop a file on the panel. Samples keep their own sample rate.
+- **REC IN** records the sidechain input, **RESAMPLE** records Rhythmic
+  Acid's own main mix (for example a pattern you want to slice up). Choose
+  the length first (**REC: 1 BAR** ... **REC: 8 BARS**, or **REC: FREE** to
+  stop it yourself). While the clock runs, recording starts on the next bar,
+  so the recording is exactly in time; without a clock it starts at once.
+  Press the button again to stop, or to cancel while it waits for the bar.
+  The recording becomes the new sample.
+
 ## The working panel
 
 | Part | What it does |
@@ -111,6 +145,7 @@ song, so a pattern renders the same at any buffer size.
 | **Sequencer** | 16 step buttons, and pages 1-8 for longer tracks. Click a step to set or clear it, shift-click to only select it. **LENGTH**, **SPEED**, **CLEAR**, **EUCLID** (pulses, steps, rotation) and **SWING**. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
 | **Step** | The selected step: trig, accent, slide, note, velocity, length, probability, micro timing, retrigs and their rate. Under **PARAMETER LOCKS**, four slots: choose a setting in a slot, then set its value for this step (choose "-" to remove the lock). |
 | **Sound** | All 20 sound settings of the selected channel. |
+| **Sampler** | The sample's waveform with its slices, and the sampler's buttons (see [The sampler](#the-sampler)). |
 | **Top line** | The host checks: the sidechain level, the last MIDI note in, how many notes went out, whether keys reach the plugin and the last key. **SEND MIDI** sends what the sequencer plays, on MIDI channels 1-8 (one per channel). |
 
 ## Notes and keys
@@ -123,7 +158,7 @@ key map will have):
 | C1, D1, F#1, A1 | KICK, SNARE, HATS, PERC |
 | C2-B2 | BASS, at the note's pitch |
 | C3-B4 | ACID, at the note's pitch; hit harder than velocity 90 and the PAD plays too |
-| C5-C6 | SAMPLER |
+| C5-C6 | SAMPLER: C5 plays the first slice (or the sample at its own pitch) |
 
 Note names follow Ableton Live (C3 = MIDI note 60); some DAWs call that note C4.
 
@@ -151,6 +186,9 @@ Ctrl are left to the DAW.
    DAW keeps for itself (Space usually starts the DAW's transport).
 6. **Standalone.** Open the app and click **PLAY OWN CLOCK**. Here the
    computer keyboard always reaches the plugin.
+7. **Sampler.** Drop a WAV file on the panel and play C5-C6. Then send audio
+   to the sidechain, choose **REC: 1 BAR**, start the transport and press
+   **REC IN**: one bar is recorded from the next bar line.
 
 | DAW | A track for one output | Sidechain | MIDI out |
 | --- | --- | --- | --- |
@@ -169,7 +207,7 @@ results decide how the finished panel and routing will work.
 | 0 | Host checks: outputs, sidechain, MIDI, keys (done) |
 | 1 | The sequencer (done) |
 | 2 | The channels and their machines: four drum machines, the acid line, the bass, the space pad; a filter, drive, envelope and two LFOs on every channel (done) |
-| 3 | The sampler: slices, pitch, reverse, recording from the input |
+| 3 | The sampler: slices, pitch, reverse, Lo-Fi, time-stretch, loading, recording from the input, resampling (done) |
 | 4 | Effects and the mix: delay, reverb, sidechain ducking, master compressor, solo |
 | 5 | The real panel, MIDI learn, scale lock, live recording that fits your timing (sync mode), presets, and the key map (on top of the panel, and as a full page) |
 | **1.0** | **The first release** |

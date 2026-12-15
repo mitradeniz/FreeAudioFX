@@ -35,9 +35,10 @@ FreeAudioFX/
 │   │   ├── Channels.*          # channels, their sound parameters and units
 │   │   ├── Pattern.*           # banks, patterns, tracks, steps, locks; Euclid; saving
 │   │   ├── Sequencer.*         # patterns + clock -> the notes of one block
-│   │   ├── Machines.*          # kick, snare, hats, FM perc, acid, bass, pad (+ a placeholder for the sampler)
+│   │   ├── Machines.*          # kick, snare, hats, FM perc, acid, bass, pad, sampler
+│   │   ├── Sampler.*           # samples, slices, the default break, the clock-synced recorder
 │   │   ├── SynthDsp.h          # band-limited oscillators, ladder filter, envelopes, noise
-│   │   └── GrooveboxEngine.*   # clock, sequencer, key zones, channel strips, outputs, sidechain level
+│   │   └── GrooveboxEngine.*   # clock, sequencer, key zones, channel strips, outputs, sidechain, recording
 │   ├── art/                    # one SVG artwork per amp (generated, embedded into the plugins)
 │   ├── plugin/                 # AmpProcessorBase, PedalProcessor, PedalboardProcessor, LooperProcessor, RhythmicAcidProcessor
 │   └── ui/                     # look-and-feel, knobs, switches, cab panel, pedal, board, looper and Rhythmic Acid editors
@@ -206,7 +207,19 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
 - **`groovebox::Machine`**s make the raw sound of a note (one per channel,
   created once, allocation only in `prepare()`). Mono machines end a note only
   when the note-off carries its id; slides reach them as `legato` note-ons
-  (from the step's slide flag, or overlapping live keys).
+  (from the step's slide flag, or overlapping live keys). The sampler reads a
+  `SampleData` it never owns: the engine hands it the current one at the start
+  of every block (`setSample()`), and a different pointer stops its voices
+  before anything is read, so the old sample may be freed once the audio
+  thread has moved on. Its time-stretch overlaps Hann-windowed grains and
+  starts each grain where it best continues the playing one (WSOLA), which
+  keeps steady tones at their pitch.
+- **`groovebox::Recorder`** records into memory the message thread allocates
+  when it arms it. The audio thread starts on the next bar line (by the same
+  clock as the sequencer, or at once without one), stops at the asked length,
+  and hands the result back through an atomic state; the message thread takes
+  it. The engine feeds it the sidechain (before the outputs are cleared) or
+  the main mix (after rendering).
 - **`groovebox::Engine`** owns the clock (the host's transport, or an own
   clock), the sequencer, the default key zones for MIDI notes and a channel
   strip per channel: machine, filter (with envelope), drive, a DC blocker,
@@ -229,7 +242,12 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   thread, so the audio thread never locks or frees. The audio thread takes a
   new bank only once the previous one has been collected. MIDI program
   changes choose the pattern at once and the Pattern parameter follows. The
-  state is the parameter XML plus the bank (base64).
+  sample goes the same way as the bank: the message thread keeps the current
+  one (a `shared_ptr` for the editor and saving) and hands the audio thread
+  its own copy through an incoming and a retired atomic pointer. The state is
+  the parameter XML plus the bank (base64) and the sampler: its settings, and
+  the sample as 24-bit FLAC (base64) unless it is the default break, which is
+  made again on loading.
 - **`RhythmicAcidEditor`** is the working panel until phase 5. It keeps a copy
   of the pattern it edits and refreshes it 30 times a second; it never
   touches the engine.
@@ -290,7 +308,7 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   time signature, memory limits, and copying / loading / resizing the loop
   from another thread while audio runs, starts and stops) and the loop
   helpers. `oap_dsp_tests --only looper` runs just these.
-- `GrooveboxTests.cpp`, `SequencerTests.cpp` and `MachineTests.cpp`:
+- `GrooveboxTests.cpp`, `SequencerTests.cpp`, `MachineTests.cpp` and `SamplerTests.cpp`:
   Rhythmic Acid's engine, sequencer and machines (steps on the exact sample at any block size and on half samples,
   odd tempos and sample rates, swing, micro timing, retrigs, probability,
   polymeters and speeds, pattern changes on the bar, transport stops, loops
@@ -299,7 +317,10 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   the sidechain, silence, Euclidean rhythms and saving banks; every machine
   sounding and falling exactly silent, wild settings, acid pitch, slides and
   accents, kick pitch drop, open hats, the pad's chord and chorus, filter
-  types, drive, both LFOs, and CPU).
+  types, drive, both LFOs, and CPU; slices played sample for sample, pitch,
+  reverse, Start, Decay, Lo-Fi, the stretch's length, pitch and evenness,
+  other sample rates, the choke, recording on the bar line, free recording,
+  resampling, and swapping samples while one plays).
   `oap_dsp_tests --only groovebox` runs just these.
 
 `oap_plugin_tests` (`PluginTests.cpp`) tests the plugin layer: it runs the
@@ -312,7 +333,9 @@ as a host sees it: buses and parameters, a channel moving to its own output
 and back to the main mix when the host switches that output off, MIDI in,
 the MIDI out test, program changes, the computer keyboard, the own clock, the
 sidechain, editing patterns while audio runs, pattern changes on the bar, the
-saved state with its patterns, and the editor (`oap_plugin_tests --only rhythmicacid`).
+saved state with its patterns, the sampler (loading a WAV file, playing it,
+saving it as FLAC with the project, recording the sidechain on the bar line,
+resampling, slices to steps), and the editor (`oap_plugin_tests --only rhythmicacid`).
 
 Run them after every change to the DSP or to a processor. For host-level testing,
 [pluginval](https://github.com/Tracktion/pluginval) is recommended:
