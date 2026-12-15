@@ -6,6 +6,9 @@
 #       DESCRIPTION     "What it does"
 #       VST3_CATEGORIES Fx Distortion
 #       [STANDALONE]                    # also build a standalone app
+#       [SYNTH]                         # an instrument (AU music device)
+#       [MIDI_INPUT] [MIDI_OUTPUT]      # takes / sends MIDI
+#       [KEYBOARD_FOCUS]                # the editor wants keys from the computer keyboard
 #       [FOLDER amps|pedals|tools]
 #       SOURCES ...
 #       LIBRARIES ...)                  # extra libraries to link (e.g. oap_fx)
@@ -17,7 +20,7 @@ set(OAP_BUNDLE_PREFIX     "org.openaudioplugins")
 set(OAP_ALL_PLUGINS "" CACHE INTERNAL "")
 
 function(oap_add_plugin target)
-    cmake_parse_arguments(ARG "STANDALONE" "PRODUCT_NAME;PLUGIN_CODE;DESCRIPTION;FOLDER" "VST3_CATEGORIES;SOURCES;LIBRARIES" ${ARGN})
+    cmake_parse_arguments(ARG "STANDALONE;SYNTH;MIDI_INPUT;MIDI_OUTPUT;KEYBOARD_FOCUS" "PRODUCT_NAME;PLUGIN_CODE;DESCRIPTION;FOLDER" "VST3_CATEGORIES;SOURCES;LIBRARIES" ${ARGN})
 
     set(formats VST3)
     if(APPLE)
@@ -26,6 +29,21 @@ function(oap_add_plugin target)
     if(ARG_STANDALONE)
         list(APPEND formats Standalone)
     endif()
+
+    set(is_synth FALSE)
+    set(au_type kAudioUnitType_Effect)
+    if(ARG_SYNTH)
+        set(is_synth TRUE)
+        set(au_type kAudioUnitType_MusicDevice)
+    endif()
+
+    foreach(flag MIDI_INPUT MIDI_OUTPUT KEYBOARD_FOCUS)
+        if(ARG_${flag})
+            set(${flag} TRUE)
+        else()
+            set(${flag} FALSE)
+        endif()
+    endforeach()
 
     juce_add_plugin(${target}
         COMPANY_NAME                "${OAP_COMPANY_NAME}"
@@ -36,13 +54,13 @@ function(oap_add_plugin target)
         DESCRIPTION                 "${ARG_DESCRIPTION}"
         VERSION                     ${PROJECT_VERSION}
         FORMATS                     ${formats}
-        IS_SYNTH                    FALSE
-        NEEDS_MIDI_INPUT            FALSE
-        NEEDS_MIDI_OUTPUT           FALSE
+        IS_SYNTH                    ${is_synth}
+        NEEDS_MIDI_INPUT            ${MIDI_INPUT}
+        NEEDS_MIDI_OUTPUT           ${MIDI_OUTPUT}
         IS_MIDI_EFFECT              FALSE
-        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS ${KEYBOARD_FOCUS}
         VST3_CATEGORIES             ${ARG_VST3_CATEGORIES}
-        AU_MAIN_TYPE                kAudioUnitType_Effect
+        AU_MAIN_TYPE                ${au_type}
         COPY_PLUGIN_AFTER_BUILD     ${OAP_COPY_PLUGINS}
         NEEDS_WEB_BROWSER           FALSE
         NEEDS_CURL                  FALSE)
