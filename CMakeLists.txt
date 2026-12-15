@@ -49,6 +49,7 @@ if(OAP_BUILD_PLUGINS)
     add_subdirectory(plugins/pedals)
     add_subdirectory(plugins/Pedalboard)
     add_subdirectory(plugins/Looper)
+    add_subdirectory(plugins/RhythmicAcid)
 endif()
 
 if(OAP_BUILD_TESTS)

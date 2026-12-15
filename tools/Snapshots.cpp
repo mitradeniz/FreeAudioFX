@@ -1,5 +1,5 @@
 // Renders the editor of every generic plugin (pedals, Pedalboard, effect amps,
-// Looper) to PNG files. Used to produce the documentation images:
+// Looper, Rhythmic Acid) to PNG files. Used to produce the documentation images:
 //
 //   oap_snapshots <output-folder> [scale]
 
@@ -11,7 +11,9 @@
 #include "plugin/LooperProcessor.h"
 #include "plugin/PedalProcessor.h"
 #include "plugin/PedalboardProcessor.h"
+#include "plugin/RhythmicAcidProcessor.h"
 #include "ui/LooperEditor.h"
+#include "ui/RhythmicAcidEditor.h"
 
 #include <cmath>
 #include <cstdio>
@@ -135,6 +137,79 @@ void saveLooper (const juce::File& dir, float scale)
 
     looper.editorBeingDeleted (editor.get());
 }
+
+// Rhythmic Acid's phase 0 test panel while a host plays it: the test pattern
+// at 128 BPM, the kick and snare on their own outputs, a key from the computer
+// keyboard, a MIDI note and a signal on the sidechain.
+void saveRhythmicAcid (const juce::File& dir, float scale)
+{
+    constexpr double rate = 48000.0, bpm = 128.0;
+    constexpr int block = 400;
+
+    struct Head : juce::AudioPlayHead
+    {
+        double beat = 0.0;
+        juce::Optional<PositionInfo> getPosition() const override
+        {
+            PositionInfo info;
+            info.setBpm (128.0);
+            info.setIsPlaying (true);
+            info.setPpqPosition (beat);
+            return info;
+        }
+    } head;
+
+    oap::RhythmicAcidProcessor groovebox;
+    groovebox.setPlayHead (&head);
+    groovebox.prepareToPlay (rate, block);
+    groovebox.setMidiOutTest (true);
+    for (int c : { 0, 1 })
+        groovebox.getParameters().getParameter (oap::RhythmicAcidProcessor::outputId (c))->setValueNotifyingHost (1.0f);
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor (groovebox.createEditorAndMakeActive());
+    auto* view = dynamic_cast<oap::ui::RhythmicAcidEditor*> (editor.get());
+    if (view == nullptr)
+        return;
+
+    juce::AudioBuffer<float> buffer (juce::jmax (groovebox.getTotalNumInputChannels(), groovebox.getTotalNumOutputChannels()), block);
+    std::int64_t now = 0;
+    for (int b = 0; b < 200; ++b)
+    {
+        buffer.clear();
+        auto sidechain = groovebox.getBusBuffer (buffer, true, 0);
+        for (int i = 0; i < block; ++i)
+        {
+            const double t = (double) (now + i) / rate;
+            const auto x = (float) (0.3 * std::sin (6.283185307 * 196.0 * t) * std::exp (-3.0 * std::fmod (t, 0.5)));
+            for (int c = 0; c < sidechain.getNumChannels(); ++c)
+                sidechain.setSample (c, i, x);
+        }
+
+        juce::MidiBuffer midi;
+        if (b == 120)
+            midi.addEvent (juce::MidiMessage::noteOn (1, 50, (juce::uint8) 96), 0);
+        if (b == 60)
+            view->keyPressed (juce::KeyPress ('d', juce::ModifierKeys(), 'd'));
+
+        groovebox.processBlock (buffer, midi);
+        now += block;
+        head.beat += block / rate * bpm / 60.0;
+        if (b % 4 == 3)
+            view->refresh();
+    }
+
+    view->refresh();
+    const auto file = dir.getChildFile ("rhythmic-acid-phase0.png");
+    const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, scale);
+    file.deleteFile();
+    juce::FileOutputStream out (file);
+    juce::PNGImageFormat png;
+    png.writeImageToStream (image, out);
+    std::printf ("wrote %s (%dx%d)\n", file.getFullPathName().toRawUTF8(), image.getWidth(), image.getHeight());
+
+    groovebox.editorBeingDeleted (editor.get());
+    groovebox.setPlayHead (nullptr);
+}
 }
 
 int main (int argc, char** argv)
@@ -165,6 +240,7 @@ int main (int argc, char** argv)
     }
 
     saveLooper (dir, scale);
+    saveRhythmicAcid (dir, scale);
 
     return 0;
 }

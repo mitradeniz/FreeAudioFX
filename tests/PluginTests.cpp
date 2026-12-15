@@ -4,12 +4,14 @@
 // the guide rhythm, bus layouts and the editor. The plugin runs like it does
 // in a DAW: its audio on one thread, everything else on another.
 //
-//   oap_plugin_tests
+//   oap_plugin_tests                      everything
+//   oap_plugin_tests --only rhythmicacid  just Rhythmic Acid
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "PluginSuites.h"
 #include "TestFramework.h"
 
 // These tests compare samples for exact equality on purpose.
@@ -943,9 +945,17 @@ void testLongLoop (const juce::File& dir)
 } // namespace
 
 //==============================================================================
-int main()
+int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
+
+    for (int i = 1; i + 1 < argc; ++i)
+        if (juce::String (argv[i]) == "--only" && juce::String (argv[i + 1]) == "rhythmicacid")
+        {
+            runRhythmicAcidPluginTests();
+            std::printf ("\n%d checks, %d failures\n", testing::checks, testing::failures);
+            return testing::failures == 0 ? 0 : 1;
+        }
 
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
                          .getChildFile ("oap_plugin_tests_" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt()));
@@ -961,6 +971,7 @@ int main()
     testLayouts();
     testEditor();
     testLongLoop (dir);
+    runRhythmicAcidPluginTests();
 
     dir.deleteRecursively();
 

@@ -30,7 +30,7 @@ add_test(NAME oap_dsp_tests COMMAND oap_dsp_tests)
 # Console test runner for the plugin layer (state, files, host tempo, mapped
 # switches, editor): the plugins as a host sees them, without a plugin wrapper.
 juce_add_console_app(oap_plugin_tests PRODUCT_NAME "oap_plugin_tests")
-target_sources(oap_plugin_tests PRIVATE PluginTests.cpp)
+target_sources(oap_plugin_tests PRIVATE PluginTests.cpp RhythmicAcidPluginTests.cpp)
 target_link_libraries(oap_plugin_tests PRIVATE
     oap_shared_ui
     oap_juce
