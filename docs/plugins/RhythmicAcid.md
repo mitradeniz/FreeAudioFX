@@ -14,7 +14,8 @@ mode**).
 > sound machines, the sampler, the mix, and playing live** (keyboard, key
 > map, scale lock, live recording that learns your timing, MIDI learn,
 > project files). That is everything planned for version 1.0; it now needs
-> testing in DAWs before the first release.
+> testing in DAWs before the first release. Phase 6 adds **funny mode** and
+> the **tempo lock**.
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
@@ -25,6 +26,7 @@ mode**).
 - [The working panel](#the-working-panel)
 - [Playing live](#playing-live)
 - [MIDI learn and projects](#midi-learn-and-projects)
+- [Funny mode and the tempo lock](#funny-mode-and-the-tempo-lock)
 - [Notes and keys](#notes-and-keys)
 - [Testing it in your DAW](#testing-it-in-your-daw)
 - [What comes next](#what-comes-next)
@@ -43,8 +45,8 @@ routing, automation and patterns:
 - **MIDI in and MIDI out.**
 - **Parameters:** for each of the 12 channels its 23 sound settings (below),
   Mute, Output and Solo; then Master Level, Tempo (the tempo of the own clock
-  when the DAW gives none), **Pattern**, the mix's 15 settings, and Record,
-  Quantize, Scale Lock, Scale Root and Scale. Every one
+  when the DAW gives none), **Pattern**, the mix's 15 settings, Record,
+  Quantize, Scale Lock, Scale Root and Scale, and funny mode's 7. Every one
   can be automated, and every sound setting can also be locked on a step
   (a single snare hit into the reverb, say).
 - **Patterns** are saved with your project, and so is the **sample** (as
@@ -190,7 +192,7 @@ render the same at any buffer size.
 | **Sequencer** | 16 step buttons, and pages 1-8 for longer tracks. Click a step to set or clear it, shift-click to only select it. **LENGTH**, **SPEED**, **CLEAR**, **EUCLID** (pulses, steps, rotation) and **SWING**. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
 | **Step** | The selected step: trig, accent, slide, note, velocity, length, probability, micro timing, retrigs and their rate. Under **PARAMETER LOCKS**, four slots: choose a setting in a slot, then set its value for this step (choose "-" to remove the lock). |
 | **Sound** | All 23 sound settings of the selected channel. |
-| **Sampler / Mix / Play** | The bottom strip shows the sampler (the sample's waveform with its slices, and the sampler's buttons), the mix (delay, reverb, duck release, compressor, limiter, input channel) or the keyboard and live recording. Switch with **PLAY**, **SAMPLER** and **MIX**. |
+| **Play / Funny / Sampler / Mix** | The bottom strip shows the keyboard and live recording, funny mode, the sampler (the sample's waveform with its slices, and the sampler's buttons) or the mix (delay, reverb, duck release, compressor, limiter, input channel). Switch with **PLAY**, **FUNNY**, **SAMPLER** and **MIX**. |
 | **Header** | **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP** (see [Playing live](#playing-live)). |
 | **Top line** | The host checks: the sidechain level, the last MIDI note in, how many notes went out, whether keys reach the plugin and the last key. **SEND MIDI** sends what the sequencer plays, on MIDI channels 1-8 (one per channel). |
 
@@ -249,6 +251,36 @@ B** play the kick, snare, hats, perc and sampler, **1-8** select a channel,
 - **Window size:** drag the bottom-right corner; the panel scales and keeps
   its shape. The first time, it opens as large as fits your screen.
 
+## Funny mode and the tempo lock
+
+Send your instrument (a guitar, a synth, a voice) to Rhythmic Acid's
+**sidechain input** and open the **FUNNY** strip. Rhythmic Acid listens all
+the time and shows what it hears: how loud you play, the note (and its
+frequency), the key your notes add up to, the tempo of your playing, and
+which pitch classes it has heard lately.
+
+Switch on **FUNNY MODE** and it reacts. Every reaction waits for the next
+sixteenth or the next bar, so the time it takes to listen never shows:
+
+| Reaction | What it does |
+| --- | --- |
+| **Key follow** | The acid line, the bass and the pad move to the key you play, from the next bar. Your patterns are taken to be in the scale lock's key (A by default): play in C and they move up three semitones. |
+| **Echo** | Play a phrase and stop for half a bar: the acid line answers it on the next bar, note for note on the sixteenths you played them, moved by octaves into its range. |
+| **Hits** | Every note you start plays the perc on the next sixteenth (the knob sets how loud). |
+| **Energy** | The harder you play, the further the acid line's, bass's and pad's filters open. |
+| **Space** | While you play, the acid line, the bass and the pad step back to leave you room. |
+
+**Tempo lock** makes the own clock (the standalone app, or the plugin with
+the DAW stopped) follow the tempo it hears, 70-180 BPM, and nudges it so
+that its beats fall on your notes. A plugin cannot change the DAW's own
+tempo: while the DAW plays, the DAW leads (in Ableton Live, its *Tempo
+Follower* can follow an audio input instead).
+
+Listening works best with one note at a time; chords give it a key but no
+single note.
+
+<p align="center"><img src="../assets/rhythmic-acid-funny.png" width="100%" alt="Rhythmic Acid's FUNNY strip: funny mode, key follow, echo and tempo lock buttons, hits, energy and space, and what it hears: level, note, key, tempo and the pitch classes"></p>
+
 ## Notes and keys
 
 MIDI notes play the channels through the default key zones (the same as the
@@ -291,6 +323,9 @@ the DAW.
    play a few bars on the keyboard; check that the notes land where you meant.
    Try MIDI learn with a knob of your MIDI controller, and SAVE / OPEN a
    project.
+9. **Funny mode.** Send your guitar to the sidechain, open FUNNY and check
+   the note and key it shows. Switch on FUNNY MODE with ECHO, start the
+   transport, play a short phrase and stop.
 
 | DAW | A track for one output | Sidechain | MIDI out |
 | --- | --- | --- | --- |
@@ -313,7 +348,7 @@ results decide how the finished panel and routing will work.
 | 4 | The mix: delay and reverb sends (with tape delay and shimmer), sidechain ducking from the kick, solo, the input channel, compressor and limiter (done) |
 | 5 | Playing live: keyboard, scale lock, live recording that learns your timing (sync mode), MIDI learn, project files, the key map (on top of the panel and as a full page), a resizable window (done) |
 | **1.0** | **The first release** |
-| 6 | Funny mode: listening to your instrument; locking to an outside tempo |
+| 6 | Funny mode: listening to your instrument (note, key, tempo) and reacting (key follow, echo, hits, energy, space); the own clock locking to its tempo (done) |
 | 7 | Performance: scenes and crossfader, XY pad, stutter, tape stop, build-ups, song mode, random acid lines |
 | 8-10 | Rave, sci-fi and space machines and effects |
 | 11 | External gear: MIDI out and thru, MIDI clock, Ableton Link, CV/gate |

@@ -39,6 +39,7 @@ FreeAudioFX/
 │   │   ├── Sampler.*           # samples, slices, the default break, the clock-synced recorder
 │   │   ├── Mix.*               # delay/reverb send buses, kick ducking, glue compressor, limiter
 │   │   ├── Live.*              # scales, the sync quantizer, the live recorder's queue
+│   │   ├── Listen.*            # input analysis (level, onsets, YIN pitch, key) and tempo tracking
 │   │   ├── SynthDsp.h          # band-limited oscillators, ladder filter, envelopes, noise
 │   │   └── GrooveboxEngine.*   # clock, sequencer, key zones, channel strips, outputs, sidechain, recording, mix
 │   ├── art/                    # one SVG artwork per amp (generated, embedded into the plugins)
@@ -275,6 +276,19 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   its step, micro timing and velocity; its key-up pushes its length. The
   processor's timer writes them into the bank under the bank lock and
   publishes one copy.
+- **Funny mode** (`Listen.*`, `Engine::listen`): the `InputAnalyzer` runs on
+  the sidechain copy of every piece: a fast and a slow envelope (above 100 Hz)
+  find note starts, YIN at half the sample rate finds the pitch (confirmed
+  over two frames), pitch classes fade over ten seconds and are matched
+  against Krumhansl-Kessler key profiles; the `TempoTracker` autocorrelates
+  the rise in level per 256-sample hop over six seconds (preferring the faster
+  of two tempos that score alike). Reactions never act at once: hits and the
+  echo are scheduled as notes on the clock (`Generated`, merged with the
+  block's notes and played like live notes on a channel, but never
+  recorded), key follow takes effect at the next bar line, and energy and
+  space follow the input's level. The tempo lock sets the own clock to the
+  tracked tempo and nudges it with the phase of note starts near a beat (a
+  small tempo change, so the sequencer re-anchors instead of jumping).
 - **MIDI learn:** the audio thread passes controller messages through a FIFO;
   the timer binds the next one to the parameter being learned and moves
   bound parameters with `setValueNotifyingHost`. Bindings, the key map
@@ -345,7 +359,7 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   time signature, memory limits, and copying / loading / resizing the loop
   from another thread while audio runs, starts and stops) and the loop
   helpers. `oap_dsp_tests --only looper` runs just these.
-- `GrooveboxTests.cpp`, `SequencerTests.cpp`, `MachineTests.cpp`, `SamplerTests.cpp`, `MixTests.cpp` and `LiveTests.cpp`:
+- `GrooveboxTests.cpp`, `SequencerTests.cpp`, `MachineTests.cpp`, `SamplerTests.cpp`, `MixTests.cpp`, `LiveTests.cpp` and `FunnyTests.cpp`:
   Rhythmic Acid's engine, sequencer and machines (steps on the exact sample at any block size and on half samples,
   odd tempos and sample rates, swing, micro timing, retrigs, probability,
   polymeters and speeds, pattern changes on the bar, transport stops, loops
@@ -362,7 +376,9 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   solo, the input channel and its sends, compressor, limiter, and all of the
   mix at any block size; scales, the sync quantizer learning a late player
   and keeping swing, live recording's steps, micro timing and lengths, scale
-  lock and notes sent to a channel).
+  lock and notes sent to a channel; pitch, note starts, key and tempo heard
+  from the input, hits, echo, key follow, space, and the tempo lock landing
+  the kick on outside clicks).
   `oap_dsp_tests --only groovebox` runs just these.
 
 `oap_plugin_tests` (`PluginTests.cpp`) tests the plugin layer: it runs the
@@ -379,7 +395,7 @@ saved state with its patterns, the sampler (loading a WAV file, playing it,
 saving it as FLAC with the project, recording the sidechain on the bar line,
 resampling, slices to steps), the mix (solo, the input channel), the key map
 and keys for a channel, live recording into the bank, MIDI learn, project
-files, and the editor (`oap_plugin_tests --only rhythmicacid`).
+files, funny mode hearing the sidechain, and the editor (`oap_plugin_tests --only rhythmicacid`).
 
 Run them after every change to the DSP or to a processor. For host-level testing,
 [pluginval](https://github.com/Tracktion/pluginval) is recommended:
