@@ -349,11 +349,27 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   starts writing into, for UNDO (swapped back and forth). The Freeze insert
   only holds while the clock runs or a key is held on its channel, and fades
   out at once otherwise.
-- **Styles** (`Styles.*`): a style is a function from a channel's machine to
-  its sound settings (starting from the channel's defaults), a mix, a scale,
-  and a starter pattern written per machine with a seeded random source (so
-  two acid channels get different lines). `RhythmicAcidProcessor::applyStyle()`
-  sets the host parameters and writes the pattern into the first empty one.
+- **Styles** (`Styles.*`): a style is a function from an instrument
+  (`Role`) to its sound settings (starting from the instrument's defaults), a
+  mix, a scale, and a starter pattern written per instrument with a seeded
+  random source, for the channels' instruments as they are (two acid channels
+  get different lines). `RhythmicAcidProcessor::applyStyle()` sets the host
+  parameters and writes the pattern into the first empty one.
+- **Instruments on the channels:** `Role` is a channel's instrument
+  (`reserved` = empty); `roleOf (c)` is only the one it starts with, and the
+  names, defaults and models in `Channels.h` take a `Role`. Each channel
+  carries `ChannelSettings::role` (from the host parameter `chN_instrument`).
+  Every strip makes all twelve machines up front (about 1.3 MB for all twelve
+  strips at 96 kHz), so switching on the audio thread only resets the old and
+  new machine, the strip's filter state, locks and held notes, and points
+  `strip.machine` at the new one: nothing is allocated. Everything that used
+  to go by channel number goes by instrument now: the kick's ducking, the
+  lines that funny mode and the scale lock move, CV's pitched or drum gate,
+  the key zones (`noteTarget (note, velocity, roles)`: the first channel
+  with the zone's instrument) and funny mode's hits and echo (the first
+  PERC and ACID). `setInstrument()` resets the channel's sound settings
+  from Tune on to the instrument's (or the last style's), keeping level and
+  pan.
 - **MIDI learn:** the audio thread passes controller messages through a FIFO;
   the timer binds the next one to the parameter being learned and moves
   bound parameters with `setValueNotifyingHost`. Bindings, the key map

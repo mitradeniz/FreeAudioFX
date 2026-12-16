@@ -24,11 +24,13 @@ mode**).
 > **outside gear** (MIDI out and thru, MIDI clock in and out, CV and gate),
 > phase 12 **looping** (one-key recording into the pattern, an audio
 > looper, beat repeat), the **timing help** and a simpler panel with a
-> screen.
+> screen, phases 13-14 fixes, key learn and **styles**, phase 15 **any
+> instrument on any channel** (two acid lines on one screen, say).
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
 - [The machines](#the-machines)
+- [Instruments on the channels](#instruments-on-the-channels)
 - [The channel strip](#the-channel-strip)
 - [The sampler](#the-sampler)
 - [The mix](#the-mix)
@@ -49,16 +51,18 @@ mode**).
 These parts will not change any more, so projects you make now keep their
 routing, automation and patterns:
 
-- **12 channels.** Eleven are in use: KICK, SNARE, HATS, PERC, ACID, BASS,
-  PAD, SAMPLER, then RAVE, SCI-FI and SPACE. Channel 12 is kept for a later
-  machine; until then its output can carry CV and gate.
+- **12 channels.** Each plays one of eleven instruments: KICK, SNARE, HATS,
+  PERC, ACID, BASS, PAD, SAMPLER, RAVE, SCI-FI and SPACE. They start in that
+  order with channel 12 empty; any channel can take any instrument, and two
+  channels the same one (see [Instruments on the channels](#instruments-on-the-channels)).
+  While CV is on, channel 12's output carries CV and gate.
 - **13 stereo outputs:** *Main*, then one per channel (*Kick* ... *Space*, *Channel 12*).
   A channel plays on the main mix unless its **Output** is set to *Own Output*
   and your DAW has that output switched on.
 - **One sidechain input** (stereo or mono): the input funny mode will listen to.
 - **MIDI in and MIDI out** (notes, and MIDI clock both ways).
 - **Parameters:** for each of the 12 channels its 26 sound settings (below),
-  Mute, Output, Solo and Outside Only; then Master Level, Tempo (the tempo of the own clock
+  Mute, Output, Solo, Outside Only and Instrument; then Master Level, Tempo (the tempo of the own clock
   when the DAW gives none), **Pattern**, the mix's 15 settings, Record,
   Quantize, Scale Lock, Scale Root and Scale, funny mode's 7, the 12 of
   performing, the 6 of outside gear and the 7 of looping. Every one
@@ -93,11 +97,11 @@ routing, automation and patterns:
 
 ## The machines
 
-Every channel has its own machine. They are original designs; the classic
-machines are only a guide to the kind of sound. **Color** and **Shape** do
-something different on each:
+Every channel plays one of these machines (its instrument). They are
+original designs; the classic machines are only a guide to the kind of
+sound. **Color** and **Shape** do something different on each:
 
-| Channel | Machine | Color | Shape |
+| Instrument | Machine | Color | Shape |
 | --- | --- | --- | --- |
 | KICK | A sine whose pitch falls fast, with a click on top | **Click** | **Punch** (how far the pitch falls) |
 | SNARE | Two tuned heads and a burst of filtered noise | **Noise** (heads or noise) | **Snap** (how long the noise lasts) |
@@ -116,6 +120,34 @@ plays one voice per key. **Tune** shifts a channel by up to two octaves; the ste
 drums at other pitches too (a kick on C1 is its normal pitch). **Decay**
 lengthens or shortens the sound, **Attack** fades it in, **Accent** sets how
 much an accented step adds and **Glide** how long a slide takes.
+
+## Instruments on the channels
+
+The channels start as KICK ... SPACE, with channel 12 empty (**+ ADD**).
+Any channel can play any instrument, and several channels the same one: a
+second acid line next to the first, two kicks, three pads.
+
+- **Change a channel's instrument** with the small arrow on its tile (or
+  right-click the tile) and choose one from the menu. Click an empty tile
+  (**+ ADD**) to give it one. **Empty this channel** takes the instrument
+  away (the channel goes quiet; its track stays).
+- A new instrument starts with **its own sound** (or the sound of the style
+  you chose last); the channel's level, pan, output and track stay as they
+  were. The change is heard at once, and the old instrument stops where it
+  was.
+- Two of the same are numbered on the panel: **ACID 1**, **ACID 2**. Each
+  has its own track, sound, sends and output.
+- **STYLE** writes for the instruments you have: a second acid gets a line
+  of its own, an empty channel nothing.
+- The **key zones** (MIDI channel 1) play the first channel with the zone's
+  instrument; funny mode's hits go to the first PERC, its echo to the first
+  ACID. **MIDI channels 2-12** always play that channel, whatever it holds.
+- The instrument is a parameter (*Instrument*), saved with the project. In
+  the DAW, a channel's parameters keep the names of the instrument it
+  started with (the host cannot rename them); the panel shows the right
+  ones.
+
+<p align="center"><img src="../assets/rhythmic-acid-instruments.png" width="100%" alt="Rhythmic Acid's panel with a second acid on channel 12: the tiles read ACID 1 and ACID 2, and the sequencer shows ACID 2's own line"></p>
 
 ## The channel strip
 
@@ -220,7 +252,7 @@ strip for playing. Only one page and one strip show at a time.
 | **Transport** | **PLAY** runs the own clock (the standalone app, or with the DAW stopped), **REC** records what you play into the playing pattern (with nothing running, it starts the clock too), **LOOP** is the audio looper's switch (see [Looping](#looping)). Below: the tempo, where the clock comes from (*HOST*, *OWN CLOCK*, *MIDI CLOCK*), the bar and beat. |
 | **Screen** | Everything at a glance: the playing pattern (and the next one), the tempo, bar and beat; a bar for each channel that jumps when it plays (hollow: muted); what runs (PLAY, REC, the loop, a repeat, FILL, the song, funny mode); how early or late your last notes were, in ms; the sidechain input's level and whether the keys reach the panel; the loop's progress. What you just did (REC ON, UNDO ...) shows on it for a moment. |
 | **Patterns** | 16 buttons: the playing one is lit, the next one blinks until the bar ends, the one you edit has a white frame. |
-| **Channels** | A light when the channel plays, solo (**S**) and mute (**M**); *OWN* when it plays on its own output. Click a channel to edit it (or press **1-9**, **0**). |
+| **Channels** | Twelve tiles, named by their instrument: a light when the channel plays, solo (**S**) and mute (**M**); *OWN* when it plays on its own output. Click a channel to edit it (or press **1-9**, **0**); its arrow (or a right-click) changes its instrument, **+ ADD** puts one on an empty channel. |
 | **Sequencer** | 16 steps and pages 1-8 for longer tracks. Click a step to set or clear it, shift-click to edit it in **STEP**. **RANDOM** writes a new line or rhythm, **CLEAR** empties the track. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
 | **SOUND** | The selected channel's sound in four pages of knobs: **SYNTH** (tune, decay, attack, its two own settings, accent, glide, the model), **FILTER** (cutoff, resonance, type, envelope, drive, level, pan), **LFO** (two LFOs) and **FX** (delay and reverb sends, duck, the insert effect, and **OWN OUTPUT**). Double-click a knob to reset it. |
 | **STEP** | The selected step: trig, accent, slide, condition, note, velocity, length, probability, micro timing, retrigs and their rate, and four **PARAMETER LOCKS** (choose a setting, then its value for this step). |
@@ -401,7 +433,8 @@ its own MIDI input and output settings.
   DAW is stopped. The strip shows the tempo it hears, and the clock panel
   says *MIDI CLOCK* while it leads. If the clock stops coming for half a
   second, the DAW (or the own clock) leads again.
-- **CV** puts one channel out as control voltage on the *Channel 12* output:
+- **CV** puts one channel out as control voltage on the *Channel 12* output
+  (channel 12 then plays on the main mix):
   pitch on the left side (0 V at C3, then 1 V per octave at the chosen scale:
   0.1 for interfaces that reach +-10 V, 0.2 for +-5 V, or 1/12 for one
   semitone per 0.01), the gate on the right (a drum channel gives a short
@@ -411,7 +444,7 @@ its own MIDI input and output settings.
 **Ableton Link** is not in yet: the Link library is GPL licensed, so it
 waits until the project's licence is decided.
 
-<p align="center"><img src="../assets/rhythmic-acid-external.png" width="100%" alt="Rhythmic Acid's EXT strip: the MIDI OUT menu, MIDI THRU, CLOCK OUT and CLOCK IN buttons, the CV channel and scale menus, and an OUTSIDE ONLY button for each of the 11 channels"></p>
+<p align="center"><img src="../assets/rhythmic-acid-external.png" width="100%" alt="Rhythmic Acid's EXT strip: the MIDI OUT menu, MIDI THRU, CLOCK OUT and CLOCK IN buttons, the CV channel and scale menus, and an OUTSIDE ONLY button for each channel"></p>
 
 ## Looping
 
@@ -485,9 +518,11 @@ key map will have):
 | C3-B4 | ACID, at the note's pitch; hit harder than velocity 90 and the PAD plays too |
 | C5-C6 | SAMPLER: C5 plays the first slice (or the sample at its own pitch) |
 
-That is on **MIDI channel 1**. On **MIDI channels 2-12** a note plays that
-channel directly, at its own pitch: channel 2 the SNARE ... 9 RAVE, 10 SCI-FI,
-11 SPACE (the same numbers MIDI out uses). Note names follow Ableton
+That is on **MIDI channel 1**; each zone plays the first channel with its
+instrument (nothing, if no channel has it). On **MIDI channels 2-12** a note
+plays that channel directly, at its own pitch: channel 2 the second channel
+(SNARE at first) ... 9 RAVE, 10 SCI-FI, 11 SPACE, 12 channel 12 (the same
+numbers MIDI out uses). Note names follow Ableton
 Live (C3 = MIDI note 60); some DAWs call that note C4.
 
 With the panel clicked, the **computer keyboard** plays the selected channel
@@ -565,3 +600,7 @@ results decide how the finished panel and routing will work.
 | 12 | Looping: one-key recording into the pattern with undo, an audio looper (mix or input), beat repeat; the timing help; a simpler panel with a screen, pages and eyes (done) |
 | 13 | Fixes and keys: nothing hangs when the music stops, the loop follows the music, every track at 16, 32 or 64 steps at once, key learn for any control, pattern or step (done) |
 | 14 | Styles: techno, acid, rave, sci-fi, deep house, minimal, trance, breakbeat, drum & bass, ambient; their sounds and starter patterns (done) |
+| 15 | Any instrument on any channel: change a channel's instrument, add one on the empty channel, two of the same on one screen (done) |
+| 16 | A mixer page: a fader, pan, sends, mute, solo and a meter for every channel |
+| 17 | Clips and an arrangement: launch each channel's patterns as clips (session), and a timeline of bars per channel |
+| 18 | Funny mode 2: follows your chords, builds the song on your energy, always in key and in time |

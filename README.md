@@ -54,12 +54,12 @@ Every plugin is separate, so you can mix them freely: pedals into an amp, the Lo
 #### OAP Rhythmic Acid: a groovebox for acid, rave and sci-fi
 
 <p align="center">
-  <img src="docs/assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid: eyes in the corners, PLAY, REC and LOOP, a screen with the state of everything, the patterns, eleven channels, the step sequencer, a page of knobs and the keyboard">
+  <img src="docs/assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid: eyes in the corners, PLAY, REC and LOOP, a screen with the state of everything, the patterns, twelve channels, the step sequencer, a page of knobs and the keyboard">
 </p>
 
 Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driven by a step sequencer. Put it on a MIDI track, press play, and start turning knobs. A small screen shows what is going on, and two pairs of eyes in the corners keep an eye on you.
 
-- **11 channels:** kick, snare, hats, perc, acid, bass, pad, sampler, RAVE (hoover, stabs, piano, organ), SCI-FI (ring mod, lasers) and SPACE (brass, strings, choir, vocoder).
+- **12 channels, 11 instruments:** kick, snare, hats, perc, acid, bass, pad, sampler, RAVE (hoover, stabs, piano, organ), SCI-FI (ring mod, lasers) and SPACE (brass, strings, choir, vocoder). Any channel can play any of them: add a second acid line next to the first.
 - **A sequencer for live playing:** parameter locks per step, trig conditions and fills, scenes with a crossfader, song mode, stutter and tape stop.
 - **Looping, from the keyboard:** **Return** records what you play into the looping pattern (**R** undoes it), **Q** loops the mix or your guitar in bars, and held keys repeat the last beat, half bar or bar.
 - **Timing help:** notes you play a little early land on the beat, and the screen shows how early or late you were, in ms.
