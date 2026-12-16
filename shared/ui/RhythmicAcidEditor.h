@@ -52,6 +52,9 @@ public:
     bool isKeyOverlayShown() const noexcept;
     /** Opens or closes the full key map page. */
     void showKeyPage (bool);
+    /** Opens or closes the mixer: every channel's sends, pan, fader, meter, mute, solo and output on one page. */
+    void showMixer (bool);
+    bool isMixerShown() const noexcept;
 
     // For tests: what the panel is editing.
     int getSelectedChannel() const noexcept { return channel; }
@@ -118,6 +121,7 @@ private:
     class Keyboard;
     class Overlay;
     class KeyPage;
+    class MixerPage;
     class XYPad;
     struct Badge
     {
@@ -255,6 +259,8 @@ private:
     std::unique_ptr<Keyboard> keyboard;
     std::unique_ptr<Overlay> overlay;
     std::unique_ptr<KeyPage> keyPage;
+    std::unique_ptr<MixerPage> mixerPage;
+    juce::TextButton mixerButton { "MIXER" };
     juce::TextButton octaveDown { "OCT -" }, octaveUp { "OCT +" }, recordButton2 { "REC" }, scaleLockButton { "SCALE LOCK" },
                      keyMapButton { "KEY MAP" }, fullMapButton { "FULL MAP" }, saveButton { "SAVE" }, openButton { "OPEN" };
     juce::Slider quantizeKnob;

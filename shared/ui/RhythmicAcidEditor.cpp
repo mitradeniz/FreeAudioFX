@@ -493,6 +493,307 @@ private:
     RhythmicAcidPanel& panel;
 };
 
+//==============================================================================
+/** The mixer: a strip for every channel (sends, duck, pan, fader with its meter, mute, solo, output), the
+    input channel and the master, side by side on one page. Everything on it is an ordinary parameter. */
+class RhythmicAcidPanel::MixerPage : public juce::Component
+{
+public:
+    static constexpr int numColumns = maxChannels + 2;   // the channels, the input, the master
+    static constexpr int inputColumn = maxChannels, masterColumn = maxChannels + 1;
+    static constexpr int faderTop = 352, faderHeight = 380;
+
+    explicit MixerPage (RhythmicAcidPanel& p) : panel (p)
+    {
+        auto& state = panel.processor.getParameters();
+        for (int col = 0; col < numColumns; ++col)
+        {
+            auto& s = strips[(size_t) col];
+            const auto ids = idsOf (col);
+            juce::Slider* sliders[] = { &s.delay, &s.reverb, &s.duck, &s.pan, &s.fader };
+            for (int i = 0; i < 5; ++i)
+            {
+                auto& slider = *sliders[i];
+                slider.setSliderStyle (i == 4 ? juce::Slider::LinearVertical : juce::Slider::RotaryHorizontalVerticalDrag);
+                slider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+                slider.setPopupDisplayEnabled (true, true, this);
+                slider.setWantsKeyboardFocus (false);
+                slider.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff1a2232));
+                slider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff1a2232));
+                slider.setColour (juce::Slider::thumbColourId, text);
+                if (ids[(size_t) i].isEmpty())
+                    continue;
+                s.sliderAttachments.push_back (std::make_unique<SliderAttachment> (state, ids[(size_t) i], slider));
+                if (auto* parameter = state.getParameter (ids[(size_t) i]))
+                    slider.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
+                panel.controlParameters[&slider] = ids[(size_t) i];
+                addAndMakeVisible (slider);
+            }
+            styleButton (s.mute, juce::Colour (0xffffd23f));
+            styleButton (s.solo, cyan);
+            if (col < maxChannels)
+            {
+                const std::pair<juce::TextButton*, juce::String> buttons[] = { { &s.mute, RhythmicAcidProcessor::muteId (col) },
+                                                                                { &s.solo, RhythmicAcidProcessor::soloId (col) },
+                                                                                { &s.output, RhythmicAcidProcessor::outputId (col) } };
+                for (const auto& [button, id] : buttons)
+                {
+                    s.buttonAttachments.push_back (std::make_unique<ButtonAttachment> (state, id, *button));
+                    panel.controlParameters[button] = id;
+                    addAndMakeVisible (*button);
+                }
+            }
+        }
+        styleButton (limiterButton, lime);
+        limiterAttachment = std::make_unique<ButtonAttachment> (state, "limiter", limiterButton);
+        panel.controlParameters[&limiterButton] = "limiter";
+        addAndMakeVisible (limiterButton);
+        styleButton (closeButton, text, false);
+        closeButton.onClick = [this] { panel.showMixer (false); };
+        addAndMakeVisible (closeButton);
+        updateColumns();
+    }
+
+    juce::Rectangle<int> columnBounds (int col) const { return { 26 + col * 82, 34, 78, 790 }; }
+
+    void resized() override
+    {
+        closeButton.setBounds (getWidth() - 120, 8, 90, 22);
+        for (int col = 0; col < numColumns; ++col)
+        {
+            const auto c = columnBounds (col);
+            auto& s = strips[(size_t) col];
+            const int knobX = c.getCentreX() - 24;
+            s.delay.setBounds (knobX, 104, 48, 46);
+            s.reverb.setBounds (knobX, 164, 48, 46);
+            s.duck.setBounds (knobX, 224, 48, 46);
+            s.pan.setBounds (knobX, 284, 48, 46);
+            s.fader.setBounds (c.getX() + 6, faderTop, 36, faderHeight);
+            s.mute.setBounds (c.getX() + 5, 762, 33, 22);
+            s.solo.setBounds (c.getX() + 41, 762, 33, 22);
+            s.output.setBounds (c.getX() + 5, 790, 69, 22);
+        }
+        limiterButton.setBounds (columnBounds (masterColumn).getX() + 5, 172, 69, 26);
+    }
+
+    /** Takes the meters' levels and shows which channels play what (the panel's timer calls it). */
+    void update()
+    {
+        std::array<float, numColumns> peaks {};
+        for (int c = 0; c < maxChannels; ++c)
+            peaks[(size_t) c] = panel.processor.takeChannelPeak (c);
+        peaks[(size_t) inputColumn] = panel.sidechainLevel;
+        peaks[(size_t) masterColumn] = panel.processor.takeMainPeak();
+        if (! isVisible())
+            return;
+
+        for (int col = 0; col < numColumns; ++col)
+        {
+            auto& s = strips[(size_t) col];
+            const float peak = peaks[(size_t) col];
+            s.meter = std::max (peak, s.meter * 0.89f);   // falls about 30 dB a second
+            if (peak >= s.hold || --s.holdFor <= 0)
+            {
+                s.hold = peak;
+                s.holdFor = 45;
+            }
+            if (peak >= 0.999f)
+                s.clipFor = 60;
+            else if (s.clipFor > 0)
+                --s.clipFor;
+        }
+        if (panel.processor.getInstruments() != shownRoles)
+            updateColumns();
+        repaint();
+    }
+
+    void updateColumns()
+    {
+        shownRoles = panel.processor.getInstruments();
+        for (int col = 0; col < numColumns; ++col)
+        {
+            auto& s = strips[(size_t) col];
+            const bool empty = col < maxChannels && shownRoles[(size_t) col] == Role::reserved;
+            const auto colour = colourFor (col);
+            const auto ids = idsOf (col);
+            juce::Slider* sliders[] = { &s.delay, &s.reverb, &s.duck, &s.pan, &s.fader };
+            for (int i = 0; i < 5; ++i)
+            {
+                sliders[i]->setVisible (! empty && ids[(size_t) i].isNotEmpty());
+                sliders[i]->setColour (juce::Slider::rotarySliderFillColourId, colour);
+                sliders[i]->setColour (juce::Slider::trackColourId, colour.withAlpha (0.75f));
+            }
+            for (auto* b : { &s.mute, &s.solo, &s.output })
+                b->setVisible (! empty && col < maxChannels);
+            styleButton (s.output, colour);
+        }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (background);
+        drawPanel (g, getLocalBounds().reduced (20, 0).withTrimmedBottom (4),
+                   "MIXER  -  every channel at once: sends, duck, pan, fader and meter.  Double-click resets, right-click learns.", lime);
+
+        for (int col = 0; col < numColumns; ++col)
+        {
+            const auto c = columnBounds (col);
+            const auto& s = strips[(size_t) col];
+            const bool channelColumn = col < maxChannels;
+            const bool empty = channelColumn && panel.instrumentOf (col) == Role::reserved;
+            const bool selected = channelColumn && col == panel.channel;
+            const auto colour = colourFor (col);
+
+            g.setColour (selected ? colour.withAlpha (0.10f) : juce::Colour (0xff0f1420));
+            g.fillRoundedRectangle (c.toFloat(), 7.0f);
+            g.setColour (selected ? colour : colour.withAlpha (empty ? 0.25f : 0.35f));
+            g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 7.0f, selected ? 2.0f : 1.0f);
+
+            // The name, and what the column is.
+            g.setColour (colour);
+            g.fillRect (c.getX() + 6, c.getY() + 10, 3, 14);
+            g.setFont (font (11.0f, true));
+            g.drawFittedText (nameFor (col), c.getX() + 12, c.getY() + 8, c.getWidth() - 16, 18, juce::Justification::centredLeft, 1, 0.6f);
+            g.setColour (dim);
+            g.setFont (font (8.5f, true));
+            g.drawFittedText (aboutFor (col), c.getX() + 6, c.getY() + 30, c.getWidth() - 10, 30, juce::Justification::topLeft, 2, 0.7f);
+
+            if (empty)
+            {
+                g.setColour (dim);
+                g.setFont (font (12.0f, true));
+                g.drawText ("+ ADD", c.withHeight (60).withY (faderTop + faderHeight / 2 - 30), juce::Justification::centred);
+                continue;
+            }
+
+            // The knobs' names.
+            const juce::Slider* knobs[] = { &s.delay, &s.reverb, &s.duck, &s.pan };
+            const char* const* names = col == masterColumn ? masterNames : knobNames;
+            g.setFont (font (8.5f, true));
+            for (int i = 0; i < 4; ++i)
+                if (knobs[i]->isVisible())
+                {
+                    g.setColour (dim);
+                    g.drawText (names[i], c.getX(), knobs[i]->getY() - 13, c.getWidth(), 12, juce::Justification::centred);
+                }
+
+            // The meter beside the fader, on the fader's scale (-60 to +6 dB, -12 dB in the middle).
+            const juce::Rectangle<float> meter ((float) c.getX() + 48.0f, (float) faderTop + 10.0f, 9.0f, (float) faderHeight - 20.0f);
+            const auto heightOf = [&meter] (float gain)
+            {
+                const float db = gain > 0.0f ? juce::Decibels::gainToDecibels (gain, -60.0f) : -60.0f;
+                return meter.getHeight() * juce::jlimit (0.0f, 1.0f, levelNormalised (db));
+            };
+            g.setColour (juce::Colour (0xff1a2232));
+            g.fillRoundedRectangle (meter, 2.0f);
+            const float h = heightOf (s.meter);
+            const float zeroDb = meter.getBottom() - heightOf (1.0f);
+            g.setGradientFill (juce::ColourGradient (lime, 0.0f, meter.getBottom(), juce::Colour (0xffffd23f), 0.0f, zeroDb + 20.0f, false));
+            g.fillRect (meter.withTop (meter.getBottom() - h));
+            if (s.hold > 0.0f)
+            {
+                g.setColour (s.hold >= 0.999f ? pink : text);
+                g.fillRect (meter.getX(), meter.getBottom() - heightOf (s.hold) - 1.0f, meter.getWidth(), 2.0f);
+            }
+            g.setColour (s.clipFor > 0 ? pink : juce::Colour (0xff2a3346));
+            g.fillRect (meter.getX(), meter.getY() - 8.0f, meter.getWidth(), 5.0f);
+
+            // Ticks: 0, -12, -24 and -48 dB.
+            g.setFont (font (7.5f));
+            for (const float db : { 0.0f, -12.0f, -24.0f, -48.0f })
+            {
+                const float y = meter.getBottom() - meter.getHeight() * levelNormalised (db);
+                g.setColour (faintLine);
+                g.fillRect (meter.getRight() + 1.0f, y, 4.0f, 1.0f);
+                g.setColour (dim.withAlpha (0.7f));
+                g.drawText (juce::String ((int) db), (int) meter.getRight() + 5, (int) y - 5, 18, 10, juce::Justification::centredLeft);
+            }
+
+            // The fader's value.
+            if (auto* parameter = panel.processor.getParameters().getParameter (idsOf (col)[4]))
+            {
+                g.setColour (text);
+                g.setFont (font (10.0f, true));
+                g.drawText (parameter->getCurrentValueAsText(), c.getX(), faderTop + faderHeight + 4, c.getWidth(), 14, juce::Justification::centred);
+            }
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        // A channel's name: select it (an empty one: give it an instrument).
+        if (e.eventComponent != this)
+            return;
+        for (int col = 0; col < maxChannels; ++col)
+            if (columnBounds (col).withHeight (60).contains (e.getPosition())
+                || (panel.instrumentOf (col) == Role::reserved && columnBounds (col).contains (e.getPosition())))
+            {
+                if (panel.instrumentOf (col) == Role::reserved || e.mods.isPopupMenu())
+                    panel.showInstrumentMenu (col);
+                else
+                    panel.selectChannel (col);
+                repaint();
+                return;
+            }
+    }
+
+private:
+    struct Strip
+    {
+        juce::Slider delay, reverb, duck, pan, fader;
+        juce::TextButton mute { "M" }, solo { "S" }, output { "OWN OUT" };
+        std::vector<std::unique_ptr<SliderAttachment>> sliderAttachments;   // (after the sliders: destroyed first)
+        std::vector<std::unique_ptr<ButtonAttachment>> buttonAttachments;
+        float meter = 0.0f, hold = 0.0f;
+        int holdFor = 0, clipFor = 0;
+    };
+
+    static constexpr const char* knobNames[4] = { "DELAY", "REVERB", "DUCK", "PAN" };
+    static constexpr const char* masterNames[4] = { "COMP", "", "DUCK REL", "" };
+    const juce::Colour faintLine { 0xff3a4660 };
+
+    /** The parameters of a column: delay, reverb, duck, pan, fader (empty: none). */
+    static std::array<juce::String, 5> idsOf (int col)
+    {
+        using P = RhythmicAcidProcessor;
+        if (col < maxChannels)
+            return { P::paramId (col, paramDelaySend), P::paramId (col, paramReverbSend), P::paramId (col, paramDuck), P::panId (col), P::levelId (col) };
+        if (col == inputColumn)
+            return { "input_delay", "input_reverb", "input_duck", "input_pan", "input_level" };
+        return { "compressor", {}, "duck_release", {}, "master" };
+    }
+
+    juce::Colour colourFor (int col) const
+    {
+        return col < maxChannels ? panel.colourOf (col) : col == inputColumn ? cyan : lime;
+    }
+
+    juce::String nameFor (int col) const
+    {
+        return col < maxChannels ? panel.nameOf (col) : col == inputColumn ? juce::String ("INPUT") : juce::String ("MASTER");
+    }
+
+    juce::String aboutFor (int col) const
+    {
+        if (col == inputColumn)
+            return "the sidechain";
+        if (col == masterColumn)
+            return "the main mix";
+        auto text = "CH " + juce::String (col + 1);
+        if (panel.instrumentOf (col) != Role::reserved)
+            if (auto* insert = panel.processor.getParameters().getParameter (RhythmicAcidProcessor::paramId (col, paramInsert)))
+                if (const int type = choiceIndex (paramInsert, insert->getValue()); type != insertOff)
+                    text << "\n" << juce::String (choiceName (paramInsert, type)).toUpperCase();
+        return text;
+    }
+
+    RhythmicAcidPanel& panel;
+    std::array<Strip, numColumns> strips;
+    juce::TextButton limiterButton { "LIMITER" }, closeButton { "CLOSE" };
+    std::unique_ptr<ButtonAttachment> limiterAttachment;
+    Roles shownRoles {};
+};
+
 RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     : processor (p)
 {
@@ -1167,8 +1468,14 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
 
     overlay = std::make_unique<Overlay> (*this);
     keyPage = std::make_unique<KeyPage> (*this);
+    mixerPage = std::make_unique<MixerPage> (*this);
     addChildComponent (*overlay);
+    addChildComponent (*mixerPage);
     addChildComponent (*keyPage);
+    styleButton (mixerButton, lime);
+    mixerButton.setClickingTogglesState (false);
+    mixerButton.onClick = [this] { showMixer (! isMixerShown()); };
+    addAndMakeVisible (mixerButton);
 
     showBottom (2);
     showMiddle (0, 0);
@@ -1311,6 +1618,8 @@ void RhythmicAcidPanel::resized()
     fullMapButton.setBounds (1024, 18, 80, 24);
     overlay->setBounds (getLocalBounds());
     keyPage->setBounds (getLocalBounds());
+    mixerPage->setBounds (0, 60, getWidth(), getHeight() - 60);
+    mixerButton.setBounds (320, 18, 80, 24);
 
     loadButton.setBounds (672, 800, 64, 26);
     recordButton.setBounds (742, 800, 78, 26);
@@ -1738,6 +2047,8 @@ void RhythmicAcidPanel::refresh()
 
     if (processor.getInstruments() != shownRoles)
         updateInstruments();
+    if (mixerPage != nullptr)
+        mixerPage->update();
     for (int c = 0; c < maxChannels; ++c)
     {
         auto& ch = channels[(size_t) c];
@@ -2276,6 +2587,27 @@ void RhythmicAcidPanel::showKeyPage (bool show)
     repaint();
 }
 
+void RhythmicAcidPanel::showMixer (bool show)
+{
+    if (mixerPage == nullptr)
+        return;
+    mixerPage->setVisible (show);
+    mixerButton.setToggleState (show, juce::dontSendNotification);
+    if (show)
+    {
+        mixerPage->updateColumns();
+        mixerPage->toFront (false);
+        if (keyPage != nullptr && keyPage->isVisible())
+            keyPage->toFront (false);
+    }
+    repaint();
+}
+
+bool RhythmicAcidPanel::isMixerShown() const noexcept
+{
+    return mixerPage != nullptr && mixerPage->isVisible();
+}
+
 void RhythmicAcidPanel::mouseUp (const juce::MouseEvent&) {}
 
 void RhythmicAcidPanel::record (groovebox::Recorder::Source source)
@@ -2441,6 +2773,11 @@ bool RhythmicAcidPanel::keyPressed (const juce::KeyPress& key)
     {
         processor.cancelMidiLearn();
         repaint();
+        return true;
+    }
+    if (key == juce::KeyPress::escapeKey && isMixerShown())
+    {
+        showMixer (false);
         return true;
     }
 
@@ -3314,13 +3651,13 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
     {
         auto* parameter = processor.getParameters().getParameter (target);
         g.setColour (pink);
-        g.drawText ("MIDI LEARN: move a control for " + (parameter != nullptr ? parameter->getName (40) : target)
-                        + "  (Esc cancels)", 300, 20, 340, 16, juce::Justification::centredLeft);
+        g.drawFittedText ("MIDI LEARN: move a control for " + (parameter != nullptr ? parameter->getName (40) : target)
+                        + "  (Esc cancels)", 412, 12, 236, 36, juce::Justification::centredLeft, 2);
     }
     else if (projectMessage.isNotEmpty())
     {
         g.setColour (dim);
-        g.drawText (projectMessage, 300, 20, 340, 16, juce::Justification::centredLeft);
+        g.drawFittedText (projectMessage, 412, 12, 236, 36, juce::Justification::centredLeft, 2);
     }
 }
 

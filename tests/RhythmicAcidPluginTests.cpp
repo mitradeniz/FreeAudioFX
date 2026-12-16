@@ -1039,8 +1039,12 @@ void testInstruments()
         Rig rig (p);
         rig.run (0.95);   // (step 9 comes at 1 s, at 120 BPM)
         const float before = rig.peaks[12];
+        const float meterBefore = p.takeChannelPeak (11);
         rig.run (0.3);
         check (before == 0.0f && rig.peaks[12] > 0.02f && rig.peaks[0] > 0.02f, "two acids play their own steps (the second on its own output)");
+        const float meter = p.takeChannelPeak (11), mainMeter = p.takeMainPeak();
+        check (meterBefore == 0.0f && std::abs (meter - rig.peaks[12]) < 0.01f && mainMeter > 0.02f && p.takeMainPeak() == 0.0f,
+               "the meters: channel 12 reads its own output's peak, the main meter the main output's");
     }
     {
         Rig rig (p);
@@ -1076,6 +1080,13 @@ void testInstruments()
         auto& panel = view->getPanel();
         panel.refresh();
         check (panel.nameOf (4) == "ACID 1" && panel.nameOf (11) == "ACID 2" && panel.nameOf (0) == "EMPTY", "the panel numbers two acids");
+        // The mixer page: every channel's strip, the input and the master; Esc closes it.
+        panel.showMixer (true);
+        panel.refresh();
+        const auto mixerImage = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        const bool shown = panel.isMixerShown() && mixerImage.getWidth() > 0;
+        panel.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+        check (shown && ! panel.isMixerShown(), "the MIXER page opens over the panel and Esc closes it");
         panel.chooseInstrument (0, Role::bass);
         check (q.getInstrument (0) == Role::bass && panel.getSelectedChannel() == 0 && panel.nameOf (0) == "BASS 1" && panel.nameOf (5) == "BASS 2"
                    && panel.noteFor (0, 0) == 60,

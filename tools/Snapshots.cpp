@@ -279,6 +279,22 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     view->showBottom (2);
     save ("rhythmic-acid-instruments.png");
 
+    // The mixer, with the meters of a few blocks of music (the pattern playing again, not the loop).
+    groovebox.getParameters().getParameter ("loop_replaces")->setValueNotifyingHost (0.0f);
+    groovebox.getParameters().getParameter ("loop_level")->setValueNotifyingHost (0.0f);
+    view->getPanel().showMixer (true);
+    for (int b = 0; b < 46; ++b)
+    {
+        buffer.clear();
+        juce::MidiBuffer midi;
+        groovebox.processBlock (buffer, midi);
+        head.beat += block / rate * bpm / 60.0;
+        if (b % 3 == 2)
+            view->refresh();
+    }
+    save ("rhythmic-acid-mixer.png");
+    view->getPanel().showMixer (false);
+
     groovebox.editorBeingDeleted (editor.get());
     groovebox.setPlayHead (nullptr);
 }
