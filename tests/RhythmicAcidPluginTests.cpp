@@ -153,8 +153,10 @@ void testLayout()
             allThere = allThere && p.getParameters().getParameter (RhythmicAcidProcessor::paramId (c, k)) != nullptr;
     for (const auto* id : RhythmicAcidProcessor::mixIds)
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 408,
-           "408 parameters: 26 sound settings, mute, output, solo and outside-only for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing, 6 for outside gear");
+    for (const auto* id : RhythmicAcidProcessor::loopIds)
+        allThere = allThere && p.getParameters().getParameter (id) != nullptr;
+    check (allThere && p.getParameters().processor.getParameters().size() == 414,
+           "414 parameters: 26 sound settings, mute, output, solo and outside-only for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing, 6 for outside gear, 6 for looping");
 
     // The mix's defaults reach the engine as its own defaults.
     {
@@ -272,8 +274,13 @@ void testMidi()
                && action (juce::KeyPress ('z', juce::ModifierKeys(), 'z')) == KeyAction { KeyAction::pad, 0 }
                && action (juce::KeyPress ('3', juce::ModifierKeys(), '3')) == KeyAction { KeyAction::select, 2 }
                && action (juce::KeyPress (juce::KeyPress::spaceKey)).type == KeyAction::play
-               && action (juce::KeyPress ('q', juce::ModifierKeys(), 'q')).type == KeyAction::none,
-           "the default key map: Live's note layout (Turkish letters included), pads, channel select, play");
+               && action (juce::KeyPress ('q', juce::ModifierKeys(), 'q')).type == KeyAction::loop
+               && action (juce::KeyPress ('r', juce::ModifierKeys(), 'r')).type == KeyAction::undo
+               && action (juce::KeyPress (0, juce::ModifierKeys(), (juce::juce_wchar) 0x00f6)) == KeyAction { KeyAction::repeat, 1 }
+               && action (juce::KeyPress (0, juce::ModifierKeys(), (juce::juce_wchar) 0x00e7)) == KeyAction { KeyAction::repeat, 2 }
+               && action (juce::KeyPress ('.', juce::ModifierKeys(), '.')) == KeyAction { KeyAction::repeat, 3 }
+               && action (juce::KeyPress ('[', juce::ModifierKeys(), '[')).type == KeyAction::none,
+           "the default key map: Live's note layout (Turkish letters included), pads, channel select, play, loop, undo, repeats");
     check (KeyMap::keyName (juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 's')).isEmpty(),
            "shortcuts with Cmd or Ctrl are left to the host");
 
@@ -456,6 +463,108 @@ void testExternal()
         rig.midiIn = { { juce::MidiMessage::noteOn (1, 72, (juce::uint8) 80), 0 } };
         rig.run (0.1);
         check (rig.peaks[12] > 0.09f && rig.peaks[5] == 0.0f, "CV: C4 on the acid line puts out one octave and a gate; outside-only, it makes no sound");
+    }
+}
+
+void testLoops()
+{
+    section ("Rhythmic Acid plugin: looping, repeat, the timing help");
+    using oap::looper::State;
+    using Switch = RhythmicAcidProcessor::LoopSwitch;
+
+    const auto muteAll = [] (RhythmicAcidProcessor& p)
+    {
+        for (int c = 0; c < RhythmicAcidProcessor::numChannels; ++c)
+            setParameter (p, RhythmicAcidProcessor::muteId (c), 1.0f);
+        setParameter (p, "delay_feedback", 0.0f);
+    };
+
+    // The looper records a bar of the groove (the mix) from the next bar line, then plays it on its own.
+    {
+        RhythmicAcidProcessor p;
+        setParameter (p, "loop_length", 1.0f);   // 1 bar
+        Rig rig (p);
+        rig.head.beat = 0.5;
+        p.sendLoopSwitch (Switch::down);
+        p.sendLoopSwitch (Switch::up);
+        rig.run (0.1);
+        const auto armed = p.getLoopStatus();
+        rig.run (4.4);
+        const auto playing = p.getLoopStatus();
+        check (armed.state == State::Armed || armed.scheduled, "LOOP waits for the next bar line while the clock runs");
+        check (playing.state == State::Playing && playing.layers == 1 && std::abs (playing.lengthSeconds - 2.0) < 0.01,
+               "and records exactly one bar (2 s at 120 BPM), then plays it");
+
+        muteAll (p);
+        rig.run (1.5);
+        rig.resetPeaks();
+        rig.run (1.0);
+        check (rig.peaks[0] > 0.05f, "the loop keeps playing with every channel muted");
+
+        juce::String message;
+        check (p.loopToSampler (message) && p.getSample()->name == "Loop 1"
+                   && std::abs (p.getSample()->length() - 96000) <= 1, "LOOP -> SAMPLER makes the loop the sample");
+
+        p.sendLoopSwitch (Switch::clear);
+        rig.run (0.1);
+        check (p.getLoopStatus().state == State::Empty, "CLEAR empties the looper");
+    }
+
+    // Looping the input: the guitar on the sidechain is recorded, the loop plays in the mix.
+    {
+        RhythmicAcidProcessor p;
+        setParameter (p, "loop_source", 1.0f);
+        setParameter (p, "loop_length", 1.0f);
+        muteAll (p);
+        Rig rig (p);
+        rig.head.playing = false;   // no clock: it records at once, until the switch closes it
+        p.sendLoopSwitch (Switch::down);
+        p.sendLoopSwitch (Switch::up);
+        const auto sine = [] (std::int64_t i) { return 0.4f * (float) std::sin (2.0 * 3.141592653589793 * 220.0 * (double) i / 48000.0); };
+        rig.run (1.0, sine);
+        p.sendLoopSwitch (Switch::down);
+        p.sendLoopSwitch (Switch::up);
+        rig.run (0.1, sine);
+        rig.resetPeaks();
+        rig.run (1.0);   // the input goes quiet
+        check (p.getLoopStatus().state == State::Playing && rig.peaks[0] > 0.3f,
+               "with LOOP SOURCE on Input the sidechain is looped and heard (its input channel is off)");
+    }
+
+    // REC with nothing keeping time starts the own clock; UNDO takes the take back, and puts it back.
+    {
+        using namespace oap::groovebox;
+        RhythmicAcidProcessor p;
+        p.editPattern (0, [] (Pattern& pt) { pt.clear(); });
+        Rig rig (p);
+        rig.head.playing = false;
+        p.setRecording (true);
+        check (p.isRecording() && p.getOwnClockRunning(), "REC starts the own clock when nothing keeps time");
+        rig.midiIn = { { juce::MidiMessage::noteOn (1, 52, (juce::uint8) 90), 12000 + 100 }, { juce::MidiMessage::noteOff (1, 52), 12000 + 3000 } };
+        rig.run (0.5);
+        p.collectRecordedSteps();
+        Pattern recorded, undone, redone;
+        p.copyPattern (0, recorded);
+        const bool undo = p.undoRecording();
+        p.copyPattern (0, undone);
+        p.undoRecording();
+        p.copyPattern (0, redone);
+        check (recorded.tracks[5].steps[2].hasTrig() && undo && ! undone.tracks[5].steps[2].hasTrig() && redone.tracks[5].steps[2].hasTrig(),
+               "UNDO takes the last take back, again puts it back");
+    }
+
+    // The timing help is on by default: a note 25 ms early waits for its step (shown in the readout).
+    for (const bool help : { true, false })
+    {
+        RhythmicAcidProcessor p;
+        if (! help)
+            setParameter (p, "timing_help", 0.0f);
+        Rig rig (p);
+        rig.midiIn = { { juce::MidiMessage::noteOn (1, 52, (juce::uint8) 90), 12000 - 1200 }, { juce::MidiMessage::noteOff (1, 52), 12000 + 1000 } };
+        rig.run (0.5);
+        const auto report = p.getTimingReport();
+        check (report.notes == 1 && report.helped == (help ? 1u : 0u) && std::abs (report.lastMs + 25.0f) < 0.01f,
+               help ? "the timing help lets a 25 ms early note wait for its step" : "and can be switched off");
     }
 }
 
@@ -856,7 +965,7 @@ void testEditor()
     check (view->keyPressed (juce::KeyPress ('d', juce::ModifierKeys(), 'd')), "a mapped key is taken");
     rig.run (0.1);
     check (rig.peaks[0] > 0.05f && p.lastKey.contains ("E3"), "and plays E3");
-    check (! view->keyPressed (juce::KeyPress ('q', juce::ModifierKeys(), 'q')), "an unmapped key is passed on");
+    check (! view->keyPressed (juce::KeyPress ('[', juce::ModifierKeys(), '[')), "an unmapped key is passed on");
 
     const bool clockBefore = p.getOwnClockRunning();
     view->keyPressed (juce::KeyPress (juce::KeyPress::spaceKey));
@@ -886,6 +995,7 @@ void runRhythmicAcidPluginTests()
     testMidi();
     testMidiChannels();
     testExternal();
+    testLoops();
     testClockAndSidechain();
     testState();
     testSampler();

@@ -10,15 +10,15 @@ namespace oap
 /** What a key of the computer keyboard does in Rhythmic Acid. */
 struct KeyAction
 {
-    enum Type { none, note, pad, select, play, record, octaveDown, octaveUp };
+    enum Type { none, note, pad, select, play, record, octaveDown, octaveUp, undo, loop, repeat };   // (saved by number: only append)
 
     Type type = none;
-    int value = 0;   // note: semitones above the keyboard octave's C; pad and select: the channel
+    int value = 0;   // note: semitones above the keyboard octave's C; pad and select: the channel; repeat: 1 beat, 2 half bar, 3 bar
 
     bool operator== (const KeyAction& o) const noexcept { return type == o.type && value == o.value; }
     bool operator!= (const KeyAction& o) const noexcept { return ! (*this == o); }
 
-    /** A short label: "C", "D#+1", "KICK", "SELECT 5", "PLAY", "REC", "OCT -", "OCT +". */
+    /** A short label: "C", "D#+1", "KICK", "SELECT 5", "PLAY", "REC", "OCT -", "OCT +", "UNDO", "LOOP", "REPEAT 1/2". */
     juce::String describe() const;
 };
 

@@ -16,6 +16,9 @@ juce::String KeyAction::describe() const
         case record:     return "REC";
         case octaveDown: return "OCT -";
         case octaveUp:   return "OCT +";
+        case undo:       return "UNDO";
+        case loop:       return "LOOP";
+        case repeat:     return value <= 1 ? "REPEAT BEAT" : value == 2 ? "REPEAT 1/2" : "REPEAT BAR";
         case none:
         default:         return {};
     }
@@ -78,6 +81,16 @@ void KeyMap::resetToDefault()
     actions["return"] = { KeyAction::record, 0 };
     actions["n"] = { KeyAction::octaveDown, 0 };
     actions["m"] = { KeyAction::octaveUp, 0 };
+
+    // Looping: Q is the loop switch, R takes the last recording back; the keys after M repeat the
+    // last beat, half bar and bar while held (Turkish Q: ö ç . - US: , . /).
+    actions["q"] = { KeyAction::loop, 0 };
+    actions["r"] = { KeyAction::undo, 0 };
+    actions[juce::String::charToString ((juce::juce_wchar) 0x00f6)] = { KeyAction::repeat, 1 };   // ö
+    actions[juce::String::charToString ((juce::juce_wchar) 0x00e7)] = { KeyAction::repeat, 2 };   // ç
+    actions[","] = { KeyAction::repeat, 1 };
+    actions["."] = { KeyAction::repeat, 3 };
+    actions["/"] = { KeyAction::repeat, 3 };
 }
 
 std::unique_ptr<juce::XmlElement> KeyMap::toXml() const
@@ -104,7 +117,7 @@ void KeyMap::fromXml (const juce::XmlElement* xml)
     for (const auto* k : xml->getChildWithTagNameIterator ("Key"))
     {
         const int type = k->getIntAttribute ("type");
-        if (type > KeyAction::none && type <= KeyAction::octaveUp)
+        if (type > KeyAction::none && type <= KeyAction::repeat)
             set (k->getStringAttribute ("name"), { (KeyAction::Type) type, k->getIntAttribute ("value") });
     }
 }
@@ -118,7 +131,7 @@ const juce::StringArray& KeyMap::rows()
         r.add (juce::StringArray { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" }.joinIntoString (" "));
         r.add (juce::StringArray { "q", "w", "e", "r", "t", "y", "u", s (0x0131), "o", "p", s (0x011f), s (0x00fc) }.joinIntoString (" "));
         r.add (juce::StringArray { "a", "s", "d", "f", "g", "h", "j", "k", "l", s (0x015f), "i" }.joinIntoString (" "));
-        r.add (juce::StringArray { "z", "x", "c", "v", "b", "n", "m", s (0x00f6), s (0x00e7) }.joinIntoString (" "));
+        r.add (juce::StringArray { "z", "x", "c", "v", "b", "n", "m", s (0x00f6), s (0x00e7), "." }.joinIntoString (" "));
         return r;
     }();
     return layout;

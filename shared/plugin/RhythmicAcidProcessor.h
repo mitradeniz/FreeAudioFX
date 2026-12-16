@@ -4,6 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "groovebox/GrooveboxEngine.h"
+#include "looper/LooperEngine.h"
 #include "plugin/KeyMap.h"
 
 #include <array>
@@ -64,6 +65,9 @@ public:
     };
     /** The outside gear's parameters (phase 11). */
     static constexpr std::array<const char*, 6> externalIds { "midi_out", "midi_thru", "clock_out", "clock_in", "cv_channel", "cv_scale" };
+
+    /** Looping and the timing help: repeat, timing_help, timing_window, loop_source, loop_length, loop_level. */
+    static constexpr std::array<const char*, 6> loopIds { "repeat", "timing_help", "timing_window", "loop_source", "loop_length", "loop_level" };
 
     /** The performing parameters (phase 7). */
     static constexpr std::array<const char*, 12> performIds {
@@ -216,6 +220,25 @@ public:
 
     /** Writes what live recording played into the bank (the timer does this by itself). */
     void collectRecordedSteps();
+    /** REC on or off. Switched on while nothing keeps time, it also starts the own clock: one key
+        starts recording into the playing pattern as it loops. */
+    void setRecording (bool on);
+    bool isRecording() const noexcept { return recordOn->load() > 0.5f; }
+    /** Takes back everything the last recording (since REC went on) wrote; again: puts it back. */
+    bool undoRecording();
+    bool canUndoRecording() const noexcept { return takeUndo != nullptr; }
+    /** How the live notes fell against the grid (the timing help's readout). */
+    groovebox::TimingReport getTimingReport() const noexcept { return engine.getTimingReport(); }
+
+    //==============================================================================
+    // The audio looper: records the main mix or the sidechain input, in bars when the clock runs.
+    enum class LoopSwitch { down, up, stopDown, stopUp, undo, clear };
+    /** The loop switch works like a loop pedal: press = record, play, overdub; double press = stop;
+        hold = undo (clear when stopped). The stop switch: press = stop, hold = clear. */
+    void sendLoopSwitch (LoopSwitch) noexcept;
+    looper::Status getLoopStatus() const noexcept { return looper.getStatus(); }
+    /** Makes the loop the sampler's sample. */
+    bool loopToSampler (juce::String& message);
     double getLearnedTiming() const noexcept { return engine.getLearnedOffset(); }
     /** What funny mode hears on the sidechain input. */
     groovebox::Listening getListening() const noexcept { return engine.getListening(); }
@@ -302,6 +325,7 @@ private:
     groovebox::Timing readTiming() noexcept;
     void collectNotes (const juce::MidiBuffer&, int numSamples) noexcept;
     void writeMidiOut (juce::MidiBuffer&, int numSamples) noexcept;
+    void runLooper (const groovebox::Outputs&, int numSamples) noexcept;
 
     juce::AudioProcessorValueTreeState parameters;
     groovebox::Engine engine;
@@ -364,6 +388,23 @@ private:
     std::atomic<float>* scaleChoice = nullptr;
     std::array<std::atomic<float>*, 7> funnyParameters {};   // funny, key, echo, hits, energy, space, tempo lock
     std::array<std::atomic<float>*, 12> performParameters {}; // fill, song mode, crossfader, scenes, filter ... build-up
+    std::array<std::atomic<float>*, 6> loopParameters {};     // see loopIds
+
+    // Recording: what the pattern was before the last take wrote into it (message thread)
+    std::unique_ptr<groovebox::Pattern> takeUndo;
+    int takeUndoIndex = 0;
+    bool takeOpen = false, recordWasOn = false;
+
+    // The audio looper
+    looper::LooperEngine looper;
+    juce::AbstractFifo loopFifo { 64 };
+    std::array<LoopSwitch, 64> loopQueue {};
+    std::array<LoopSwitch, 96> loopWaiting {};   // (audio thread) held back while another thread reads the loop
+    int numLoopWaiting = 0;
+    bool loopEngaged = false;
+    juce::AudioBuffer<float> loopInput;           // the sidechain, copied before the engine writes the outputs
+    groovebox::Limiter loopLimiter;
+    int loops = 0;
 
 
     std::atomic<bool> ownClock { false };

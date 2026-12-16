@@ -374,6 +374,27 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
         layout.add (std::move (ext));
     }
 
+    // Looping and the timing help (phase 12)
+    {
+        juce::StringArray repeats;
+        for (int i = 0; i < groovebox::numRepeatLengths; ++i)
+            repeats.add (groovebox::repeatLengthName (i));
+        auto loop = std::make_unique<juce::AudioProcessorParameterGroup> ("loop", "Loop", "|");
+        loop->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "repeat", 12 }, "Repeat", repeats, 0));
+        loop->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "timing_help", 12 }, "Timing Help", true));
+        loop->addChild (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { "timing_window", 12 }, "Timing Help Window", juce::NormalisableRange<float> (5.0f, 80.0f, 1.0f), 30.0f,
+            juce::AudioParameterFloatAttributes().withLabel ("ms").withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v)) + " ms"; })));
+        loop->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "loop_source", 12 }, "Loop Source",
+                                                                      juce::StringArray { "Mix", "Input" }, 0));
+        loop->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "loop_length", 12 }, "Loop Length",
+                                                                      juce::StringArray { "Free", "1 Bar", "2 Bars", "4 Bars", "8 Bars" }, 2));
+        loop->addChild (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { "loop_level", 12 }, "Loop Level", levelRange(), 0.0f,
+            juce::AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction (decibelText)));
+        layout.add (std::move (loop));
+    }
+
     return layout;
 }
 
@@ -409,6 +430,8 @@ RhythmicAcidProcessor::RhythmicAcidProcessor()
             performParameters[i] = parameters.getRawParameterValue (performIds[i]);
         for (size_t i = 0; i < externalParameters.size(); ++i)
             externalParameters[i] = parameters.getRawParameterValue (externalIds[i]);
+        for (size_t i = 0; i < loopParameters.size(); ++i)
+            loopParameters[i] = parameters.getRawParameterValue (loopIds[i]);
     }
     tempo = parameters.getRawParameterValue ("tempo");
     patternChoice = parameters.getRawParameterValue ("pattern");
@@ -472,6 +495,7 @@ void RhythmicAcidProcessor::timerCallback()
     collectRecording();
     collectRecordedSteps();
     applyMidiControllers();
+    looper.serviceMemory();
 
     // A MIDI program change: let the Pattern parameter follow.
     int program = programRequest.load();
@@ -659,6 +683,12 @@ bool RhythmicAcidProcessor::isSidechainEnabled() const
 void RhythmicAcidProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate);
+    looper.prepare (sampleRate);
+    looper.serviceMemory();
+    loopInput.setSize (2, juce::jmax (16, samplesPerBlock));
+    loopLimiter.prepare (sampleRate);
+    loopLimiter.reset();
+    numLoopWaiting = 0;
     preparedRate = sampleRate;
     preparedBlock = samplesPerBlock;
     thru.ensureSize (65536);
@@ -726,6 +756,8 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
     s.perform.stutterDivision = juce::roundToInt (perform (9));
     s.perform.tapeStop = perform (10) > 0.5f;
     s.perform.buildUp = perform (11) / 100.0f;
+    s.perform.repeat = juce::roundToInt (loopParameters[0]->load());
+    s.timingWindow = loopParameters[1]->load() > 0.5f ? loopParameters[2]->load() / 1000.0f : 0.0f;
 
     s.cvChannel = juce::roundToInt (externalParameters[4]->load()) - 1;
     static constexpr float scales[] = { 0.1f, 0.2f, 0.12f };
@@ -938,12 +970,27 @@ void RhythmicAcidProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         }
     }
 
+    // The looper's input, when it loops the sidechain: copied now, the engine writes the outputs next.
+    const bool loopsInput = juce::roundToInt (loopParameters[3]->load()) == 1;
+    if (loopsInput && loopInput.getNumSamples() < numSamples)
+        loopInput.setSize (2, numSamples, false, false, true);   // (only if the host sends a bigger block than it said)
+    if (loopsInput)
+        for (int c = 0; c < 2; ++c)
+        {
+            const float* from = sidechain[juce::jmin (c, juce::jmax (0, sidechainChannels - 1))];
+            if (sidechainChannels > 0 && from != nullptr)
+                loopInput.copyFrom (c, 0, from, numSamples);
+            else
+                loopInput.clear (c, 0, numSamples);
+        }
+
     const auto timing = readTiming();
     auto settings = readSettings();
     settings.ownTempo = timing.bpm; // the own clock keeps the host's tempo when there is one
     const int program = programRequest.load();
     const int pattern = program >= 0 ? program : getSelectedPattern();
     engine.process (settings, timing, audioBank, pattern, notes.data(), numNotes, out, numSamples, sidechain, sidechainChannels);
+    runLooper (out, numSamples);
 
     // Channels the buffer has beyond the outputs (inputs only) must not echo the input.
     for (int c = getTotalNumOutputChannels(); c < buffer.getNumChannels(); ++c)
@@ -961,6 +1008,112 @@ void RhythmicAcidProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     if (thruOn)
         midi.addEvents (thru, 0, numSamples, 0);
     blockStartSample += numSamples;
+}
+
+void RhythmicAcidProcessor::runLooper (const groovebox::Outputs& out, int numSamples) noexcept
+{
+    // Switches from the panel and the keys.
+    loopFifo.read (loopFifo.getNumReady()).forEach ([this] (int index)
+    {
+        if (numLoopWaiting < (int) loopWaiting.size())
+            loopWaiting[(size_t) numLoopWaiting++] = loopQueue[(size_t) index];
+    });
+
+    static constexpr double bars[] = { 0.0, 1.0, 2.0, 4.0, 8.0 };
+    const bool loopsInput = juce::roundToInt (loopParameters[3]->load()) == 1;
+    looper::Settings ls;
+    ls.level = gainOf (loopParameters[5]->load());
+    ls.monitor = ! loopsInput;            // the mix passes; the input is only recorded (it reaches the mix as the input channel)
+    ls.sync = true;
+    ls.quantize = looper::Quantize::Bar;
+    ls.fixedBars = bars[juce::jlimit (0, 4, juce::roundToInt (loopParameters[4]->load()))];
+    looper::Timing lt;
+    lt.bpm = engine.getClockBpm();
+    lt.beatsPerBar = 4.0;
+    lt.hostPlaying = engine.wasBlockRunning();
+    lt.hostBeat = engine.getBlockStartBeat();
+    lt.hostBarStart = std::floor (lt.hostBeat / 4.0 + 1.0e-9) * 4.0;
+    looper.beginBlock (ls, lt);
+
+    if (numLoopWaiting > 0)
+    {
+        if (looper.acceptsEvents())
+        {
+            for (int i = 0; i < numLoopWaiting; ++i)
+                switch (loopWaiting[(size_t) i])
+                {
+                    case LoopSwitch::down:     looper.mainSwitch (true); break;
+                    case LoopSwitch::up:       looper.mainSwitch (false); break;
+                    case LoopSwitch::stopDown: looper.stopSwitch (true); break;
+                    case LoopSwitch::stopUp:   looper.stopSwitch (false); break;
+                    case LoopSwitch::undo:     looper.undoSwitch(); break;
+                    case LoopSwitch::clear:    looper.clear(); break;
+                }
+            numLoopWaiting = 0;
+            loopEngaged = true;
+        }
+        else
+        {
+            looper.requestAbort();   // another thread is copying the loop: it gives way, the switches follow next block
+        }
+    }
+
+    // An empty looper costs nothing: it only runs once it has been switched on.
+    if (! loopEngaged || out.mainLeft == nullptr || out.mainRight == nullptr)
+        return;
+
+    if (loopsInput)
+    {
+        float* l = loopInput.getWritePointer (0);
+        float* r = loopInput.getWritePointer (1);
+        looper.process (l, r, numSamples);   // the input in, the loop out
+        juce::FloatVectorOperations::add (out.mainLeft, l, numSamples);
+        juce::FloatVectorOperations::add (out.mainRight, r, numSamples);
+    }
+    else
+    {
+        looper.process (out.mainLeft, out.mainRight, numSamples);
+    }
+
+    const auto status = looper.getStatus();
+    if (status.state != looper::State::Empty && mixParameters[mixLimiter]->load() > 0.5f)
+        loopLimiter.process (out.mainLeft, out.mainRight, numSamples);
+    if (status.state == looper::State::Empty && ! status.scheduled && numLoopWaiting == 0)
+        loopEngaged = false;
+}
+
+void RhythmicAcidProcessor::sendLoopSwitch (LoopSwitch type) noexcept
+{
+    loopFifo.write (1).forEach ([this, type] (int index) { loopQueue[(size_t) index] = type; });
+}
+
+bool RhythmicAcidProcessor::loopToSampler (juce::String& message)
+{
+    std::vector<float> left, right;
+    double bpm = 0.0;
+    std::uint32_t generation = 0;
+    const auto result = looper.copyLoop (left, right, bpm, generation);
+    if (result == looper::LooperEngine::Result::empty)
+    {
+        message = "Record a loop first";
+        return false;
+    }
+    if (result != looper::LooperEngine::Result::ok)
+    {
+        message = "The loop is being recorded: try again when it plays";
+        return false;
+    }
+
+    const double rate = juce::jmax (1.0, preparedRate.load());
+    const auto most = (size_t) (groovebox::maxSampleSeconds * rate);
+    auto data = std::make_unique<groovebox::SampleData>();
+    data->left.assign (left.begin(), left.begin() + (std::ptrdiff_t) std::min (most, left.size()));
+    data->right.assign (right.begin(), right.begin() + (std::ptrdiff_t) std::min (most, right.size()));
+    data->sampleRate = rate;
+    data->name = "Loop " + std::to_string (++loops);
+    message = juce::String (data->name) + (left.size() > most ? " (its first 30 s)" : "") + " is the sample now";
+    setSample (std::move (data));
+    return true;
 }
 
 void RhythmicAcidProcessor::writeClock (juce::MidiBuffer& midi, int numSamples) noexcept
@@ -1037,14 +1190,43 @@ void RhythmicAcidProcessor::playKeyNote (int note, float velocity, bool on, int 
 }
 
 //==============================================================================
+void RhythmicAcidProcessor::setRecording (bool on)
+{
+    if (auto* p = parameters.getParameter ("record"))
+        p->setValueNotifyingHost (on ? 1.0f : 0.0f);
+    if (on && ! engine.isClockRunning())
+        ownClock = true;
+}
+
+bool RhythmicAcidProcessor::undoRecording()
+{
+    if (takeUndo == nullptr)
+        return false;
+    editPattern (takeUndoIndex, [this] (groovebox::Pattern& pattern) { std::swap (pattern, *takeUndo); });
+    takeOpen = false;   // a new note starts a new take
+    return true;
+}
+
 void RhythmicAcidProcessor::collectRecordedSteps()
 {
+    // Every time REC goes on, a new take starts: its first note keeps the pattern as it was, for UNDO.
+    const bool recording = isRecording();
+    if (recording && ! recordWasOn)
+        takeOpen = false;
+    recordWasOn = recording;
+
     groovebox::RecordedStep r;
     bool any = false;
     {
         const juce::ScopedLock sl (bankLock);
         while (engine.takeRecordedStep (r))
         {
+            if (! takeOpen && r.kind == groovebox::RecordedStep::started)
+            {
+                takeUndoIndex = juce::jlimit (0, groovebox::numPatterns - 1, (int) r.pattern);
+                takeUndo = std::make_unique<groovebox::Pattern> (bank->patterns[(size_t) takeUndoIndex]);
+                takeOpen = true;
+            }
             auto& track = bank->patterns[(size_t) juce::jlimit (0, groovebox::numPatterns - 1, (int) r.pattern)]
                               .tracks[(size_t) juce::jlimit (0, groovebox::maxChannels - 1, (int) r.channel)];
             auto& step = track.steps[(size_t) juce::jlimit (0, groovebox::maxSteps - 1, (int) r.step)];
@@ -1254,6 +1436,8 @@ void RhythmicAcidProcessor::setStateInformation (const void* data, int sizeInByt
         const juce::ScopedLock sl (bankLock);
         *bank = *loaded;
         bankChanged = true;
+        takeUndo.reset();   // (an undo belongs to the patterns it was made on)
+        takeOpen = false;
     }
     publishBank();
 
