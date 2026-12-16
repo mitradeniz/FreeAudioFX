@@ -84,6 +84,7 @@ struct MixRig
 };
 
 Note on (std::int64_t at, int number, float velocity = 0.8f) { return { (int) at, number, velocity, true }; }
+Note off (std::int64_t at, int number) { return { (int) at, number, 0.0f, false }; }
 
 double peakIn (const std::vector<float>& v, size_t from, size_t to)
 {
@@ -302,6 +303,38 @@ void testDuckingAndSolo()
     }
 }
 
+void testInserts()
+{
+    section ("Mix: insert effects");
+
+    const auto acid = [] (int type, float mix, int block = 512)
+    {
+        MixRig rig;
+        rig.settings.channels[4].params[(size_t) paramInsert] = choiceNormalised (paramInsert, type);
+        rig.settings.channels[4].params[(size_t) paramInsertMix] = mix;
+        rig.notes = { on (0, 64, 0.6f), off (9000, 64), on (12000, 67, 0.6f), off (21000, 67), on (24000, 60, 0.6f), off (33000, 60) };   // (soft: no pad)
+        rig.run (48000 * 2, [block] { return block; });
+        return rig.left;
+    };
+    const auto plain = acid (insertOff, 0.5f);
+    check (acid (insertChorus, 0.0f) == plain, "an insert at 0 % changes nothing");
+    bool all = true;
+    for (int t = insertChorus; t < numInsertTypes; ++t)
+        all = all && acid (t, 1.0f) != plain;
+    check (all, "chorus, phaser, distortion, bitcrusher and freeze each change the sound");
+
+    // Freeze holds the sound after the notes have gone.
+    const auto frozen = acid (insertFreeze, 1.0f);
+    double held = 0.0;
+    for (size_t i = 72000; i < 96000; ++i)
+        held = std::max (held, (double) std::abs (frozen[i]));
+    double dry = 0.0;
+    for (size_t i = 72000; i < 96000; ++i)
+        dry = std::max (dry, (double) std::abs (plain[i]));
+    check (held > 10.0 * dry && held > 0.001, "freeze holds the acid line's sound after it has stopped");
+    check (acid (insertPhaser, 0.7f, 1) == acid (insertPhaser, 0.7f, 512), "inserts render the same at any block size");
+}
+
 void testMixBlockSizes()
 {
     section ("Mix: the same at any block size");
@@ -338,5 +371,6 @@ void runMixTests()
 {
     testSends();
     testDuckingAndSolo();
+    testInserts();
     testMixBlockSizes();
 }

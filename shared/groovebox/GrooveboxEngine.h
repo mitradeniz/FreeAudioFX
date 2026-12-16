@@ -29,6 +29,7 @@
 #include "Pattern.h"
 #include "Sampler.h"
 #include "Sequencer.h"
+#include "fx/Effect.h"
 #include "fx/FxDsp.h"
 
 #include <array>
@@ -232,6 +233,9 @@ private:
         std::unique_ptr<Machine> machine;
         float delaySendTarget = 0.0f, reverbSendTarget = 0.0f, duckTarget = 0.0f;
         float delaySend = 0.0f, reverbSend = 0.0f, duck = 0.0f;
+        std::array<std::unique_ptr<fx::Effect>, numInsertTypes> inserts {};   // [insertOff] stays empty
+        int insertType = insertOff, activeInsert = insertOff, sinceNote = 0;
+        float insertMixTarget = 0.5f, insertMix = 0.5f;
         MachineControls controls;
         fx::Svf filter[2][2];                   // [left/right][stage]
         fx::OnePoleHP dcBlock[2];               // takes out the DC some sounds start with
@@ -248,6 +252,7 @@ private:
     void endNote (int channel, std::uint32_t id, int note) noexcept;
     void addTrigger (int offset, int channel, int note, float velocity, bool fromSequencer) noexcept;
     void resetStrip (Strip&) noexcept;
+    static void configureInsert (fx::Effect&, int type) noexcept;
     void render (const Settings&, const Outputs&, int start, int end) noexcept;
     void processChunk (const Settings&, const Timing&, const Bank*, int requestedPattern, const Note* notes, int numNotes,
                        int noteBase, const Outputs&, int numSamples, const float* const* sidechain, int sidechainChannels) noexcept;

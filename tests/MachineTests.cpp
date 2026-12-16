@@ -16,6 +16,7 @@
 #include "groovebox/SynthDsp.h"
 
 #include <chrono>
+#include <functional>
 #include <cmath>
 #include <memory>
 #include <random>
@@ -142,7 +143,7 @@ void testEveryMachine()
 
     const std::pair<Role, int> machines[] = { { Role::kick, 36 }, { Role::snare, 38 }, { Role::hats, 42 }, { Role::perc, 45 },
                                               { Role::acid, 45 }, { Role::bass, 45 }, { Role::pad, 57 }, { Role::sampler, 69 },
-                                              { Role::rave, 60 }, { Role::scifi, 48 } };
+                                              { Role::rave, 60 }, { Role::scifi, 48 }, { Role::space, 57 } };
     for (const auto& [role, number] : machines)
     {
         auto m = makeMachine (role);
@@ -165,7 +166,7 @@ void testEveryMachine()
     double loudest = 0.0;
     for (int trial = 0; trial < 40; ++trial)
     {
-        const auto role = (Role) (trial % 10);
+        const auto role = (Role) (trial % 11);
         MachineControls c;
         c.model = trial % numModels;
         c.pitch = (u (rng) - 0.5f) * 48.0f;
@@ -390,6 +391,63 @@ void testSciFi()
            "metal: partials at odd, inharmonic ratios");
 }
 
+void testSpace()
+{
+    section ("Machines: space");
+
+    const auto model = [] (int index, float color = 0.5f, float shape = 0.5f)
+    {
+        MachineControls c;
+        c.model = index;
+        c.color = color;
+        c.shape = shape;
+        return c;
+    };
+
+    bool sounds = true, stops = true;
+    for (int m = 0; m < 3; ++m)
+    {
+        const auto r = play (Role::space, { { 0, note (57) } }, { { 24000, note (57) } }, 48000 * 3, model (m));
+        sounds = sounds && peak (r.left, 0, 24000) > 0.03;
+        stops = stops && peak (r.left, 48000 * 2) == 0.0;
+    }
+    check (sounds && stops, "brass, strings and choir sound, and fall silent");
+
+    const auto strings = play (Role::space, { { 0, note (57) } }, {}, 24000, model (1));
+    check (rms (strings.left, 0, 960) < 0.2 * rms (strings.left, 14400, 24000), "strings swell in slowly");
+
+    const auto brass = play (Role::space, { { 0, note (57) } }, {}, 48000, model (0));
+    check (brightness (brass.left, 4800, 9600) > 1.5 * brightness (brass.left, 960, 2400), "brass: the filter swells open after the note starts");
+
+    // The vocoder needs the sidechain: silent without it, and it takes on its spectrum.
+    const auto vocode = [] (std::function<float (int)> input)
+    {
+        auto m = makeMachine (Role::space);
+        m->prepare (fs);
+        MachineControls c;
+        c.model = 3;
+        c.shape = 0.0f;
+        std::vector<float> l (24000), r (24000), side (32);
+        for (int pos = 0; pos < 24000; pos += 32)
+        {
+            if (pos == 0)
+                for (int k : { 45, 52, 57 })
+                    m->noteOn (note (k, 0.8f, (std::uint32_t) k), c);
+            for (int i = 0; i < 32; ++i)
+                side[(size_t) i] = input ? input (pos + i) : 0.0f;
+            c.sidechain = input ? side.data() : nullptr;
+            m->render (l.data() + pos, r.data() + pos, 32, c);
+        }
+        return l;
+    };
+    const auto silent = vocode ({});
+    const auto low = vocode ([] (int i) { return 0.5f * (float) std::sin (2.0 * 3.141592653589793 * 220.0 * i / fs); });
+    const auto high = vocode ([] (int i) { return 0.5f * (float) std::sin (2.0 * 3.141592653589793 * 2600.0 * i / fs); });
+    check (peak (silent) == 0.0 && rms (low, 4800, 24000) > 0.005 && rms (high, 4800, 24000) > 0.001
+               && energyAt (low, 4800, 24000, 220.0) > 10.0 * energyAt (high, 4800, 24000, 220.0),
+           "the vocoder: silent without the sidechain, and its bands follow the sidechain's");
+}
+
 void testStrips()
 {
     section ("Machines: filter, drive and LFOs on the channel strip");
@@ -475,6 +533,7 @@ void runMachineTests()
     testDrumsAndPad();
     testRave();
     testSciFi();
+    testSpace();
     testStrips();
     testCpu();
 }

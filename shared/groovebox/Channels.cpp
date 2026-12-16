@@ -50,6 +50,7 @@ constexpr double lfoLengths[] = { 0.125, 0.25, 1.0 / 3.0, 0.5, 2.0 / 3.0, 1.0, 2
 constexpr const char* lfoNames[] = { "1/32", "1/16", "1/8T", "1/8", "1/4T", "1/4", "1/2", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars" };
 constexpr const char* targetNames[] = { "Pitch", "Cutoff", "Level", "Pan", "Color" };
 constexpr const char* filterNames[] = { "LP 24", "LP 12", "BP", "HP" };
+constexpr const char* insertNames[] = { "Off", "Chorus", "Phaser", "Distortion", "Bitcrusher", "Freeze" };
 constexpr int numLfoLengths = (int) (sizeof (lfoLengths) / sizeof (lfoLengths[0]));
 } // namespace
 
@@ -63,6 +64,7 @@ int choiceCount (int param) noexcept
         case paramLfo1Target:
         case paramLfo2Target: return numLfoTargets;
         case paramModel:      return numModels;
+        case paramInsert:     return numInsertTypes;
         default:              return 0;
     }
 }
@@ -79,6 +81,7 @@ const char* choiceName (int param, int index) noexcept
         case paramLfo1Rate:
         case paramLfo2Rate:   return lfoNames[index];
         case paramModel:      return modelName (-1, index);
+        case paramInsert:     return insertNames[index];
         default:              return targetNames[index];
     }
 }
@@ -118,7 +121,7 @@ const char* paramName (int param) noexcept
     static constexpr const char* names[numParams] = { "Level", "Pan", "Tune", "Decay", "Cutoff", "Resonance", "Filter",
                                                       "Env Mod", "Drive", "Attack", "Color", "Shape", "Accent", "Glide",
                                                       "LFO 1 Rate", "LFO 1 Depth", "LFO 1 To", "LFO 2 Rate", "LFO 2 Depth", "LFO 2 To",
-                                                      "Delay", "Reverb", "Duck", "Model" };
+                                                      "Delay", "Reverb", "Duck", "Model", "Insert", "Insert Mix" };
     return param >= 0 && param < numParams ? names[param] : "";
 }
 
@@ -163,7 +166,9 @@ float defaultValue (int param) noexcept
         case paramDelaySend:
         case paramReverbSend:
         case paramDuck:
-        case paramModel:      return 0.0f;
+        case paramModel:
+        case paramInsert:     return 0.0f;
+        case paramInsertMix:  return 0.5f;
         case paramGlide:      return glideNormalised (0.05f);
         case paramLfo1Rate:
         case paramLfo2Rate:   return choiceNormalised (paramLfo1Rate, 7);  // 1 bar

@@ -56,6 +56,8 @@ enum Param : std::uint8_t
     paramReverbSend = 21, // how much goes to the reverb
     paramDuck = 22,       // how far the kick pushes the channel down (sidechain ducking)
     paramModel = 23,      // which of a machine's models plays (rave, sci-fi and space channels)
+    paramInsert = 24,     // the channel's insert effect: off, chorus, phaser, distortion, bitcrusher, freeze
+    paramInsertMix = 25,  // how much of it
     numParams
 };
 
@@ -95,6 +97,7 @@ float glideNormalised (float seconds) noexcept;
 double lfoBeats (float normalised) noexcept;       // length of one LFO cycle in quarter notes
 
 enum LfoTarget { lfoPitch, lfoCutoff, lfoLevel, lfoPan, lfoColor, numLfoTargets };
+enum InsertType { insertOff, insertChorus, insertPhaser, insertDistortion, insertBitcrusher, insertFreeze, numInsertTypes };
 enum FilterType { filterLp24, filterLp12, filterBp, filterHp, numFilterTypes };
 
 } // namespace oap::groovebox

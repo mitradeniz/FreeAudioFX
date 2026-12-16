@@ -56,8 +56,26 @@ Engine::Engine()
 {
     for (auto& count : triggerCounts)
         count.store (0);
+    static constexpr const char* insertIds[numInsertTypes] = { nullptr, "chorus", "phaser", "distortion", "lofi", "freeze" };
     for (int c = 0; c < maxChannels; ++c)
-        strips[(size_t) c].machine = makeMachine (roleOf (c));
+    {
+        auto& s = strips[(size_t) c];
+        s.machine = makeMachine (roleOf (c));
+        if (c < activeChannels)
+            for (int t = 1; t < numInsertTypes; ++t)
+                s.inserts[(size_t) t] = fx::createEffect (insertIds[t]);
+    }
+}
+
+void Engine::configureInsert (fx::Effect& e, int type) noexcept
+{
+    switch (type)
+    {
+        case insertDistortion: e.setParameter (0, 6.5f); break;                                      // distortion
+        case insertBitcrusher: e.setParameter (0, 6.0f); e.setParameter (1, 5.0f); e.setParameter (5, 100.0f); break;   // bits, rate, mix
+        case insertFreeze:     e.setParameter (0, 0.0f); e.setParameter (1, 100.0f); break;          // (frozen 80 ms into each note)
+        default:               break;                                                                // chorus and phaser as they come
+    }
 }
 
 void Engine::prepare (double newSampleRate) noexcept
@@ -77,6 +95,9 @@ void Engine::prepare (double newSampleRate) noexcept
         s.machine->prepare (sampleRate);
         for (auto& dc : s.dcBlock)
             dc.set (8.0f, sampleRate);
+        for (auto& insert : s.inserts)
+            if (insert != nullptr)
+                insert->prepare (sampleRate, controlInterval);
     }
     reset();
 }
@@ -205,6 +226,8 @@ void Engine::updateControls (const Settings& settings, int c, double atBeat) noe
     s.delaySendTarget = p (paramDelaySend);
     s.reverbSendTarget = p (paramReverbSend);
     s.duckTarget = p (paramDuck);
+    s.insertType = choiceIndex (paramInsert, p (paramInsert));
+    s.insertMixTarget = p (paramInsertMix);
 
     const float level = ! isHeard (settings, c) ? 0.0f : levelGain (p (paramLevel)) * settings.master * kHeadroom
                                          * std::clamp (1.0f - 0.5f * (mods[lfoLevel] + std::abs (mods[lfoLevel])), 0.0f, 1.0f);
@@ -233,8 +256,10 @@ void Engine::startNote (const Settings& settings, int c, const NoteStart& note, 
         s.delaySend = s.delaySendTarget;
         s.reverbSend = s.reverbSendTarget;
         s.duck = s.duckTarget;
+        s.insertMix = s.insertMixTarget;
         s.idle = false;
     }
+    s.sinceNote = 0;
     if (roleOf (c) == Role::kick && isHeard (settings, c))
         ducker.trigger();
     s.idleSamples = 0;
@@ -263,8 +288,9 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
     const int n = end - start;
     float left[controlInterval], right[controlInterval];
 
+    s.controls.sidechain = hasInput ? input[0].data() + start : nullptr;
     s.machine->render (left, right, n, s.controls);
-    const bool stereo = s.machine->isStereo();
+    bool stereo = s.machine->isStereo();
 
     // Filter (unless the machine filters itself, or it is wide open).
     const bool filtering = ! s.machine->hasOwnFilter()
@@ -327,6 +353,10 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
     float* reverbRight = reverbBus.input (1) + start;
     const float* duckEnv = duckEnvelope.data() + start;
 
+    // Drive and the DC blocker, deciding sample by sample when to rest.
+    const bool inserting = s.insertType != insertOff && s.inserts[(size_t) s.insertType] != nullptr
+                           && (s.insertMixTarget > 0.0f || s.insertMix > 1.0e-5f);
+    int count = n;
     for (int i = 0; i < n; ++i)
     {
         float l = left[i];
@@ -335,12 +365,13 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
         // Rest once the machine has been silent for a while (counted per sample,
         // so the moment does not depend on how the block was cut).
         const bool silent = std::fpclassify (l) == FP_ZERO && std::fpclassify (r) == FP_ZERO;
-        s.idleSamples = (silent && ! s.machine->isActive()) ? s.idleSamples + 1 : 0;
+        s.idleSamples = (silent && ! s.machine->isActive() && ! inserting) ? s.idleSamples + 1 : 0;
         if (s.idleSamples > kIdleAfter)
         {
             s.idle = true;
             resetStrip (s);
-            return;
+            count = i;
+            break;
         }
 
         if (driving)
@@ -348,8 +379,49 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
             l = synth::saturate (l * driveGain) * driveNorm;
             r = stereo ? synth::saturate (r * driveGain) * driveNorm : l;
         }
-        l = s.dcBlock[0].process (l);
-        r = stereo ? s.dcBlock[1].process (r) : l;
+        left[i] = s.dcBlock[0].process (l);
+        right[i] = stereo ? s.dcBlock[1].process (r) : left[i];
+    }
+
+    // The insert effect, between the drive and the fader.
+    if (inserting && count > 0)
+    {
+        auto& effect = *s.inserts[(size_t) s.insertType];
+        if (s.insertType != s.activeInsert)
+        {
+            configureInsert (effect, s.insertType);
+            effect.reset();
+            s.activeInsert = s.insertType;
+            s.insertMix = s.insertMixTarget;
+        }
+        effect.setTempo (60.0 * sampleRate / samplesPerBeat);
+        if (s.insertType == insertFreeze)   // let go at each note, hold again 80 ms into it
+            effect.setParameter (0, s.sinceNote >= (int) (0.08 * sampleRate) ? 1.0f : 0.0f);
+        s.sinceNote = std::min (s.sinceNote + count, 1 << 30);
+        float dryLeft[controlInterval], dryRight[controlInterval];
+        std::copy (left, left + count, dryLeft);
+        std::copy (right, right + count, dryRight);
+        float* channels[2] = { left, right };
+        effect.process (channels, 2, count);
+        for (int i = 0; i < count; ++i)
+        {
+            s.insertMix += (s.insertMixTarget - s.insertMix) * smooth;
+            left[i] = dryLeft[i] + (left[i] - dryLeft[i]) * s.insertMix;
+            right[i] = dryRight[i] + (right[i] - dryRight[i]) * s.insertMix;
+        }
+        stereo = true;
+    }
+    else
+    {
+        s.activeInsert = insertOff;
+        s.insertMix = s.insertMixTarget;
+    }
+
+    // Level and pan, ducking, the sends.
+    for (int i = 0; i < count; ++i)
+    {
+        float l = left[i];
+        float r = right[i];
         s.gainLeft += (s.gainLeftTarget - s.gainLeft) * smooth;
         s.gainRight += (s.gainRightTarget - s.gainRight) * smooth;
         l *= s.gainLeft;
@@ -380,7 +452,6 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
             reverbRight[i] += r * toReverb;
         }
     }
-
 }
 
 void Engine::render (const Settings& settings, const Outputs& out, int start, int end) noexcept

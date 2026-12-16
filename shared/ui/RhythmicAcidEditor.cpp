@@ -599,7 +599,7 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     {
         auto& knob = soundKnobs[(size_t) k];
         knob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-        knob.setTextBoxStyle (juce::Slider::TextBoxBelow, true, 62, 16);
+        knob.setTextBoxStyle (juce::Slider::TextBoxBelow, true, 56, 16);
         knob.setWantsKeyboardFocus (false);
         knob.setColour (juce::Slider::rotarySliderFillColourId, lime);
         knob.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff1a2232));
@@ -1018,14 +1018,14 @@ void RhythmicAcidPanel::resized()
         lockRows[(size_t) slot].slider.setBounds (938, 590 + slot * 32, 226, 26);
     }
 
-    static constexpr int order[2][12] = { { paramTune, paramDecay, paramAttack, paramColor, paramShape, paramAccent, paramGlide, paramDrive,
-                                            paramLevel, paramPan, paramDelaySend, paramReverbSend },
+    static constexpr int order[2][13] = { { paramTune, paramDecay, paramAttack, paramColor, paramShape, paramAccent, paramGlide, paramDrive,
+                                            paramLevel, paramPan, paramDelaySend, paramReverbSend, paramInsert },
                                           { paramCutoff, paramResonance, paramFilterType, paramEnvMod, paramLfo1Rate, paramLfo1Depth, paramLfo1Target,
-                                            paramLfo2Rate, paramLfo2Depth, paramLfo2Target, paramDuck, paramModel } };
+                                            paramLfo2Rate, paramLfo2Depth, paramLfo2Target, paramDuck, paramModel, paramInsertMix } };
     for (int row = 0; row < 2; ++row)
-        for (int i = 0; i < 12; ++i)
+        for (int i = 0; i < 13; ++i)
             if (order[row][i] >= 0)
-                soundKnobs[(size_t) order[row][i]].setBounds (28 + i * 62, 610 + row * 80, 60, 62);
+                soundKnobs[(size_t) order[row][i]].setBounds (27 + i * 57, 610 + row * 80, 55, 62);
 
     samplerTab.setBounds (988, 775, 84, 20);
     mixTab.setBounds (1080, 775, 84, 20);
@@ -1966,7 +1966,7 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
         g.drawText (second, 24 + firstWidth, 14, 110, 36, juce::Justification::centredLeft);
         g.setColour (pink);
         g.setFont (font (11.0f, true));
-        g.drawText ("PHASE 9  -  SCI-FI", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
+        g.drawText ("PHASE 10  -  SPACE", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
 
         const bool knownHost = hostName.isNotEmpty() && hostName != "Unknown";
         const auto rate = transport.sampleRate > 0.0 ? juce::String (juce::roundToInt (transport.sampleRate)) + " Hz" : juce::String ("not running");
@@ -2186,8 +2186,8 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
                 continue;
             const auto r = soundKnobs[(size_t) k].getBounds();
             g.setColour (dim);
-            g.setFont (font (9.5f, true));
-            g.drawText (juce::String (paramName (k, channel)).toUpperCase(), r.getX() - 4, r.getY() - 14, r.getWidth() + 8, 14, juce::Justification::centred);
+            g.setFont (font (8.5f, true));
+            g.drawText (juce::String (paramName (k, channel)).toUpperCase(), r.getX() - 2, r.getY() - 14, r.getWidth() + 4, 14, juce::Justification::centred);
         }
     }
 

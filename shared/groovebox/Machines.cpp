@@ -1089,6 +1089,237 @@ private:
     bool active = false;
 };
 
+//==============================================================================
+/** SPACE: Brass (two saws and a pulse through a filter that swells open with
+    each note, in the manner of the big polysynths of the late seventies);
+    Strings (saws at the note and an octave up, the way string machines
+    divided them down); Choir (saws through three vowel formants, ooh to
+    aah with Bright); Vocoder (the held notes as a carrier, shaped band by
+    band by the sidechain input). Ensemble: a three-voice chorus on all of
+    them. */
+class Space final : public Machine
+{
+public:
+    void prepare (double r) override
+    {
+        fs = r;
+        for (auto& line : ensemble)
+            line.prepare ((int) (0.03 * r) + 4);
+        // The vocoder's sixteen bands, 120 Hz .. 7 kHz.
+        for (int b = 0; b < numBands; ++b)
+        {
+            const float hz = 120.0f * std::pow (7000.0f / 120.0f, (float) b / (numBands - 1));
+            bands[(size_t) b].hz = hz;
+            bands[(size_t) b].carrier.set (hz, 8.0f, r);
+            bands[(size_t) b].modulator.set (hz, 8.0f, r);
+        }
+        follow = lagFactor (0.01, r);
+        reset();
+    }
+
+    void reset() noexcept override
+    {
+        for (auto& v : voices)
+            v = Voice {};
+        for (auto& line : ensemble)
+            line.reset();
+        for (auto& b : bands)
+        {
+            b.carrier.reset();
+            b.modulator.reset();
+            b.level = 0.0f;
+        }
+        active = false;
+        silentSamples = 0;
+    }
+
+    void noteOn (const NoteStart& n, const MachineControls& c) noexcept override
+    {
+        Voice* chosen = &voices[0];
+        for (auto& v : voices)
+        {
+            if (! v.env.isActive()) { chosen = &v; break; }
+            if (v.env.value < chosen->env.value) chosen = &v;
+        }
+        auto& v = *chosen;
+        v = Voice {};
+        v.model = std::clamp (c.model, 0, 3);
+        v.note = n.note;
+        v.id = n.id;
+        v.level = accentGain (n, c) * (v.model == 0 ? 0.2f : v.model == 1 ? 0.18f : v.model == 2 ? 0.3f : 0.5f);
+        v.bright = n.velocity;
+        const double attack = std::max ((double) c.attack, v.model == 1 ? 0.15 : v.model == 2 ? 0.1 : 0.01);
+        v.env.set (attack, 0.8, v.model == 0 ? 0.8f : 1.0f, (v.model == 1 ? 0.8 : 0.4) * c.decayScale, fs);
+        v.env.gateOn();
+        v.gate = true;
+        active = true;
+    }
+
+    void noteOff (std::uint32_t noteId, int noteNumber) noexcept override
+    {
+        for (auto& v : voices)
+            if (v.gate && ((noteId != 0 && noteId == v.id) || (noteId == 0 && v.id == 0 && noteNumber == v.note)))
+            {
+                v.gate = false;
+                v.env.gateOff();
+            }
+    }
+
+    void render (float* l, float* r, int n, const MachineControls& c) noexcept override
+    {
+        if (! active)
+        {
+            clear (l, n);
+            clear (r, n);
+            return;
+        }
+
+        // Choir formants: ooh (Bright 0) to aah (1).
+        const float f1 = 350.0f + 450.0f * c.color, f2 = 600.0f + 550.0f * c.color, f3 = 2700.0f + 200.0f * c.color;
+        for (auto& v : voices)
+            if (v.model == 2 && v.env.isActive())
+            {
+                v.formants[0].set (f1, 6.0f, fs);
+                v.formants[1].set (f2, 7.0f, fs);
+                v.formants[2].set (f3, 9.0f, fs);
+            }
+        for (int i = 0; i < n; ++i)
+        {
+            float dry = 0.0f, carrier = 0.0f;
+            bool any = false;
+            for (auto& v : voices)
+            {
+                if (! v.env.isActive())
+                    continue;
+                any = true;
+                const double age = (double) v.age++ / fs;
+                const float env = v.env.next();
+                switch (v.model)
+                {
+                    case 0:   // brass
+                    {
+                        const double hz = noteHz ((float) v.note + c.pitch);
+                        const float raw = 0.5f * (v.a.saw (hz * 1.004 / fs) + v.b.saw (hz / 1.004 / fs)) + 0.3f * v.c.pulse (hz * 0.5 / fs, 0.4);
+                        const float swell = (float) (1.0 - std::exp (-age / (0.06 + 0.25 * c.shape))) * (float) std::exp (-age / 1.2);
+                        const float cutoff = std::min (16000.0f, (float) hz * (1.5f + (6.0f + 18.0f * c.color) * swell * (0.5f + v.bright)));
+                        v.filter.set (cutoff, 0.8f, fs);
+                        dry += v.filter.lowpass (raw) * env * v.level;
+                        break;
+                    }
+                    case 1:   // strings
+                    {
+                        const double hz = noteHz ((float) v.note + c.pitch);
+                        const float raw = v.a.saw (hz / fs) + (0.5f + 0.5f * c.color) * v.b.saw (hz * 2.0 / fs);
+                        dry += raw * env * v.level;
+                        break;
+                    }
+                    case 2:   // choir
+                    {
+                        const double hz = noteHz ((float) v.note + c.pitch + 0.15f * (float) std::sin (kTwoPi * 5.0 * age));
+                        const float raw = v.a.saw (hz / fs) + 0.5f * v.b.pulse (hz * 1.003 / fs, 0.3);
+                        const float voice = v.formants[0].bandpass (raw) + 0.7f * v.formants[1].bandpass (raw) + 0.35f * v.formants[2].bandpass (raw);
+                        dry += voice * env * v.level;
+                        break;
+                    }
+                    default:  // vocoder carrier
+                    {
+                        const double hz = noteHz ((float) v.note + c.pitch);
+                        carrier += (v.a.saw (hz / fs) + 0.5f * v.b.saw (hz * 1.006 / fs)) * env * v.level;
+                        break;
+                    }
+                }
+            }
+
+            // The vocoder: each band of the carrier follows that band of the sidechain.
+            if (std::fpclassify (carrier) != FP_ZERO || vocoding)
+            {
+                const float m = c.sidechain != nullptr ? c.sidechain[i] : 0.0f;
+                const float hiss = 0.15f * c.color * noise.next();
+                float shaped = 0.0f;
+                float energy = 0.0f;
+                for (auto& b : bands)
+                {
+                    const float mb = b.modulator.bandpass (m);
+                    b.level = std::abs (mb) + (b.level - std::abs (mb)) * follow;
+                    shaped += b.carrier.bandpass (carrier + (b.hz > 4000.0f ? hiss : 0.0f)) * b.level * 6.0f;
+                    energy += b.level;
+                }
+                dry += shaped;
+                vocoding = energy > 1.0e-6f || std::fpclassify (carrier) != FP_ZERO;
+                any = any || vocoding;
+            }
+
+            // Ensemble: three delay lines, slowly and quickly modulated.
+            float wetL = 0.0f, wetR = 0.0f;
+            const double slow = 0.6 / fs, quick = 5.7 / fs;
+            ensemblePhase[0] += slow;
+            ensemblePhase[1] += quick;
+            for (auto& p : ensemblePhase)
+                p -= std::floor (p);
+            for (int k = 0; k < 3; ++k)
+            {
+                auto& line = ensemble[(size_t) k];
+                line.push (dry);
+                const double offset = k / 3.0;
+                const double mod = 0.6 * std::sin (kTwoPi * (ensemblePhase[0] + offset)) + 0.4 * std::sin (kTwoPi * (ensemblePhase[1] + offset));
+                const float tap = line.read ((float) ((0.009 + 0.004 * mod) * fs));
+                wetL += tap * (k == 0 ? 0.9f : k == 1 ? 0.3f : 0.6f);
+                wetR += tap * (k == 0 ? 0.3f : k == 1 ? 0.9f : 0.6f);
+            }
+            const float mix = c.shape;
+            l[i] = dry * (1.0f - 0.5f * mix) + wetL * mix * 0.7f;
+            r[i] = dry * (1.0f - 0.5f * mix) + wetR * mix * 0.7f;
+
+            silentSamples = any ? 0 : silentSamples + 1;
+            if (silentSamples > (int) (0.04 * fs))
+            {
+                active = false;
+                silentSamples = 0;
+                for (auto& line : ensemble)
+                    line.reset();
+                for (int k = i + 1; k < n; ++k)
+                    l[k] = r[k] = 0.0f;
+                return;
+            }
+        }
+    }
+
+    bool isActive() const noexcept override { return active; }
+    bool isStereo() const noexcept override { return true; }
+
+private:
+    static constexpr int numBands = 16;
+
+    struct Voice
+    {
+        Osc a, b, c;
+        Envelope env;
+        fx::Svf filter;
+        std::array<fx::Svf, 3> formants {};
+        int model = 0, note = 60;
+        std::uint32_t id = 0;
+        float level = 0.0f, bright = 0.8f;
+        std::int64_t age = 0;
+        bool gate = false;
+    };
+
+    struct Band
+    {
+        float hz = 1000.0f, level = 0.0f;
+        fx::Svf carrier, modulator;
+    };
+
+    double fs = 48000.0;
+    std::array<Voice, 8> voices {};
+    std::array<fx::DelayLine, 3> ensemble;
+    std::array<double, 2> ensemblePhase {};
+    std::array<Band, numBands> bands {};
+    Noise noise;
+    float follow = 0.0f;
+    int silentSamples = 0;
+    bool active = false, vocoding = false;
+};
+
 class Silent final : public Machine
 {
 public:
@@ -1115,7 +1346,7 @@ std::unique_ptr<Machine> makeMachine (Role role)
         case Role::sampler:  return std::make_unique<SamplerMachine>();
         case Role::rave:     return std::make_unique<Rave>();
         case Role::scifi:    return std::make_unique<SciFi>();
-        case Role::space:
+        case Role::space:    return std::make_unique<Space>();
         case Role::reserved: break;
     }
     return std::make_unique<Silent>();

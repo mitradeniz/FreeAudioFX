@@ -250,6 +250,10 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     groovebox.getParameters().getParameter (oap::RhythmicAcidProcessor::paramId (8, oap::groovebox::paramModel))->setValueNotifyingHost (1.0f / 3.0f);
     view->showBottom (2);
     save ("rhythmic-acid-rave.png");
+    view->selectChannel (10);
+    groovebox.getParameters().getParameter (oap::RhythmicAcidProcessor::paramId (10, oap::groovebox::paramInsert))->setValueNotifyingHost (0.2f);
+    view->showBottom (1);
+    save ("rhythmic-acid-space.png");
 
     groovebox.editorBeingDeleted (editor.get());
     groovebox.setPlayHead (nullptr);

@@ -139,13 +139,13 @@ std::unique_ptr<juce::RangedAudioParameter> soundParameter (const juce::String& 
         juce::StringArray items;
         for (int i = 0; i < count; ++i)
             items.add (param == paramModel ? modelName (channel, i) : choiceName (param, i));
-        return std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { id, param == paramModel ? 8 : 3 }, name, items,
+        return std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { id, param == paramModel ? 8 : param == paramInsert ? 10 : 3 }, name, items,
                                                              choiceIndex (param, normalisedDefault));
     }
 
     juce::NormalisableRange<float> range;
     Attributes attributes;
-    int version = param >= paramDelaySend ? 4 : 3;   // (the sends and Duck came in phase 4)
+    int version = param >= paramInsertMix ? 10 : param >= paramDelaySend ? 4 : 3;   // (the sends and Duck came in phase 4, inserts in 10)
     switch (param)
     {
         case paramLevel:
@@ -210,7 +210,7 @@ juce::String RhythmicAcidProcessor::paramId (int channel, int param)
     static constexpr const char* names[groovebox::numParams] = { "level", "pan", "tune", "decay", "cutoff", "reso", "filter",
                                                                  "envmod", "drive", "attack", "color", "shape", "accent", "glide",
                                                                  "lfo1rate", "lfo1depth", "lfo1to", "lfo2rate", "lfo2depth", "lfo2to",
-                                                                 "delay", "reverb", "duck", "model" };
+                                                                 "delay", "reverb", "duck", "model", "insert", "insertmix" };
     return param >= 0 && param < groovebox::numParams ? channelId (channel, names[param]) : juce::String();
 }
 

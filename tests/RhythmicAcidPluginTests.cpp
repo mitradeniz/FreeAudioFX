@@ -153,8 +153,8 @@ void testLayout()
             allThere = allThere && p.getParameters().getParameter (RhythmicAcidProcessor::paramId (c, k)) != nullptr;
     for (const auto* id : RhythmicAcidProcessor::mixIds)
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 366,
-           "366 parameters: 24 sound settings, mute, output and solo for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing");
+    check (allThere && p.getParameters().processor.getParameters().size() == 390,
+           "390 parameters: 26 sound settings, mute, output and solo for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing");
 
     // The mix's defaults reach the engine as its own defaults.
     {
