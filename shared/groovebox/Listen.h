@@ -77,6 +77,42 @@ private:
 };
 
 //==============================================================================
+/** Hears chords: the pitch classes of everything that sounds at once (from a
+    spectrum, so a strummed chord counts, not only one note), matched against
+    major and minor triads. A new chord has to win twice in a row (about a
+    tenth of a second) before it is taken. */
+class ChordListener
+{
+public:
+    static constexpr int fftSize = 4096, hopSize = 512;    // at about 12 kHz: a third of a second, every 43 ms
+
+    void prepare (double sampleRate);
+    void reset() noexcept;
+
+    /** A block of the input (mono, may be null for silence); `playing` from the InputAnalyzer's gate;
+        `preferMinor` decides a chord without a third (a power chord). */
+    void process (const float* input, int numSamples, bool playing, bool preferMinor) noexcept;
+
+    int getRoot() const noexcept                { return root; }        // 0 = C, -1 before the first chord
+    bool isMinor() const noexcept               { return minor; }
+    float getConfidence() const noexcept        { return confidence; }
+    const std::array<float, 12>& getChroma() const noexcept { return chroma; }
+
+private:
+    void analyse (bool playing, bool preferMinor) noexcept;
+
+    int factor = 4, write = 0, phase = 0, sinceHop = 0;
+    double rate = 12000.0;
+    float sum = 0.0f;
+    std::vector<float> ring, re, im, window, cosTable, sinTable, binWeight;
+    std::vector<int> bitReverse, binClass;
+    std::array<float, 12> chroma {};
+    int root = -1, candidate = -1, candidateHops = 0;
+    bool minor = false, candidateMinor = false;
+    float confidence = 0.0f;
+};
+
+//==============================================================================
 /** Finds a tempo in where an instrument's notes start: the autocorrelation of
     the onset strength over the last few seconds, 70 .. 180 BPM. */
 class TempoTracker

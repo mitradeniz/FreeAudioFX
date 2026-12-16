@@ -257,6 +257,195 @@ void InputAnalyzer::updateKey() noexcept
 }
 
 //==============================================================================
+void ChordListener::prepare (double sampleRate)
+{
+    const double fs = sampleRate > 0.0 ? sampleRate : 48000.0;
+    factor = std::max (1, (int) std::lround (fs / 12000.0));
+    rate = fs / factor;
+    ring.assign (fftSize, 0.0f);
+    re.assign (fftSize, 0.0f);
+    im.assign (fftSize, 0.0f);
+    window.resize (fftSize);
+    for (int j = 0; j < fftSize; ++j)
+        window[(std::size_t) j] = 0.5f - 0.5f * (float) std::cos (2.0 * 3.141592653589793 * j / fftSize);
+    cosTable.resize (fftSize / 2);
+    sinTable.resize (fftSize / 2);
+    for (int m = 0; m < fftSize / 2; ++m)
+    {
+        cosTable[(std::size_t) m] = (float) std::cos (2.0 * 3.141592653589793 * m / fftSize);
+        sinTable[(std::size_t) m] = (float) std::sin (2.0 * 3.141592653589793 * m / fftSize);
+    }
+    bitReverse.resize (fftSize);
+    int bits = 0;
+    while ((1 << bits) < fftSize)
+        ++bits;
+    for (int i = 0; i < fftSize; ++i)
+    {
+        int r = 0;
+        for (int b = 0; b < bits; ++b)
+            r |= ((i >> b) & 1) << (bits - 1 - b);
+        bitReverse[(std::size_t) i] = r;
+    }
+
+    // Each bin's pitch class, 70 Hz to 1.1 kHz (where chords live; the highs are mostly overtones).
+    binClass.assign (fftSize / 2, -1);
+    binWeight.assign (fftSize / 2, 0.0f);
+    for (int k = 1; k < fftSize / 2; ++k)
+    {
+        const double hz = k * rate / fftSize;
+        if (hz < 70.0 || hz > 1100.0)
+            continue;
+        const auto note = std::lround (69.0 + 12.0 * std::log2 (hz / 440.0));
+        binClass[(std::size_t) k] = (int) (((note % 12) + 12) % 12);
+        binWeight[(std::size_t) k] = hz < 500.0 ? 1.0f : (float) (500.0 / hz);
+    }
+    reset();
+}
+
+void ChordListener::reset() noexcept
+{
+    std::fill (ring.begin(), ring.end(), 0.0f);
+    write = phase = sinceHop = 0;
+    sum = 0.0f;
+    chroma.fill (0.0f);
+    root = candidate = -1;
+    candidateHops = 0;
+    minor = candidateMinor = false;
+    confidence = 0.0f;
+}
+
+void ChordListener::process (const float* input, int numSamples, bool playing, bool preferMinor) noexcept
+{
+    for (int i = 0; i < numSamples; ++i)
+    {
+        sum += input != nullptr ? input[i] : 0.0f;
+        if (++phase < factor)
+            continue;
+        ring[(std::size_t) write] = sum / (float) factor;
+        write = (write + 1) % fftSize;
+        phase = 0;
+        sum = 0.0f;
+        if (++sinceHop >= hopSize)
+        {
+            sinceHop = 0;
+            analyse (playing, preferMinor);
+        }
+    }
+}
+
+void ChordListener::analyse (bool playing, bool preferMinor) noexcept
+{
+    if (! playing)
+    {
+        for (auto& c : chroma)
+            c *= 0.8f;
+        confidence *= 0.8f;
+        candidate = -1;
+        candidateHops = 0;
+        return;
+    }
+
+    // The spectrum (an in-place radix-2 FFT of the windowed ring).
+    for (int j = 0; j < fftSize; ++j)
+    {
+        re[(std::size_t) j] = ring[(std::size_t) ((write + j) % fftSize)] * window[(std::size_t) j];
+        im[(std::size_t) j] = 0.0f;
+    }
+    for (int i = 0; i < fftSize; ++i)
+        if (const int j = bitReverse[(std::size_t) i]; j > i)
+        {
+            std::swap (re[(std::size_t) i], re[(std::size_t) j]);
+            std::swap (im[(std::size_t) i], im[(std::size_t) j]);
+        }
+    for (int size = 2; size <= fftSize; size <<= 1)
+    {
+        const int half = size / 2, step = fftSize / size;
+        for (int start = 0; start < fftSize; start += size)
+            for (int k = 0; k < half; ++k)
+            {
+                const float c = cosTable[(std::size_t) (k * step)], s = sinTable[(std::size_t) (k * step)];
+                const auto a = (std::size_t) (start + k), b = a + (std::size_t) half;
+                const float tr = re[b] * c + im[b] * s, ti = im[b] * c - re[b] * s;
+                re[b] = re[a] - tr;
+                im[b] = im[a] - ti;
+                re[a] += tr;
+                im[a] += ti;
+            }
+    }
+
+    // Pitch classes from the spectrum's peaks, then a little smoothing.
+    std::array<float, 12> frame {};
+    const auto magnitude = [this] (int k) { return std::sqrt (re[(std::size_t) k] * re[(std::size_t) k] + im[(std::size_t) k] * im[(std::size_t) k]); };
+    float total = 0.0f;
+    for (int k = 2; k < fftSize / 2 - 1; ++k)
+    {
+        const int pc = binClass[(std::size_t) k];
+        if (pc < 0)
+            continue;
+        const float m = magnitude (k);
+        if (m > magnitude (k - 1) && m >= magnitude (k + 1))
+        {
+            frame[(std::size_t) pc] += m * binWeight[(std::size_t) k];
+            total += m * binWeight[(std::size_t) k];
+        }
+    }
+    if (total <= 1.0e-6f)
+        return;
+    for (int i = 0; i < 12; ++i)
+        chroma[(std::size_t) i] = 0.4f * chroma[(std::size_t) i] + 0.6f * frame[(std::size_t) i] / total;
+
+    // The triad that holds most of it (the root counts a little more). How sure: how far ahead of the best
+    // chord on another root it is, and how much of everything its three notes hold.
+    std::array<float, 24> scores {}, tones {};   // [root * 2 + minor]
+    for (int r = 0; r < 12; ++r)
+    {
+        const float rootPart = chroma[(std::size_t) r], fifth = chroma[(std::size_t) ((r + 7) % 12)];
+        const float majorThird = chroma[(std::size_t) ((r + 4) % 12)], minorThird = chroma[(std::size_t) ((r + 3) % 12)];
+        auto& majorScore = scores[(std::size_t) (r * 2)];
+        auto& minorScore = scores[(std::size_t) (r * 2 + 1)];
+        majorScore = rootPart + 0.85f * majorThird + 0.85f * fifth;
+        minorScore = rootPart + 0.85f * minorThird + 0.85f * fifth;
+        if (std::abs (majorScore - minorScore) < 0.02f)   // no third to speak of: as the key goes
+            (preferMinor ? minorScore : majorScore) += 0.021f;
+        tones[(std::size_t) (r * 2)] = rootPart + majorThird + fifth;
+        tones[(std::size_t) (r * 2 + 1)] = rootPart + minorThird + fifth;
+    }
+    const auto bestIndex = (int) (std::max_element (scores.begin(), scores.end()) - scores.begin());
+    float second = 0.0f;
+    for (int i = 0; i < 24; ++i)
+        if (i / 2 != bestIndex / 2)
+            second = std::max (second, scores[(std::size_t) i]);
+    const float best = scores[(std::size_t) bestIndex], bestTones = tones[(std::size_t) bestIndex];
+    const int bestRoot = bestIndex / 2;
+    const bool bestMinor = (bestIndex % 2) != 0;
+
+    const float sure = std::clamp ((best - second) * 5.0f, 0.0f, 1.0f) * std::clamp ((bestTones - 0.35f) / 0.3f, 0.0f, 1.0f);
+    if (bestRoot == root && bestMinor == minor)
+    {
+        candidate = -1;
+        candidateHops = 0;
+        confidence = 0.7f * confidence + 0.3f * sure;
+        return;
+    }
+    if (bestRoot == candidate && bestMinor == candidateMinor)
+        ++candidateHops;
+    else
+    {
+        candidate = bestRoot;
+        candidateMinor = bestMinor;
+        candidateHops = 1;
+    }
+    if (candidateHops >= 2 && sure > 0.15f)
+    {
+        root = bestRoot;
+        minor = bestMinor;
+        confidence = sure;
+        candidate = -1;
+        candidateHops = 0;
+    }
+}
+
+//==============================================================================
 void TempoTracker::prepare (double sampleRate)
 {
     hopSeconds = InputAnalyzer::hopSize / (sampleRate > 0.0 ? sampleRate : 48000.0);

@@ -111,6 +111,7 @@ void Engine::prepare (double newSampleRate) noexcept
     compressor.prepare (sampleRate);
     limiter.prepare (sampleRate);
     analyzer.prepare (sampleRate);
+    chordListener.prepare (sampleRate);
     tempoTracker.prepare (sampleRate);
     performFx.prepare (sampleRate);
     for (auto& s : strips)
@@ -156,6 +157,40 @@ void Engine::switchInstrument (int c, Role role) noexcept
     livePitchShift[(size_t) c].fill (0);
 }
 
+int Engine::tierOf (Role role) noexcept
+{
+    switch (role)
+    {
+        case Role::hats: case Role::pad: case Role::space:                       return 0;   // calm: these alone
+        case Role::rave: case Role::scifi:                                       return 2;   // the peak adds these
+        case Role::kick: case Role::snare: case Role::perc: case Role::acid:
+        case Role::bass: case Role::sampler: case Role::reserved: default:       return 1;   // the groove
+    }
+}
+
+bool Engine::resting (const Settings& settings, int c) const noexcept
+{
+    return settings.funny.on && settings.funny.build && tierOf (roles[(size_t) c]) > tier;
+}
+
+int Engine::funnyPitch (const Settings& settings, int c, int note) const noexcept
+{
+    // Funny mode moves the pitched instruments' pattern notes (not the drums, not the sampler's slices).
+    const auto role = roles[(size_t) c];
+    if (! settings.funny.on || ! isPitched (role) || role == Role::sampler)
+        return note;
+    if (settings.funny.followChords && chordRoot >= 0 && (role == Role::bass || role == Role::pad))
+    {
+        int interval = ((chordRoot - settings.scaleRoot) % 12 + 12) % 12;
+        if (interval > 6)
+            interval -= 12;
+        return std::clamp (snapToChord (note + interval, chordRoot, chordMinor), 0, 127);
+    }
+    if (settings.funny.followKey && keyRoot >= 0)
+        return std::clamp (snapToScale (note + transpose, keyRoot, keyMinor ? 2 : 1), 0, 127);
+    return note;
+}
+
 int Engine::firstWith (Role role) const noexcept
 {
     for (int c = 0; c < maxChannels; ++c)
@@ -191,12 +226,22 @@ void Engine::reset() noexcept
         shifts.fill (0);
     clockWasRunning = false;
     analyzer.reset();
+    chordListener.reset();
     tempoTracker.reset();
     numGenerated = phraseLength = 0;
     silentBeats = lockPhase = 0.0;
     answerUntil = -1.0;
     transpose = pendingTranspose = 0;
     transposeAt = 0.0;
+    keyRoot = pendingKeyRoot = chordRoot = pendingChordRoot = -1;
+    chordAt = 0.0;
+    barLevel = barPlayed = barSamples = 0.0;
+    barOnsets = 0;
+    tier = 1;
+    risingTo = -1;
+    energy = usualEnergy = -1.0f;
+    buildUpNow = 0.0f;
+    fillNow = false;
     spaceLevel = listenLevel = 0.0f;
     performFx.reset();
     for (auto& slots : sounding)
@@ -619,6 +664,7 @@ void Engine::listen (const Settings& settings, int n, bool running, bool own, do
         for (int i = 0; i < n; ++i)
             mono[i] = 0.5f * (input[0][(size_t) i] + input[1][(size_t) i]);
     analyzer.process (hasInput ? mono : nullptr, n);
+    chordListener.process (hasInput ? mono : nullptr, n, analyzer.isPlaying(), analyzer.isKeyMinor());
     for (int h = 0; h < analyzer.getNumHops(); ++h)
         tempoTracker.add (analyzer.getHopStrength (h));
 
@@ -666,7 +712,9 @@ void Engine::listen (const Settings& settings, int n, bool running, bool own, do
                 const double at = bar + std::round ((phrase[(size_t) i].beat - phrase[0].beat) * 4.0) / 4.0;
                 if (at >= bar + 8.0)
                     break;
-                const int note = std::clamp (phrase[(size_t) i].note + shift, 24, 96);
+                int note = std::clamp (phrase[(size_t) i].note + shift, 24, 96);
+                if (analyzer.getKeyConfidence() > 0.4f)   // in the key it hears
+                    note = snapToScale (note, analyzer.getKeyRoot(), analyzer.isKeyMinor() ? 2 : 1);
                 if (const int acid = firstWith (Role::acid); acid >= 0)
                 {
                     schedule ({ at, acid, note, 0.8f, true });
@@ -683,22 +731,96 @@ void Engine::listen (const Settings& settings, int n, bool running, bool own, do
         silentBeats = 0.0;
     }
 
-    // Key follow: from the next bar line, the pitched tracks move to the key you play.
+    // Key follow: from the next bar line, the pitched tracks move to the key you play. They keep their own
+    // mode: a minor line moves to the heard key, or to its relative minor when the key is major (and the
+    // other way round), and then stays in the heard key's scale.
     if (funny.on && funny.followKey && running)
     {
         if (std::floor (end / 4.0) > std::floor (start / 4.0) && analyzer.getKeyConfidence() > 0.4f)
         {
-            int interval = ((analyzer.getKeyRoot() - settings.scaleRoot) % 12 + 12) % 12;
+            const int heard = analyzer.getKeyRoot();
+            const bool heardMinorKey = analyzer.isKeyMinor(), ownMinor = isMinorScale (settings.scale);
+            const bool sameMode = settings.scale == 0 || ownMinor == heardMinorKey;   // (chromatic: no mode of its own)
+            const int home = sameMode ? heard : ownMinor ? heard + 9 : heard + 3;
+            int interval = ((home - settings.scaleRoot) % 12 + 12) % 12;
             if (interval > 6)
                 interval -= 12;
             pendingTranspose = interval;
+            pendingKeyRoot = heard;
+            pendingKeyMinor = heardMinorKey;
             transposeAt = std::floor (end / 4.0) * 4.0;
         }
     }
     else
     {
         transpose = pendingTranspose = 0;
+        keyRoot = pendingKeyRoot = -1;
     }
+
+    // Chords: on the next beat, the bass and the pad move to the chord you play.
+    if (funny.on && funny.followChords && running)
+    {
+        if (std::floor (end) > std::floor (start) && chordListener.getRoot() >= 0 && chordListener.getConfidence() > 0.3f)
+        {
+            pendingChordRoot = chordListener.getRoot();
+            pendingChordMinor = chordListener.isMinor();
+            chordAt = std::floor (end);
+        }
+    }
+    else
+    {
+        chordRoot = pendingChordRoot = -1;
+    }
+
+    // Build: at every bar line, how hard the last bar was played against how you usually play decides
+    // the next part: calm, groove or peak. Going up takes a bar of build-up (and a fill at its end);
+    // going down happens at once. Silence keeps the groove.
+    if (funny.on && funny.build && running)
+    {
+        const bool playing = analyzer.isPlaying();
+        barSamples += n;
+        barPlayed += playing ? n : 0;
+        barLevel += playing ? (double) analyzer.getLevel() * n : 0.0;
+        barOnsets += analyzer.getNumOnsets();
+        if (std::floor (end / 4.0) > std::floor (start / 4.0))
+        {
+            int target = 1;
+            if (barPlayed > 0.25 * barSamples)
+            {
+                const float e = (float) (barLevel / barPlayed) + 0.25f * std::min (1.0f, (float) barOnsets / 8.0f);
+                energy = energy < 0.0f ? e : 0.5f * energy + 0.5f * e;
+                usualEnergy = usualEnergy < 0.0f ? energy : usualEnergy + 0.05f * (energy - usualEnergy);
+                target = energy > usualEnergy + 0.06f ? 2 : energy < usualEnergy - 0.06f ? 0 : 1;
+            }
+            if (risingTo >= 0)
+            {
+                tier = risingTo;
+                risingTo = -1;
+            }
+            else if (target > tier)
+            {
+                risingTo = target;
+                riseFrom = std::floor (end / 4.0) * 4.0;
+            }
+            else if (target < tier)
+            {
+                tier = target;
+            }
+            barLevel = barPlayed = barSamples = 0.0;
+            barOnsets = 0;
+        }
+    }
+    else
+    {
+        tier = 1;
+        risingTo = -1;
+        energy = usualEnergy = -1.0f;
+        barLevel = barPlayed = barSamples = 0.0;
+        barOnsets = 0;
+    }
+    const double into = start - riseFrom;
+    buildUpNow = risingTo == 2 ? (float) std::clamp (into / 4.0, 0.0, 1.0) : 0.0f;
+    fillNow = risingTo >= 0 && into >= 3.0;
 
     // Energy and space follow how loud you play.
     listenLevel = funny.on ? analyzer.getLevel() : 0.0f;
@@ -722,6 +844,14 @@ void Engine::listen (const Settings& settings, int n, bool running, bool own, do
     heardTempoConfidence.store (tempoTracker.getConfidence(), std::memory_order_relaxed);
     heardTranspose.store (pendingTranspose, std::memory_order_relaxed);
     heardAnswering.store (running && answerUntil > start, std::memory_order_relaxed);
+    heardChord.store (chordListener.getRoot(), std::memory_order_relaxed);
+    heardChordMinor.store (chordListener.isMinor(), std::memory_order_relaxed);
+    heardChordConfidence.store (chordListener.getConfidence(), std::memory_order_relaxed);
+    heardChordFollowed.store (pendingChordRoot < 0 ? -1 : pendingChordRoot + (pendingChordMinor ? 12 : 0), std::memory_order_relaxed);
+    heardTier.store (tier, std::memory_order_relaxed);
+    heardRising.store (risingTo >= 0, std::memory_order_relaxed);
+    heardEnergy.store (std::max (0.0f, energy), std::memory_order_relaxed);
+    heardUsual.store (std::max (0.0f, usualEnergy), std::memory_order_relaxed);
     for (int i = 0; i < 12; ++i)
         heardChroma[(size_t) i].store (analyzer.getChroma()[(size_t) i], std::memory_order_relaxed);
 }
@@ -863,6 +993,14 @@ Listening Engine::getListening() const noexcept
     l.tempoConfidence = heardTempoConfidence.load (std::memory_order_relaxed);
     l.transpose = heardTranspose.load (std::memory_order_relaxed);
     l.answering = heardAnswering.load (std::memory_order_relaxed);
+    l.chordRoot = heardChord.load (std::memory_order_relaxed);
+    l.chordMinor = heardChordMinor.load (std::memory_order_relaxed);
+    l.chordConfidence = heardChordConfidence.load (std::memory_order_relaxed);
+    l.chordFollowed = heardChordFollowed.load (std::memory_order_relaxed);
+    l.tier = heardTier.load (std::memory_order_relaxed);
+    l.rising = heardRising.load (std::memory_order_relaxed);
+    l.energy = heardEnergy.load (std::memory_order_relaxed);
+    l.usualEnergy = heardUsual.load (std::memory_order_relaxed);
     l.onsets = heardOnsets.load (std::memory_order_relaxed);
     for (int i = 0; i < 12; ++i)
         l.chroma[(size_t) i] = heardChroma[(size_t) i].load (std::memory_order_relaxed);
@@ -1078,7 +1216,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
         songEntry.store (-1, std::memory_order_relaxed);
     }
     const int numEvents = bank != nullptr
-                            ? sequencer.process (*bank, requested, running, start, bpm, numSamples, events.data(), (int) events.size(), settings.fill,
+                            ? sequencer.process (*bank, requested, running, start, bpm, numSamples, events.data(), (int) events.size(), settings.fill || fillNow,
                                                  &settings.clips, settings.arrangeMode)
                             : 0;
 
@@ -1109,18 +1247,25 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
         {
             const auto& e = events[(size_t) ei++];
             const int c = e.channel;
-            if (roles[(size_t) c] == Role::reserved || (e.on && settings.patternSilent))
+            if (roles[(size_t) c] == Role::reserved || (e.on && (settings.patternSilent || resting (settings, c))))
                 continue;
 
             if (e.on)
             {
                 locks[(size_t) c] = e.locks;
                 if (beatAt (offset) >= transposeAt - 1.0e-9)
+                {
                     transpose = pendingTranspose;
-                const bool follows = settings.funny.on && settings.funny.followKey
-                                     && isLine (roles[(size_t) c]);
+                    keyRoot = pendingKeyRoot;
+                    keyMinor = pendingKeyMinor;
+                }
+                if (beatAt (offset) >= chordAt - 1.0e-9)
+                {
+                    chordRoot = pendingChordRoot;
+                    chordMinor = pendingChordMinor;
+                }
                 NoteStart note;
-                note.note = std::clamp (e.note + (follows ? transpose : 0), 0, 127);
+                note.note = funnyPitch (settings, c, e.note);
                 note.velocity = e.velocity;
                 note.accent = e.accent;
                 note.legato = slideNext[(size_t) c];
@@ -1232,7 +1377,9 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
     mixInput (settings, out, numSamples);
     delayBus.process (settings.mix, bpm, out.mainLeft, out.mainRight, numSamples);
     reverbBus.process (settings.mix, bpm, out.mainLeft, out.mainRight, numSamples);
-    performFx.process (out.mainLeft, out.mainRight, numSamples, settings.perform, samplesPerBeat, running, start);
+    auto perform = settings.perform;
+    perform.buildUp = std::max (perform.buildUp, buildUpNow);   // (funny mode's build-up bar)
+    performFx.process (out.mainLeft, out.mainRight, numSamples, perform, samplesPerBeat, running, start);
     compressor.process (out.mainLeft, out.mainRight, numSamples, settings.mix.compressor);
     if (settings.mix.limiter)
         limiter.process (out.mainLeft, out.mainRight, numSamples);

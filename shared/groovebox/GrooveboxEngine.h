@@ -60,7 +60,9 @@ struct ChannelSettings
 struct FunnySettings
 {
     bool on = false;
-    bool followKey = false;    // the acid line, bass and pad move to the key you play, on the next bar
+    bool followKey = false;    // the pitched lines move to the key you play (keeping their own mode), on the next bar, and stay in it
+    bool followChords = false; // the bass and the pad play the chord you play, from the next beat
+    bool build = false;        // the song builds up and breaks down with how hard you play (on the bar lines)
     bool echo = false;         // when you stop, the acid line answers with what you just played
     float hits = 0.0f;         // your note starts play the perc, on the next sixteenth (how loud)
     float energy = 0.0f;       // how loud you play opens the acid's, bass's and pad's filters
@@ -128,6 +130,13 @@ struct Listening
     float tempoConfidence = 0.0f;
     int transpose = 0;           // what key follow does now
     bool answering = false;      // the echo is playing
+    int chordRoot = -1;          // the chord heard (0 = C; -1: none yet)
+    bool chordMinor = false;
+    float chordConfidence = 0.0f;
+    int chordFollowed = -1;      // the chord the bass and pad play now (-1: their own notes)
+    int tier = 1;                // build: 0 calm, 1 groove, 2 peak
+    bool rising = false;         // build: a bar of build-up before the next tier
+    float energy = 0.0f, usualEnergy = 0.0f;
     std::uint32_t onsets = 0;    // counts up on every note start heard
 };
 
@@ -391,6 +400,7 @@ private:
     void schedule (const Generated&) noexcept;
     int collectGenerated (Note* out, int max, int numSamples, bool running, double start) noexcept;
     InputAnalyzer analyzer;
+    ChordListener chordListener;
     TempoTracker tempoTracker;
     std::array<Generated, 128> generated {};
     int numGenerated = 0;
@@ -399,12 +409,27 @@ private:
     double silentBeats = 0.0, lockPhase = 0.0, answerUntil = -1.0;
     int transpose = 0, pendingTranspose = 0;
     double transposeAt = 0.0;
+    int keyRoot = -1, pendingKeyRoot = -1;             // the heard key the lines stay in (-1: none yet)
+    bool keyMinor = true, pendingKeyMinor = true;
+    int chordRoot = -1, pendingChordRoot = -1;         // the chord the bass and pad follow (-1: none)
+    bool chordMinor = false, pendingChordMinor = false;
+    double chordAt = 0.0;
+    // Build: the energy of each bar, the usual one, and the tier it leads to.
+    double barLevel = 0.0, barPlayed = 0.0, barSamples = 0.0;
+    int barOnsets = 0, tier = 1, risingTo = -1;
+    double riseFrom = 0.0;
+    float energy = -1.0f, usualEnergy = -1.0f, buildUpNow = 0.0f;
+    bool fillNow = false;
+    static int tierOf (Role) noexcept;
+    bool resting (const Settings&, int channel) const noexcept;
+    int funnyPitch (const Settings&, int channel, int note) const noexcept;
     std::array<float, maxChunk> spaceEnvelope {};
     float spaceLevel = 0.0f, listenLevel = 0.0f;
     std::array<Note, maxNotesPerBlock + 128> merged {};
     std::atomic<float> heardLevel { 0.0f }, heardPitch { 0.0f }, heardConfidence { 0.0f }, heardKeyConfidence { 0.0f }, heardTempoConfidence { 0.0f };
-    std::atomic<int> heardNote { -1 }, heardKey { 9 }, heardTranspose { 0 };
-    std::atomic<bool> heardPlaying { false }, heardMinor { true }, heardAnswering { false };
+    std::atomic<int> heardNote { -1 }, heardKey { 9 }, heardTranspose { 0 }, heardChord { -1 }, heardChordFollowed { -1 }, heardTier { 1 };
+    std::atomic<bool> heardPlaying { false }, heardMinor { true }, heardAnswering { false }, heardChordMinor { false }, heardRising { false };
+    std::atomic<float> heardChordConfidence { 0.0f }, heardEnergy { 0.0f }, heardUsual { 0.0f };
     std::atomic<double> heardTempo { 0.0 }, clockBpm { 120.0 };
     std::array<std::atomic<float>, 12> heardChroma {};
     std::atomic<std::uint32_t> heardOnsets { 0 };

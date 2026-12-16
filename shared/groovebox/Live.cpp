@@ -31,6 +31,29 @@ int positiveModulo (std::int64_t a, int b) noexcept { return (int) (((a % b) + b
 } // namespace
 
 const char* scaleName (int scale) noexcept { return scaleNames[std::clamp (scale, 0, numScales - 1)]; }
+
+bool isMinorScale (int scale) noexcept
+{
+    const auto mask = masks[std::clamp (scale, 0, numScales - 1)];
+    return ((mask >> 3) & 1) != 0 && ((mask >> 4) & 1) == 0;
+}
+
+int snapToChord (int note, int root, bool minor) noexcept
+{
+    const auto isTone = [root, minor] (int n)
+    {
+        const int i = positiveModulo (n - root, 12);
+        return i == 0 || i == 7 || i == (minor ? 3 : 4);
+    };
+    for (int distance = 0; distance < 12; ++distance)
+    {
+        if (isTone (note - distance))
+            return std::clamp (note - distance, 0, 127);
+        if (isTone (note + distance))
+            return std::clamp (note + distance, 0, 127);
+    }
+    return note;
+}
 const char* rootName (int root) noexcept   { return roots[positiveModulo (root, 12)]; }
 
 bool inScale (int note, int root, int scale) noexcept

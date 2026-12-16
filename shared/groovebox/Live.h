@@ -25,6 +25,12 @@ bool inScale (int note, int root, int scale) noexcept;
 /** The nearest note of the scale (the lower one on a tie). */
 int snapToScale (int note, int root, int scale) noexcept;
 
+/** Whether a scale sounds minor (it has the minor third and not the major one). */
+bool isMinorScale (int scale) noexcept;
+
+/** The nearest note of a major or minor triad (the lower one on a tie). */
+int snapToChord (int note, int root, bool minor) noexcept;
+
 //==============================================================================
 /** Turns the moment a note was played into a step and a micro timing,
     learning how early or late the player tends to be.

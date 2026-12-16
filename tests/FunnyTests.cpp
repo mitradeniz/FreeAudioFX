@@ -198,6 +198,144 @@ struct FunnyRig
     }
 };
 
+/** A strummed chord with a few harmonics on each string, starting at `start` seconds. */
+float strum (double t, double start, std::vector<int> notes, double level = 0.12)
+{
+    double x = 0.0;
+    for (size_t k = 0; k < notes.size(); ++k)
+    {
+        const double u = t - start - 0.01 * (double) k;
+        if (u < 0.0)
+            continue;
+        for (int h = 1; h <= 6; ++h)
+            x += level / h * std::exp (-1.2 * u) * std::sin (2 * kPi * hzOf (notes[k]) * h * u + h);
+    }
+    return (float) x;
+}
+
+void testChords()
+{
+    section ("Funny: chords");
+
+    // Strummed chords, at two sample rates.
+    std::string heard;
+    bool right = true;
+    static const char* names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    for (const double rate : { 48000.0, 44100.0 })
+    {
+        ChordListener chords;
+        InputAnalyzer a;
+        chords.prepare (rate);
+        a.prepare (rate);
+        const std::vector<std::pair<std::vector<int>, int>> progression = {
+            { { 48, 52, 55, 60 }, 0 },          // C
+            { { 45, 52, 57, 60, 64 }, 109 },    // A minor
+            { { 41, 48, 53, 57, 60 }, 5 },      // F
+            { { 43, 47, 50, 55, 59, 67 }, 7 },  // G
+            { { 40, 47, 52, 55, 59, 64 }, 104 } // E minor
+        };
+        std::vector<float> block (480);
+        for (const auto& [notes, expected] : progression)
+        {
+            for (int b = 0; b < (int) (rate / 480); ++b)
+            {
+                for (int i = 0; i < 480; ++i)
+                    block[(size_t) i] = strum ((double) (b * 480 + i) / rate, 0.0, notes);
+                a.process (block.data(), 480);
+                chords.process (block.data(), 480, a.isPlaying(), a.isKeyMinor());
+            }
+            const int got = chords.getRoot() + (chords.isMinor() ? 100 : 0);
+            right = right && got == expected && chords.getConfidence() > 0.5f;
+            heard += std::string (chords.getRoot() >= 0 ? names[chords.getRoot()] : "-") + (chords.isMinor() ? "m " : " ");
+        }
+    }
+    check (right, "strummed C, Am, F, G, Em are heard as those chords, at 48 and 44.1 kHz (" + heard + ")");
+
+    // The bass and the pad follow: an A bass and an E pad, under D major then G minor.
+    FunnyRig rig;
+    rig.settings.scaleRoot = 9;
+    rig.settings.funny.followChords = true;
+    for (int s = 0; s < 16; s += 4)
+    {
+        auto& bass = rig.bank->patterns[0].tracks[5].steps[(size_t) s];
+        bass.setFlag (Step::trigFlag, true);
+        bass.note = 45;
+        auto& pad = rig.bank->patterns[0].tracks[6].steps[(size_t) s];
+        pad.setFlag (Step::trigFlag, true);
+        pad.note = 64;
+    }
+    rig.input = [] (std::int64_t i)
+    {
+        const double t = (double) i / fs;
+        return t < 4.0 ? strum (t, std::floor (t), { 50, 54, 57, 62 }) : strum (t, std::floor (t), { 43, 50, 55, 58, 62 });
+    };
+    rig.run ((int) fs * 8);
+    const auto notesIn = [&rig] (int channel, double from, double to)
+    {
+        std::vector<int> v;
+        for (const auto& t : rig.on (channel))
+            if (t.sampleOffset >= from * fs && t.sampleOffset < to * fs)
+                v.push_back (t.note);
+        return v;
+    };
+    const auto first = notesIn (5, 0.0, 0.4), underD = notesIn (5, 2.0, 4.0), underG = notesIn (5, 6.0, 8.0);
+    const auto padD = notesIn (6, 2.0, 4.0), padG = notesIn (6, 6.0, 8.0);
+    check (first == std::vector<int> { 45 } && underD == std::vector<int> (4, 50) && underG == std::vector<int> (4, 43),
+           "the bass plays the chord's root, on the beats after it is heard (A, then D under D major, G under G minor)");
+    check (padD == std::vector<int> (4, 69) && padG == std::vector<int> (4, 62),
+           "the pad moves with it into the chord (E becomes A over D major, D over G minor)");
+    const auto l = rig.engine.getListening();
+    check (l.chordRoot == 7 && l.chordMinor && l.chordFollowed == 19, "the panel can show the chord heard and followed");
+}
+
+void testBuild()
+{
+    section ("Funny: building the song");
+
+    // Every channel once per bar; the player goes from steady, to loud and busy, to soft.
+    FunnyRig rig;
+    rig.settings.funny.build = true;
+    rig.pattern = numPatterns - 1;
+    fillChannelTestPattern (rig.bank->patterns[(size_t) rig.pattern]);
+    for (int c = 8; c < activeChannels; ++c)   // (the rave, sci-fi and space play on bar lines of their own)
+        rig.bank->patterns[(size_t) rig.pattern].tracks[(size_t) c].steps[(size_t) (2 * (c - 8) + 1)].note = 60;
+    rig.input = [] (std::int64_t i)
+    {
+        const double t = (double) i / fs;   // a bar is 2 s
+        if (t < 8.0)
+            return pluck (t, std::floor (t * 2.0) / 2.0, 220.0, 6.0) * 0.4f;                       // steady: every beat
+        if (t < 16.0)
+            return pluck (t, std::floor (t * 4.0) / 4.0, 330.0, 8.0) * 1.6f;                       // loud, every eighth
+        return pluck (t, std::floor (t * 2.0) / 2.0, 220.0, 6.0) * 0.12f;                          // soft: every beat, quietly
+    };
+    std::vector<Listening> bars;
+    for (int b = 0; b < 14; ++b)
+    {
+        rig.run ((int) fs * 2);
+        bars.push_back (rig.engine.getListening());
+    }
+    const auto playsIn = [&rig] (int channel, int bar)
+    {
+        for (const auto& t : rig.on (channel))
+            if (t.sampleOffset >= bar * 2 * (int) fs && t.sampleOffset < (bar + 1) * 2 * (int) fs)
+                return true;
+        return false;
+    };
+    bool rose = false;
+    int peakBar = -1, calmBar = -1;
+    for (int b = 0; b < (int) bars.size(); ++b)
+    {
+        rose = rose || bars[(size_t) b].rising;
+        if (peakBar < 0 && bars[(size_t) b].tier == 2)
+            peakBar = b;
+        if (peakBar >= 0 && calmBar < 0 && bars[(size_t) b].tier == 0)
+            calmBar = b;
+    }
+    check (bars[3].tier == 1 && playsIn (0, 3) && ! playsIn (8, 3), "steady playing: the groove (the kick plays, the rave waits)");
+    check (rose && peakBar >= 4 && peakBar <= 7 && playsIn (8, peakBar + 1), "playing harder: a bar of build-up, then the peak (the rave comes in)");
+    check (calmBar > peakBar && calmBar <= 13 && ! playsIn (0, 13) && playsIn (2, 13), "playing softly: it calms down (the kick rests, the hats go on)");
+}
+
 void testReactions()
 {
     section ("Funny: reactions and the tempo lock");
@@ -229,29 +367,64 @@ void testReactions()
                              + std::to_string (acid.size()) + " notes)");
     }
 
-    // Key follow: a C major line moves an A-minor pattern up three semitones from the next bar.
+    // Key follow: the A-minor pattern moves to the key it hears from the next bar, keeping its mode: to E minor
+    // for an E minor line, nowhere for a C major one (A minor is its relative minor), to B minor for D major.
+    {
+        const auto follow = [] (std::vector<int> line)
+        {
+            FunnyRig rig;
+            rig.settings.scaleRoot = 9;
+            rig.settings.scale = 2;   // the pattern is in A minor
+            rig.settings.funny.followKey = true;
+            fillDemoPattern (rig.bank->patterns[0]);
+            rig.input = [line] (std::int64_t i)
+            {
+                const double t = (double) i / fs;
+                const int k = (int) std::floor (t * 2.0);
+                return pluck (t, k * 0.5, hzOf (line[(size_t) (k % (int) line.size())]));
+            };
+            rig.run ((int) fs * 8);
+            FunnyRig plain;
+            fillDemoPattern (plain.bank->patterns[0]);
+            plain.run ((int) fs * 8);
+            const auto moved = rig.on (4), original = plain.on (4);
+            const int t = rig.engine.getListening().transpose;
+            bool lastBars = moved.size() == original.size() && ! moved.empty();
+            for (size_t k = 0; lastBars && k < moved.size(); ++k)
+                if (moved[k].sampleOffset >= (int) fs * 6)
+                    lastBars = moved[k].note == original[k].note + t;
+            return std::make_pair (t, lastBars);
+        };
+        const auto eMinor = follow ({ 52, 55, 59, 52, 57, 55, 54, 52, 59, 64, 55, 52 });
+        const auto cMajor = follow ({ 60, 64, 67, 60, 65, 67, 60, 62, 64, 60, 72, 67 });
+        const auto dMajor = follow ({ 62, 66, 69, 62, 67, 69, 62, 64, 66, 62, 74, 69 });
+        check (eMinor.first == -5 && eMinor.second, "key follow: heard in E minor, the A minor acid line moves down to E minor");
+        check (cMajor.first == 0 && cMajor.second && dMajor.first == 2 && dMajor.second,
+               "and heard in a major key it moves to that key's relative minor (C major: stays in A minor; D major: B minor)");
+    }
+
+    // In key: a note outside the heard key's scale moves into it (a Phrygian B flat, heard in A minor, plays A).
     {
         FunnyRig rig;
         rig.settings.scaleRoot = 9;
+        rig.settings.scale = 4;   // A Phrygian
         rig.settings.funny.followKey = true;
-        fillDemoPattern (rig.bank->patterns[0]);
-        const std::vector<int> line { 60, 64, 67, 60, 65, 67, 60, 62, 64, 60, 72, 67 };
-        rig.input = [&line] (std::int64_t i)
+        for (int s = 0; s < 16; s += 4)
+        {
+            auto& st = rig.bank->patterns[0].tracks[4].steps[(size_t) s];
+            st.setFlag (Step::trigFlag, true);
+            st.note = 58;
+        }
+        const std::vector<int> line { 57, 60, 64, 57, 62, 57, 67, 64, 57, 60, 69, 64 };
+        rig.input = [line] (std::int64_t i)
         {
             const double t = (double) i / fs;
             const int k = (int) std::floor (t * 2.0);
             return pluck (t, k * 0.5, hzOf (line[(size_t) (k % (int) line.size())]));
         };
-        rig.run ((int) fs * 8);
-        FunnyRig plain;
-        fillDemoPattern (plain.bank->patterns[0]);
-        plain.run ((int) fs * 8);
-        const auto moved = rig.on (4), original = plain.on (4);
-        bool lastBarUp = moved.size() == original.size() && ! moved.empty();
-        for (size_t k = 0; lastBarUp && k < moved.size(); ++k)
-            if (moved[k].sampleOffset >= (int) fs * 6)
-                lastBarUp = moved[k].note == original[k].note + 3;
-        check (rig.engine.getListening().transpose == 3 && lastBarUp, "key follow: heard in C, the A minor acid line plays three semitones up");
+        rig.run ((int) fs * 6);
+        const auto acid = rig.on (4);
+        check (! acid.empty() && acid.front().note == 58 && acid.back().note == 57, "in key: once it hears A minor, the Phrygian B flat moves into it (to A)");
     }
 
     // Space: while you play, the acid line steps back.
@@ -304,5 +477,7 @@ void testReactions()
 void runFunnyTests()
 {
     testListening();
+    testChords();
+    testBuild();
     testReactions();
 }
