@@ -60,7 +60,7 @@ routing, automation and patterns:
   Mute, Output, Solo and Outside Only; then Master Level, Tempo (the tempo of the own clock
   when the DAW gives none), **Pattern**, the mix's 15 settings, Record,
   Quantize, Scale Lock, Scale Root and Scale, funny mode's 7, the 12 of
-  performing, the 6 of outside gear and the 6 of looping. Every one
+  performing, the 6 of outside gear and the 7 of looping. Every one
   can be automated, and every sound setting can also be locked on a step
   (a single snare hit into the reverb, say).
 - **Patterns** are saved with your project, and so is the **sample** (as
@@ -131,7 +131,8 @@ After the machine, every channel has:
 - an **insert effect** (**Insert**: Chorus, Phaser, Distortion, Bitcrusher
   or Freeze, with **Insert Mix**), after the drive and before the fader.
   Freeze holds the channel's sound as a drone of grains, caught again 80 ms
-  into every note,
+  into every note; when the music stops (and no key is held on the channel)
+  it fades out at once, so nothing is left hanging,
 - **Delay** and **Reverb** sends and **Duck** (see [The mix](#the-mix)).
 
 Sound settings are read every 32 samples, counted from the start of the
@@ -222,7 +223,7 @@ strip for playing. Only one page and one strip show at a time.
 | **Sequencer** | 16 steps and pages 1-8 for longer tracks. Click a step to set or clear it, shift-click to edit it in **STEP**. **RANDOM** writes a new line or rhythm, **CLEAR** empties the track. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
 | **SOUND** | The selected channel's sound in four pages of knobs: **SYNTH** (tune, decay, attack, its two own settings, accent, glide, the model), **FILTER** (cutoff, resonance, type, envelope, drive, level, pan), **LFO** (two LFOs) and **FX** (delay and reverb sends, duck, the insert effect, and **OWN OUTPUT**). Double-click a knob to reset it. |
 | **STEP** | The selected step: trig, accent, slide, condition, note, velocity, length, probability, micro timing, retrigs and their rate, and four **PARAMETER LOCKS** (choose a setting, then its value for this step). |
-| **TRACK** | The track's **LENGTH**, **SPEED** and the pattern's **SWING**, and **EUCLID** (pulses, steps, rotation). |
+| **TRACK** | The track's **LENGTH**, **SPEED** and the pattern's **SWING**, **EVERY TRACK** **16**, **32** or **64** (every channel's track at that length at once; new steps repeat what is there, and the pattern then changes every 2 or 4 bars), and **EUCLID** (pulses, steps, rotation). |
 | **Strip** | **PLAY** (keyboard, recording, timing help), **LOOP** (the looper, repeats), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER**, **MIX**, **FUNNY** and **EXT** (outside gear and the host checks). |
 | **Header** | **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners two pairs of eyes follow the mouse, look at whichever channel just played, blink, widen on the kick and turn pink while recording. |
 
@@ -290,6 +291,14 @@ bar, **.** the last bar (on a US keyboard **,** and **.** / **/**).
   choose *MIDI learn*, then move a control on your MIDI controller. From then
   on it moves that setting. Right-click again to forget it; **Esc** cancels
   learning. Mappings are saved with the project, and the key map shows them.
+- **Key learn:** the same menu has *Assign a computer key*: press a key and
+  it moves that control. A switch toggles, **STUTTER**, **TAPE STOP** and
+  **FILL** are held while the key is down, a menu steps to its next choice,
+  and a knob goes to the top while the key is down and comes back when you
+  let go (an FX throw, a filter sweep, the crossfader). Right-click a
+  pattern button to give it a key, or a step to set or clear it with a key
+  (on the page shown, of the channel selected). The screen asks for the
+  key; **Esc** cancels. The keys are part of the key map and the project.
 - **Projects:** **SAVE** writes everything (patterns, sounds, mix, the
   sample, the key map, MIDI mappings) into one `.rhythmicacid` file, and
   **OPEN** loads one, so a groove moves between DAWs and the standalone app.
@@ -421,6 +430,13 @@ Three ways to loop, all in the **LOOP** strip and on keys:
   and **TO SAMPLER** makes the loop the sampler's sample (the first 30 s),
   to slice it and play it from the sequencer. The loop is not saved with the
   project: send it to the sampler to keep it.
+
+  The loop follows the music: it stops when the clock stops, and starts
+  again from its beginning, on the bar line, when the clock starts. While
+  a loop of the mix plays, the pattern rests (**REPLACES PATTERN**, on by
+  default), so the groove is never heard twice; you can still play live
+  over it. Switch it off to play the pattern along with the loop (after
+  choosing another pattern, say).
 - **Repeat** (hold **REPEAT BEAT**, **REPEAT 1/2** or **REPEAT BAR**, or
   **Ö**, **Ç**, **.**): the last beat, half bar or bar of the main mix plays
   again, at the place in it the clock has reached, so it stays in time; let
@@ -519,3 +535,4 @@ results decide how the finished panel and routing will work.
 | 10 | SPACE: brass, strings, choir, vocoder; an insert effect on every channel (done) |
 | 11 | External gear: MIDI out and thru, MIDI clock in and out, CV/gate, channels for outside gear only (done; Ableton Link waits for the licence decision) |
 | 12 | Looping: one-key recording into the pattern with undo, an audio looper (mix or input), beat repeat; the timing help; a simpler panel with a screen, pages and eyes (done) |
+| 13 | Fixes and keys: nothing hangs when the music stops, the loop follows the music, every track at 16, 32 or 64 steps at once, key learn for any control, pattern or step (done) |

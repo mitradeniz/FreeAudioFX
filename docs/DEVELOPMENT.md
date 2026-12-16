@@ -341,8 +341,14 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   engine writes the outputs (*Input*, added to the mix), with the
   groovebox's clock as its timing; it only runs once it has been switched
   on, its memory is serviced by the timer, and its switches come from the
-  panel through a FIFO. Recording keeps a copy of the pattern its take
-  starts writing into, for UNDO (swapped back and forth).
+  panel through a FIFO. It follows the clock: when the clock stops the
+  processor taps the looper's stop switch, and when it starts again it taps
+  the loop switch, so playback starts over on the bar line; while a loop of
+  the mix plays, `Settings::patternSilent` keeps the sequencer's notes from
+  starting (live notes still play). Recording keeps a copy of the pattern its take
+  starts writing into, for UNDO (swapped back and forth). The Freeze insert
+  only holds while the clock runs or a key is held on its channel, and fades
+  out at once otherwise.
 - **MIDI learn:** the audio thread passes controller messages through a FIFO;
   the timer binds the next one to the parameter being learned and moves
   bound parameters with `setValueNotifyingHost`. Bindings, the key map
