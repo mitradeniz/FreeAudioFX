@@ -15,14 +15,12 @@ namespace oap::ui
 {
 
 //==============================================================================
-/** Rhythmic Acid's working panel until the real one arrives in phase 5: the
-    clock and the 16 patterns, the channels (with their outputs), a step
-    sequencer for one channel at a time with a step inspector (note, velocity,
-    length, probability, micro timing, retrigs, accent, slide and parameter
-    locks), Euclidean rhythms and swing, the selected channel's sound, the
-    sampler (its sample with the slices, loading, recording, resampling), the
-    mix (delay, reverb, ducking, compressor, limiter, the input channel), and
-    the host checks of phase 0 (the sidechain, MIDI and the computer keyboard). */
+/** Rhythmic Acid's panel, top to bottom: the transport (PLAY, REC, LOOP), a
+    small screen with the state of everything, and the 16 patterns; the
+    channels; the step sequencer of the selected channel; one page at a time
+    for that channel (SOUND in four pages of knobs, STEP, TRACK); and a strip
+    for playing (PLAY, LOOP, PERFORM, SONG, SAMPLER, MIX, FUNNY, EXT). Two
+    pairs of eyes in the top corners watch the mouse and the beat. */
 class RhythmicAcidPanel : public juce::Component,
                           public juce::FileDragAndDropTarget,
                           private juce::Timer
@@ -64,8 +62,11 @@ public:
     /** Loads a sample as dropping the file on the panel would; the message is what the panel shows. */
     bool loadSample (const juce::File&);
     juce::String getSamplerMessage() const { return samplerMessage; }
-    /** Shows the sampler (0), the mix (1), the keyboard and live recording (2), funny mode (3), performing (4), the song (5) or outside gear (6) in the bottom strip. */
+    /** Shows the sampler (0), the mix (1), the keyboard and live recording (2), funny mode (3), performing (4), the song (5),
+        outside gear (6) or the looper (7) in the bottom strip. */
     void showBottom (int tab);
+    /** Shows the selected channel's SOUND (0, with one of its pages: 0 synth, 1 filter, 2 LFOs, 3 FX), STEP (1) or TRACK (2). */
+    void showMiddle (int tab, int soundPage = -1);
 
 private:
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -73,7 +74,7 @@ private:
 
     struct ChannelControls
     {
-        juce::TextButton own { "OWN" }, solo { "S" }, mute { "M" };
+        juce::TextButton own { "OWN OUTPUT" }, solo { "S" }, mute { "M" };
         std::unique_ptr<ButtonAttachment> ownAttachment, soloAttachment, muteAttachment;
         std::uint32_t lastCount = 0;
         float light = 0.0f;
@@ -89,6 +90,15 @@ private:
     struct HeldKey
     {
         int keyCode = 0, note = 0, channel = -1;
+        int release = 0;   // what letting go does besides the note: 1 the loop switch comes up, 2 the repeat ends
+    };
+
+    /** A pair of eyes in a corner: where they look, blinking, the pupils on the kick. */
+    struct Eyes
+    {
+        juce::Point<float> centre, look, target;
+        float blink = 0.0f, pulse = 0.0f;
+        int framesToBlink = 60, framesToWander = 20;
     };
 
     class Keyboard;
@@ -126,6 +136,13 @@ private:
     void paintPerform (juce::Graphics&);
     void paintSong (juce::Graphics&);
     void paintExternal (juce::Graphics&);
+    void paintLoop (juce::Graphics&);
+    void paintScreen (juce::Graphics&, juce::Rectangle<int>);
+    void paintMiddle (juce::Graphics&);
+    void paintEyes (juce::Graphics&, const Eyes&) const;
+    void updateEyes();
+    void flash (const juce::String& message);
+    void layoutMiddle();
     juce::Rectangle<int> songBounds (int index) const { return { 36 + index * 70, 800, 64, 38 }; }
     void setParameter (const juce::String& id, float normalised);
     void triggerKey (const juce::String& key, int keyCode, bool down);
@@ -138,11 +155,35 @@ private:
     juce::Rectangle<int> patternBounds (int index) const;
     juce::Rectangle<int> stepBounds (int button) const;
     juce::Rectangle<int> pageBounds (int page) const;
+    juce::Rectangle<int> knobBounds (int slot) const;
 
     RhythmicAcidProcessor& processor;
     Look look;
     std::array<ChannelControls, groovebox::activeChannels> channels;
-    juce::TextButton playButton { "PLAY OWN CLOCK" }, midiOutButton { "SEND MIDI" };
+    juce::TextButton playButton { "PLAY" }, midiOutButton { "SEND MIDI" }, recButton { "REC" }, loopButton { "LOOP" };
+
+    // The middle: SOUND (in pages), STEP, TRACK
+    juce::TextButton soundTab { "SOUND" }, stepTab { "STEP" }, trackTab { "TRACK" };
+    std::array<juce::TextButton, 4> soundPageButtons;
+    int midTab = 0, soundPage = 0;
+
+    // Looping (the LOOP strip) and the timing help (PLAY)
+    juce::TextButton loopTab { "LOOP" }, loopMain { "LOOP" }, loopStop { "STOP" }, loopUndo { "UNDO" }, loopClear { "CLEAR" },
+                     loopToSampler { "TO SAMPLER" }, undoRecButton { "UNDO" }, timingHelpButton { "TIMING HELP" };
+    std::array<juce::TextButton, 3> repeatButtons;
+    juce::ComboBox loopSourceBox, loopLengthBox;
+    juce::Slider loopLevelKnob, timingWindowSlider;
+    std::vector<std::unique_ptr<ButtonAttachment>> loopButtonAttachments;
+    std::vector<std::unique_ptr<SliderAttachment>> loopSliderAttachments;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> loopBoxAttachments;
+    looper::Status loopStatus;
+    groovebox::TimingReport timing;
+    juce::String loopMessage, flashText;
+    juce::uint32 flashUntil = 0;
+
+    // The eyes in the top corners
+    std::array<Eyes, 2> eyes;
+    juce::Random random;
 
     // Sequencer
     juce::TextButton lengthDown { "-" }, lengthUp { "+" }, speedDown { "<" }, speedUp { ">" }, clearButton { "CLEAR" },

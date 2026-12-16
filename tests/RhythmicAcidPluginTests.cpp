@@ -966,6 +966,9 @@ void testEditor()
     rig.run (0.1);
     check (rig.peaks[0] > 0.05f && p.lastKey.contains ("E3"), "and plays E3");
     check (! view->keyPressed (juce::KeyPress ('[', juce::ModifierKeys(), '[')), "an unmapped key is passed on");
+    check (view->keyPressed (juce::KeyPress ('q', juce::ModifierKeys(), 'q')), "Q is the loop switch");
+    rig.run (0.2);
+    check (p.getLoopStatus().state == oap::looper::State::Recording, "and starts recording a loop (no clock: at once)");
 
     const bool clockBefore = p.getOwnClockRunning();
     view->keyPressed (juce::KeyPress (juce::KeyPress::spaceKey));

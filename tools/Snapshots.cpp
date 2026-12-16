@@ -140,7 +140,7 @@ void saveLooper (const juce::File& dir, float scale)
 
 // Rhythmic Acid's working panel while a host plays it: the demo groove at
 // 128 BPM, the kick and snare on their own outputs, a key from the computer
-// keyboard, a MIDI note and a signal on the sidechain.
+// keyboard, a MIDI note, a signal on the sidechain and a one-bar loop.
 void saveRhythmicAcid (const juce::File& dir, float scale)
 {
     constexpr double rate = 48000.0, bpm = 128.0;
@@ -166,6 +166,7 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     groovebox.uiScale = 1.0f;
     for (int c : { 0, 1 })
         groovebox.getParameters().getParameter (oap::RhythmicAcidProcessor::outputId (c))->setValueNotifyingHost (1.0f);
+    groovebox.getParameters().getParameter ("loop_length")->setValueNotifyingHost (0.25f);   // 1 bar
 
     std::unique_ptr<juce::AudioProcessorEditor> editor (groovebox.createEditorAndMakeActive());
     auto* view = dynamic_cast<oap::ui::RhythmicAcidEditor*> (editor.get());
@@ -174,7 +175,7 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
 
     juce::AudioBuffer<float> buffer (juce::jmax (groovebox.getTotalNumInputChannels(), groovebox.getTotalNumOutputChannels()), block);
     std::int64_t now = 0;
-    for (int b = 0; b < 200; ++b)
+    for (int b = 0; b < 600; ++b)
     {
         buffer.clear();
         auto sidechain = groovebox.getBusBuffer (buffer, true, 0);
@@ -191,6 +192,10 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
             midi.addEvent (juce::MidiMessage::noteOn (1, 50, (juce::uint8) 96), 0);
         if (b == 60)
             view->keyPressed (juce::KeyPress ('d', juce::ModifierKeys(), 'd'));
+        if (b == 10)
+            groovebox.sendLoopSwitch (oap::RhythmicAcidProcessor::LoopSwitch::down);
+        if (b == 12)
+            groovebox.sendLoopSwitch (oap::RhythmicAcidProcessor::LoopSwitch::up);
 
         groovebox.processBlock (buffer, midi);
         now += block;
@@ -208,9 +213,10 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     png.writeImageToStream (image, out);
     std::printf ("wrote %s (%dx%d)\n", file.getFullPathName().toRawUTF8(), image.getWidth(), image.getHeight());
 
-    // The mix, with the pad selected.
+    // The mix, with the pad selected and its sends.
     view->selectChannel (6);
     view->showBottom (1);
+    view->getPanel().showMiddle (0, 3);
     view->refresh();
     const auto mixFile = dir.getChildFile ("rhythmic-acid-mix.png");
     const auto mixImage = editor->createComponentSnapshot (editor->getLocalBounds(), true, scale);
@@ -232,6 +238,7 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     };
     view->selectChannel (4);
     view->showBottom (2);
+    view->getPanel().showMiddle (0, 1);
     view->getPanel().showKeyOverlay (true);
     save ("rhythmic-acid-keys.png");
     view->getPanel().showKeyOverlay (false);
@@ -249,13 +256,20 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     view->selectChannel (8);
     groovebox.getParameters().getParameter (oap::RhythmicAcidProcessor::paramId (8, oap::groovebox::paramModel))->setValueNotifyingHost (1.0f / 3.0f);
     view->showBottom (2);
+    view->getPanel().showMiddle (0, 0);
     save ("rhythmic-acid-rave.png");
     view->selectChannel (10);
     groovebox.getParameters().getParameter (oap::RhythmicAcidProcessor::paramId (10, oap::groovebox::paramInsert))->setValueNotifyingHost (0.2f);
     view->showBottom (1);
+    view->getPanel().showMiddle (0, 3);
     save ("rhythmic-acid-space.png");
     view->showBottom (6);
     save ("rhythmic-acid-external.png");
+    view->selectChannel (4);
+    view->clickStep (3, true);
+    view->getPanel().showMiddle (1);
+    view->showBottom (7);
+    save ("rhythmic-acid-loop.png");
 
     groovebox.editorBeingDeleted (editor.get());
     groovebox.setPlayHead (nullptr);
