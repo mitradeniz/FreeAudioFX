@@ -35,7 +35,7 @@ FreeAudioFX/
 │   │   ├── Channels.*          # channels, their sound parameters and units
 │   │   ├── Pattern.*           # banks, patterns, tracks, steps, locks; Euclid; saving
 │   │   ├── Sequencer.*         # patterns + clock -> the notes of one block
-│   │   ├── Machines.*          # kick, snare, hats, FM perc, acid, bass, pad, sampler, rave, sci-fi
+│   │   ├── Machines.*          # kick, snare, hats, FM perc, acid, bass, pad, sampler, rave, sci-fi, space
 │   │   ├── Sampler.*           # samples, slices, the default break, the clock-synced recorder
 │   │   ├── Mix.*               # delay/reverb send buses, kick ducking, glue compressor, limiter, performance effects
 │   │   ├── Live.*              # scales, the sync quantizer, the live recorder's queue
@@ -222,7 +222,13 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   channel, `modelName()`); the engine passes the model in `MachineControls`.
   The RAVE machine's chord memory starts a voice per chord tone, all ended
   by the key's id. MIDI channel 1 goes through the key zones, MIDI channels
-  2-12 straight to that channel (`Note::channel`).
+  2-12 straight to that channel (`Note::channel`). The SPACE machine's
+  vocoder reads the sidechain through `MachineControls::sidechain` (the
+  piece's copy of the input, set before every slice). Every strip owns one
+  instance of each insert effect (the collection's Chorus, Phaser,
+  Distortion, Lo-Fi and Freeze pedals), runs the chosen one between the
+  drive and the fader with its own dry/wet blend (exactly dry at 0 %), and
+  does not rest while an insert is on.
 - **`groovebox::Recorder`** records into memory the message thread allocates
   when it arms it. The audio thread starts on the next bar line (by the same
   clock as the sequencer, or at once without one), stops at the asked length,

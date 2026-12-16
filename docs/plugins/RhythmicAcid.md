@@ -19,7 +19,8 @@ mode**).
 > mode, scenes and a crossfader, stutter, tape stop, a DJ filter, build-ups,
 > random lines), phase 8 the **RAVE** channel (hoover, stab, piano, organ
 > with chord memory), phase 9 the **SCI-FI** channel (ring modulator, sample
-> and hold, laser, metal).
+> and hold, laser, metal), phase 10 the **SPACE** channel (brass, strings,
+> choir, vocoder) and an **insert effect** on every channel.
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
@@ -42,14 +43,14 @@ These parts will not change any more, so projects you make now keep their
 routing, automation and patterns:
 
 - **12 channels.** Eleven are in use: KICK, SNARE, HATS, PERC, ACID, BASS,
-  PAD, SAMPLER, then RAVE, SCI-FI and SPACE (SPACE gets its machine in
-  phase 10). Channel 12 is kept for a later machine.
+  PAD, SAMPLER, then RAVE, SCI-FI and SPACE. Channel 12 is kept for a later
+  machine.
 - **13 stereo outputs:** *Main*, then one per channel (*Kick* ... *Space*, *Channel 12*).
   A channel plays on the main mix unless its **Output** is set to *Own Output*
   and your DAW has that output switched on.
 - **One sidechain input** (stereo or mono): the input funny mode will listen to.
 - **MIDI in and MIDI out.**
-- **Parameters:** for each of the 12 channels its 24 sound settings (below),
+- **Parameters:** for each of the 12 channels its 26 sound settings (below),
   Mute, Output and Solo; then Master Level, Tempo (the tempo of the own clock
   when the DAW gives none), **Pattern**, the mix's 15 settings, Record,
   Quantize, Scale Lock, Scale Root and Scale, funny mode's 7, and the 12 of
@@ -100,6 +101,7 @@ something different on each:
 | PAD | Eight voices of two detuned oscillators, saw or slowly moving pulse, with a stereo chorus | **Pulse** | **Spread** |
 | SAMPLER | Plays its sample, or a slice of it (see [The sampler](#the-sampler)) | **Start** (a later start point in the slice) | **Lo-Fi** (fewer samples and bits, down to 2 kHz and 4 bits) |
 | RAVE | Four models (the **Model** knob): **Hoover** (seven detuned saws and a sub an octave down that dive into the note, with vibrato), **Stab** (a decaying chord of saws), **Piano** (a bright house piano that decays), **Organ** (drawbars, percussion and key click) | **Bright** (spread of the hoover's saws, brightness of the others) | **Chord**: chord memory for Stab, Piano and Organ (single note, octave, minor, minor 7, major 7, sus); how far the Hoover dives |
+| SPACE | Four models: **Brass** (two saws and a pulse through a filter that swells open with every note, like the big late-seventies polysynths), **Strings** (saws at the note and an octave up, as string machines divided them), **Choir** (saws through three vowel formants), **Vocoder** (the notes you hold, shaped band by band by the sidechain input: sing or play into it) | **Bright**: the brass's swell, the strings' upper octave, the choir's vowel (ooh to aah), the vocoder's sibilance | **Ensemble**: a three-voice chorus over all of them |
 | SCI-FI | Four models: **Ring** (a ring modulator of the note and a second oscillator), **S&H** (a pulse whose pitch jumps at random, in time), **Laser** (a sine and noise falling from three octaves above), **Metal** (inharmonic FM with a long, darkening ring) | **Ratio**: the second oscillator's ratio (Ring, Metal), the range of the jumps (S&H), the noise (Laser) | **Motion**: a sweep of the ring's second oscillator, how often S&H jumps (1/32 to 1/4 note), how long the laser falls, how hard Metal's FM hits |
 
 Every RAVE model is polyphonic (up to eight voices) except the hoover, which
@@ -120,6 +122,10 @@ After the machine, every channel has:
   sine, LFO 2 a random step on every cycle. Each goes to the pitch, the
   cutoff, the level, the pan or the colour, as deep as **LFO Depth** says,
 - **Level** and **Pan**,
+- an **insert effect** (**Insert**: Chorus, Phaser, Distortion, Bitcrusher
+  or Freeze, with **Insert Mix**), after the drive and before the fader.
+  Freeze holds the channel's sound as a drone of grains, caught again 80 ms
+  into every note,
 - **Delay** and **Reverb** sends and **Duck** (see [The mix](#the-mix)).
 
 Sound settings are read every 32 samples, counted from the start of the
@@ -330,6 +336,8 @@ single note.
 
 <p align="center"><img src="../assets/rhythmic-acid-rave.png" width="100%" alt="Rhythmic Acid with the RAVE channel selected: its sound settings with Bright, Chord and the Model knob on Stab, and the PLAY keyboard"></p>
 
+<p align="center"><img src="../assets/rhythmic-acid-space.png" width="100%" alt="Rhythmic Acid with the SPACE channel selected: Bright, Ensemble, the Model knob on Brass and the Insert knob on Chorus, and the MIX strip"></p>
+
 <p align="center"><img src="../assets/rhythmic-acid-perform.png" width="100%" alt="Rhythmic Acid's PERFORM strip: the XY pad, stutter, tape stop and fill buttons, the stutter length, build-up, two scenes with STORE buttons, the crossfader and the filter resonance; the step panel shows the trig condition menu"></p>
 
 ## Notes and keys
@@ -406,5 +414,5 @@ results decide how the finished panel and routing will work.
 | 7 | Performing: trig conditions and fills, song mode, scenes and crossfader, XY pad (DJ filter, FX throw), stutter, tape stop, build-ups, random lines and rhythms (done) |
 | 8 | RAVE: hoover, stab, piano, organ, chord memory; MIDI channels 2-12 play their channel (done) |
 | 9 | SCI-FI: ring modulator, sample and hold, laser, metallic FM (done) |
-| 10 | Space machines and effects |
+| 10 | SPACE: brass, strings, choir, vocoder; an insert effect on every channel (done) |
 | 11 | External gear: MIDI out and thru, MIDI clock, Ableton Link, CV/gate |
