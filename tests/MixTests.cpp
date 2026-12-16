@@ -310,6 +310,7 @@ void testInserts()
     const auto acid = [] (int type, float mix, int block = 512)
     {
         MixRig rig;
+        rig.settings.ownClock = true;   // (the music plays)
         rig.settings.channels[4].params[(size_t) paramInsert] = choiceNormalised (paramInsert, type);
         rig.settings.channels[4].params[(size_t) paramInsertMix] = mix;
         rig.notes = { on (0, 64, 0.6f), off (9000, 64), on (12000, 67, 0.6f), off (21000, 67), on (24000, 60, 0.6f), off (33000, 60) };   // (soft: no pad)
@@ -331,7 +332,21 @@ void testInserts()
     double dry = 0.0;
     for (size_t i = 72000; i < 96000; ++i)
         dry = std::max (dry, (double) std::abs (plain[i]));
-    check (held > 10.0 * dry && held > 0.001, "freeze holds the acid line's sound after it has stopped");
+    check (held > 10.0 * dry && held > 0.001, "freeze holds the acid line's sound after it has stopped, while the clock runs");
+
+    // When the music stops (no clock, no key held), freeze lets go: nothing is left hanging.
+    {
+        MixRig rig;
+        rig.settings.ownClock = true;
+        rig.settings.channels[4].params[(size_t) paramInsert] = choiceNormalised (paramInsert, insertFreeze);
+        rig.settings.channels[4].params[(size_t) paramInsertMix] = 1.0f;
+        rig.notes = { on (0, 64, 0.6f), off (9000, 64) };
+        rig.run (96000);
+        const double before = peakIn (rig.left, 72000, 96000);
+        rig.settings.ownClock = false;
+        rig.run (48000 * 2);
+        check (before > 0.001 && peakIn (rig.left, 96000 + 24000, 96000 * 2) < 1.0e-5, "and fades out at once when the music stops");
+    }
     check (acid (insertPhaser, 0.7f, 1) == acid (insertPhaser, 0.7f, 512), "inserts render the same at any block size");
 }
 

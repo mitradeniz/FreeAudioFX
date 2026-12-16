@@ -96,6 +96,7 @@ struct Settings
 
     // Performing
     bool fill = false;         // trigs with a fill condition play (and "not fill" ones rest)
+    bool patternSilent = false;// the sequencer's notes do not start (live notes still play): a loop of the mix replaces it
     bool songMode = false;     // the bank's song chooses the pattern, along the clock's timeline
     float crossfader = 0.0f;   // 0: scene A .. 1: scene B (only what differs between them moves)
     int sceneA = 0, sceneB = 1;
@@ -314,6 +315,7 @@ private:
     float cvNow = 0.0f;
     bool gateNow = false;
     double ownBeat = 0.0, blockBeat = 0.0, samplesPerBeat = 24000.0;
+    bool pieceRunning = false;                                      // the clock runs in the piece being rendered
     std::int64_t sampleCount = 0;                                   // samples rendered since prepare()
     int chunkBase = 0;                                              // where the chunk being rendered starts in the block
     bool anySolo = false;

@@ -133,6 +133,8 @@ void Engine::reset() noexcept
     quantizer.reset();
     for (auto& open : openNotes)
         open.channel = -1;
+    for (auto& keys : deferred)
+        keys.fill (0.0f);
     for (auto& shifts : livePitchShift)
         shifts.fill (0);
     clockWasRunning = false;
@@ -406,8 +408,12 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
             s.insertMix = s.insertMixTarget;
         }
         effect.setTempo (60.0 * sampleRate / samplesPerBeat);
-        if (s.insertType == insertFreeze)   // let go at each note, hold again 80 ms into it
-            effect.setParameter (0, s.sinceNote >= (int) (0.08 * sampleRate) ? 1.0f : 0.0f);
+        // Freeze lets go at each note and holds again 80 ms into it. When the music stops (no clock,
+        // no key held on the channel) it lets go and fades out at once, so nothing is left hanging.
+        const bool held = s.insertType != insertFreeze || pieceRunning || heldLive[(size_t) c] > 0;
+        if (s.insertType == insertFreeze)
+            effect.setParameter (0, held && s.sinceNote >= (int) (0.08 * sampleRate) ? 1.0f : 0.0f);
+        const float mixTarget = held ? s.insertMixTarget : 0.0f;
         s.sinceNote = std::min (s.sinceNote + count, 1 << 30);
         float dryLeft[controlInterval], dryRight[controlInterval];
         std::copy (left, left + count, dryLeft);
@@ -416,7 +422,7 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
         effect.process (channels, 2, count);
         for (int i = 0; i < count; ++i)
         {
-            s.insertMix += (s.insertMixTarget - s.insertMix) * smooth;
+            s.insertMix += (mixTarget - s.insertMix) * smooth;
             left[i] = dryLeft[i] + (left[i] - dryLeft[i]) * s.insertMix;
             right[i] = dryRight[i] + (right[i] - dryRight[i]) * s.insertMix;
         }
@@ -903,13 +909,18 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
     }
 
     if (! running && clockWasRunning)
+    {
         for (auto& open : openNotes)
             open.channel = -1;
+        for (auto& keys : deferred)
+            keys.fill (0.0f);
+    }
     clockWasRunning = running;
 
     bpm = std::clamp (bpm, 20.0, 999.0);
     samplesPerBeat = sampleRate * 60.0 / bpm;
     blockBeat = running ? start : (double) sampleCount / samplesPerBeat; // LFOs run on even when the clock does not
+    pieceRunning = running;
     clockRunning.store (running, std::memory_order_relaxed);
     ownClockRunning.store (own, std::memory_order_relaxed);
     clockBpm.store (bpm, std::memory_order_relaxed);
@@ -1022,7 +1033,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
         {
             const auto& e = events[(size_t) ei++];
             const int c = e.channel;
-            if (roleOf (c) == Role::reserved)
+            if (roleOf (c) == Role::reserved || (e.on && settings.patternSilent))
                 continue;
 
             if (e.on)
