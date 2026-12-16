@@ -27,7 +27,8 @@ mode**).
 > screen, phases 13-14 fixes, key learn and **styles**, phase 15 **any
 > instrument on any channel** (two acid lines on one screen, say), phase 16
 > the **mixer** page, phase 17 the **session** grid of clips and the
-> **arrangement**.
+> **arrangement**, phase 18 **funny mode 2** (it follows your chords and
+> builds the song on your energy, always in key and in time).
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
@@ -68,7 +69,7 @@ routing, automation and patterns:
 - **Parameters:** for each of the 12 channels its 26 sound settings (below),
   Mute, Output, Solo, Outside Only and Instrument; then Master Level, Tempo (the tempo of the own clock
   when the DAW gives none), **Pattern**, the mix's 15 settings, Record,
-  Quantize, Scale Lock, Scale Root and Scale, funny mode's 7, the 13 of
+  Quantize, Scale Lock, Scale Root and Scale, funny mode's 9, the 13 of
   performing (Arrangement Mode among them), the 6 of outside gear and the 7 of looping. Every one
   can be automated, and every sound setting can also be locked on a step
   (a single snare hit into the reverb, say).
@@ -423,18 +424,28 @@ Send your instrument (a guitar, a synth, a voice) to Rhythmic Acid's
 **sidechain input** and open the **FUNNY** strip. Rhythmic Acid listens all
 the time and shows what it hears: how loud you play, the note (and its
 frequency), the key your notes add up to, the tempo of your playing, and
-which pitch classes it has heard lately.
+which pitch classes it has heard lately. It also hears **chords**: from
+the whole spectrum, so a strummed chord counts, matched against major and
+minor triads.
 
-Switch on **FUNNY MODE** and it reacts. Every reaction waits for the next
-sixteenth or the next bar, so the time it takes to listen never shows:
+Switch on **FUNNY MODE** and it reacts. Everything it does stays **in
+time** (it waits for the next sixteenth, beat or bar, so the time it takes
+to listen never shows) and **in key**:
 
 | Reaction | What it does |
 | --- | --- |
-| **Key follow** | The acid line, the bass and the pad move to the key you play, from the next bar. Your patterns are taken to be in the scale lock's key (A by default): play in C and they move up three semitones. |
-| **Echo** | Play a phrase and stop for half a bar: the acid line answers it on the next bar, note for note on the sixteenths you played them, moved by octaves into its range. |
+| **Key follow** | The pitched instruments (acid, bass, pad, rave, sci-fi, space) move to the key you play, from the next bar, and keep their own mode. Your patterns are taken to be in the scale lock's key and scale (A minor by default): play in E minor and they move down to E minor; play in a major key and a minor pattern moves to that key's relative minor (C major: it stays in A minor; D major: B minor), so every note fits. Notes outside the key you play (a Phrygian or chromatic note) move to the nearest note in it. |
+| **Chords** | The bass and the pad play the chord you play, from the next beat: their notes move with the chord's root (from the scale lock's root) and into the chord's three notes. Strum D major over an A bass line and the bass plays D, the pad the chord's notes. The last chord stays when you stop. |
+| **Build** | The song builds up and breaks down with how hard you play. At every bar line it compares the last bar (how loud, how many notes) with how you usually play: harder takes it to the **peak** (after a bar of build-up with a fill at its end: RAVE and SCI-FI come in), softer to **calm** (only the hats, the pad and SPACE), steady (or not playing) to the **groove** (everything but RAVE and SCI-FI). Going down happens on the next bar line. |
+| **Echo** | Play a phrase and stop for half a bar: the acid line answers it on the next bar, note for note on the sixteenths you played them, moved by octaves into its range (and into the key it hears). |
 | **Hits** | Every note you start plays the perc on the next sixteenth (the knob sets how loud). |
 | **Energy** | The harder you play, the further the acid line's, bass's and pad's filters open. |
 | **Space** | While you play, the acid line, the bass and the pad step back to leave you room. |
+
+The strip shows what each reaction does now: the key moved to, the chord
+the bass and pad play, and the part BUILD is in with the energy of the
+last bars against your usual. The reactions go by instrument, so they work
+on whichever channels play them (with two pads, both follow the chords).
 
 **Tempo lock** makes the own clock (the standalone app, or the plugin with
 the DAW stopped) follow the tempo it hears, 70-180 BPM, and nudges it so
@@ -442,10 +453,10 @@ that its beats fall on your notes. A plugin cannot change the DAW's own
 tempo: while the DAW plays, the DAW leads (in Ableton Live, its *Tempo
 Follower* can follow an audio input instead).
 
-Listening works best with one note at a time; chords give it a key but no
-single note.
+The note and the echo need one note at a time; chords give a key and a
+chord, but no single note.
 
-<p align="center"><img src="../assets/rhythmic-acid-funny.png" width="100%" alt="Rhythmic Acid's FUNNY strip: funny mode, key follow, echo and tempo lock buttons, hits, energy and space, and what it hears: level, note, key, tempo and the pitch classes"></p>
+<p align="center"><img src="../assets/rhythmic-acid-funny.png" width="100%" alt="Rhythmic Acid's FUNNY strip: funny mode, key follow, echo, chords, build and tempo lock buttons, hits, energy and space, what it hears (level, note, key, tempo, the pitch classes) and what each reaction does"></p>
 
 ## Performing
 
@@ -685,4 +696,4 @@ results decide how the finished panel and routing will work.
 | 15 | Any instrument on any channel: change a channel's instrument, add one on the empty channel, two of the same on one screen (done) |
 | 16 | A mixer page: a fader, pan, sends, mute, solo and a meter for every channel, the input and the master (done) |
 | 17 | Clips and an arrangement: launch each channel's patterns as clips (session), and a timeline of bars per channel (done) |
-| 18 | Funny mode 2: follows your chords, builds the song on your energy, always in key and in time |
+| 18 | Funny mode 2: follows your chords, builds the song on your energy, always in key and in time (done) |

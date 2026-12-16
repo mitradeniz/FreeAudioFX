@@ -370,6 +370,23 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   PERC and ACID). `setInstrument()` resets the channel's sound settings
   from Tune on to the instrument's (or the last style's), keeping level and
   pan.
+- **Funny mode 2** (`ChordListener` in `Listen.*`, `Engine::listen`,
+  `Engine::funnyPitch`): the input is averaged down to about 12 kHz, and
+  every 512 of those samples a 4096-point radix-2 FFT (Hann) of the last
+  third of a second is taken; its peaks from 70 Hz to 1.1 kHz add up to
+  pitch classes (smoothed), scored against the 24 major and minor triads
+  (root weighted 1, third and fifth 0.85; a chord without a third goes by
+  the key). A chord is taken after winning two hops in a row. Chord
+  follow takes it on the next beat line; `funnyPitch` moves a bass or pad
+  note by the interval from the scale lock's root and snaps it to the
+  triad (`snapToChord`). Key follow keeps the pattern's mode
+  (`isMinorScale`): same mode, the heard root; otherwise the relative key;
+  then notes snap to the heard key's natural scale. Build accumulates each
+  bar's level (while playing) and note starts, smooths it bar to bar and
+  compares it with a slow average (5 % a bar) to pick a tier; a channel
+  rests (`resting`) when its instrument's tier (`tierOf`) is above the
+  current one. A rise spends a bar with `fillNow` (its last beat) and
+  `buildUpNow` (towards the peak) fed to the sequencer and `PerformFx`.
 - **Clips and the arrangement:** the sequencer keeps a `Source` per
   channel: follow the playing pattern, a clip (a pattern and its `origin`,
   the beat its step 0 falls on) or stopped. `Settings::clips` (from the
