@@ -17,7 +17,8 @@ mode**).
 > testing in DAWs before the first release. Phase 6 adds **funny mode** and
 > the **tempo lock**, phase 7 **performing** (trig conditions, fills, song
 > mode, scenes and a crossfader, stutter, tape stop, a DJ filter, build-ups,
-> random lines).
+> random lines), phase 8 the **RAVE** channel (hoover, stab, piano, organ
+> with chord memory).
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
@@ -39,14 +40,15 @@ mode**).
 These parts will not change any more, so projects you make now keep their
 routing, automation and patterns:
 
-- **12 channels.** Version 1 uses eight: KICK, SNARE, HATS, PERC, ACID, BASS,
-  PAD and SAMPLER. Channels 9-12 are kept for later machines.
-- **13 stereo outputs:** *Main*, then one per channel (*Kick* ... *Channel 12*).
+- **12 channels.** Eleven are in use: KICK, SNARE, HATS, PERC, ACID, BASS,
+  PAD, SAMPLER, then RAVE, SCI-FI and SPACE (the last two get their machines
+  in phases 9 and 10). Channel 12 is kept for a later machine.
+- **13 stereo outputs:** *Main*, then one per channel (*Kick* ... *Space*, *Channel 12*).
   A channel plays on the main mix unless its **Output** is set to *Own Output*
   and your DAW has that output switched on.
 - **One sidechain input** (stereo or mono): the input funny mode will listen to.
 - **MIDI in and MIDI out.**
-- **Parameters:** for each of the 12 channels its 23 sound settings (below),
+- **Parameters:** for each of the 12 channels its 24 sound settings (below),
   Mute, Output and Solo; then Master Level, Tempo (the tempo of the own clock
   when the DAW gives none), **Pattern**, the mix's 15 settings, Record,
   Quantize, Scale Lock, Scale Root and Scale, funny mode's 7, and the 12 of
@@ -59,7 +61,9 @@ routing, automation and patterns:
 ## The sequencer
 
 - **16 patterns** (A01-A16). A01 holds a demo groove, A16 a channel test
-  (every channel once per bar on its own step); the others start empty.
+  (every channel once per bar on its own step: the first eight on the odd
+  steps 1, 3 ... 15, RAVE, SCI-FI and SPACE on steps 2, 4 and 6); the others
+  start empty.
 - **A track per channel**, up to **128 steps** long. Tracks loop on their own
   length, so a 3-step perc against a 16-step kick drifts (polymeters), and
   each track has a **speed**: 1/8x, 1/4x, 1/2x, 3/4x, 1x, 3/2x or 2x.
@@ -94,8 +98,10 @@ something different on each:
 | BASS | Mono synth: a saw, a second detuned saw and a square sub an octave down; glides on slides | **Sub** | **Detune** (towards a reese) |
 | PAD | Eight voices of two detuned oscillators, saw or slowly moving pulse, with a stereo chorus | **Pulse** | **Spread** |
 | SAMPLER | Plays its sample, or a slice of it (see [The sampler](#the-sampler)) | **Start** (a later start point in the slice) | **Lo-Fi** (fewer samples and bits, down to 2 kHz and 4 bits) |
+| RAVE | Four models (the **Model** knob): **Hoover** (seven detuned saws and a sub an octave down that dive into the note, with vibrato), **Stab** (a decaying chord of saws), **Piano** (a bright house piano that decays), **Organ** (drawbars, percussion and key click) | **Bright** (spread of the hoover's saws, brightness of the others) | **Chord**: chord memory for Stab, Piano and Organ (single note, octave, minor, minor 7, major 7, sus); how far the Hoover dives |
 
-**Tune** shifts a channel by up to two octaves; the steps' notes play the
+Every model is polyphonic (up to eight voices) except the hoover, which
+plays one voice per key. **Tune** shifts a channel by up to two octaves; the steps' notes play the
 drums at other pitches too (a kick on C1 is its normal pitch). **Decay**
 lengthens or shortens the sound, **Attack** fades it in, **Accent** sets how
 much an accented step adds and **Glide** how long a slide takes.
@@ -198,7 +204,7 @@ render the same at any buffer size.
 | **Sound** | All 23 sound settings of the selected channel. |
 | **Bottom strip** | **PLAY** (keyboard, live recording), **FUNNY** (funny mode), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER** (the sample's waveform with its slices, loading, recording) and **MIX** (delay, reverb, duck release, compressor, limiter, input channel). |
 | **Header** | **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP** (see [Playing live](#playing-live)). |
-| **Top line** | The host checks: the sidechain level, the last MIDI note in, how many notes went out, whether keys reach the plugin and the last key. **SEND MIDI** sends what the sequencer plays, on MIDI channels 1-8 (one per channel). |
+| **Top line** | The host checks: the sidechain level, the last MIDI note in, how many notes went out, whether keys reach the plugin and the last key. **SEND MIDI** sends what the sequencer plays, on MIDI channels 1-11 (one per channel). |
 
 ## Playing live
 
@@ -228,7 +234,8 @@ time.
 
 The computer keyboard plays as before (Live's layout: **A S D F ...** white
 keys, **W E T Y ...** black keys), but now on the selected channel. **Z X C V
-B** play the kick, snare, hats, perc and sampler, **1-8** select a channel,
+B** play the kick, snare, hats, perc and sampler, **1-9** and **0** select
+the first ten channels,
 **Space** starts the own clock, **Return** switches recording, **N** and
 **M** change the octave.
 
@@ -319,6 +326,8 @@ single note.
   All of these are parameters, so your DAW can automate them and MIDI learn
   can put them on a controller.
 
+<p align="center"><img src="../assets/rhythmic-acid-rave.png" width="100%" alt="Rhythmic Acid with the RAVE channel selected: its sound settings with Bright, Chord and the Model knob on Stab, and the PLAY keyboard"></p>
+
 <p align="center"><img src="../assets/rhythmic-acid-perform.png" width="100%" alt="Rhythmic Acid's PERFORM strip: the XY pad, stutter, tape stop and fill buttons, the stutter length, build-up, two scenes with STORE buttons, the crossfader and the filter resonance; the step panel shows the trig condition menu"></p>
 
 ## Notes and keys
@@ -333,7 +342,10 @@ key map will have):
 | C3-B4 | ACID, at the note's pitch; hit harder than velocity 90 and the PAD plays too |
 | C5-C6 | SAMPLER: C5 plays the first slice (or the sample at its own pitch) |
 
-Note names follow Ableton Live (C3 = MIDI note 60); some DAWs call that note C4.
+That is on **MIDI channel 1**. On **MIDI channels 2-12** a note plays that
+channel directly, at its own pitch: channel 2 the SNARE ... 9 RAVE, 10 SCI-FI,
+11 SPACE (the same numbers **SEND MIDI** uses). Note names follow Ableton
+Live (C3 = MIDI note 60); some DAWs call that note C4.
 
 With the panel clicked, the **computer keyboard** plays the selected channel
 (see [The key map](#the-key-map)). Shortcuts with Cmd or Ctrl are left to
@@ -390,5 +402,6 @@ results decide how the finished panel and routing will work.
 | **1.0** | **The first release** |
 | 6 | Funny mode: listening to your instrument (note, key, tempo) and reacting (key follow, echo, hits, energy, space); the own clock locking to its tempo (done) |
 | 7 | Performing: trig conditions and fills, song mode, scenes and crossfader, XY pad (DJ filter, FX throw), stutter, tape stop, build-ups, random lines and rhythms (done) |
-| 8-10 | Rave, sci-fi and space machines and effects |
+| 8 | RAVE: hoover, stab, piano, organ, chord memory; MIDI channels 2-12 play their channel (done) |
+| 9-10 | Sci-fi and space machines and effects |
 | 11 | External gear: MIDI out and thru, MIDI clock, Ableton Link, CV/gate |
