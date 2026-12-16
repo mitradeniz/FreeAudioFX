@@ -15,7 +15,9 @@ mode**).
 > map, scale lock, live recording that learns your timing, MIDI learn,
 > project files). That is everything planned for version 1.0; it now needs
 > testing in DAWs before the first release. Phase 6 adds **funny mode** and
-> the **tempo lock**.
+> the **tempo lock**, phase 7 **performing** (trig conditions, fills, song
+> mode, scenes and a crossfader, stutter, tape stop, a DJ filter, build-ups,
+> random lines).
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
@@ -27,6 +29,7 @@ mode**).
 - [Playing live](#playing-live)
 - [MIDI learn and projects](#midi-learn-and-projects)
 - [Funny mode and the tempo lock](#funny-mode-and-the-tempo-lock)
+- [Performing](#performing)
 - [Notes and keys](#notes-and-keys)
 - [Testing it in your DAW](#testing-it-in-your-daw)
 - [What comes next](#what-comes-next)
@@ -46,7 +49,8 @@ routing, automation and patterns:
 - **Parameters:** for each of the 12 channels its 23 sound settings (below),
   Mute, Output and Solo; then Master Level, Tempo (the tempo of the own clock
   when the DAW gives none), **Pattern**, the mix's 15 settings, Record,
-  Quantize, Scale Lock, Scale Root and Scale, and funny mode's 7. Every one
+  Quantize, Scale Lock, Scale Root and Scale, funny mode's 7, and the 12 of
+  performing. Every one
   can be automated, and every sound setting can also be locked on a step
   (a single snare hit into the reverb, say).
 - **Patterns** are saved with your project, and so is the **sample** (as
@@ -192,7 +196,7 @@ render the same at any buffer size.
 | **Sequencer** | 16 step buttons, and pages 1-8 for longer tracks. Click a step to set or clear it, shift-click to only select it. **LENGTH**, **SPEED**, **CLEAR**, **EUCLID** (pulses, steps, rotation) and **SWING**. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
 | **Step** | The selected step: trig, accent, slide, note, velocity, length, probability, micro timing, retrigs and their rate. Under **PARAMETER LOCKS**, four slots: choose a setting in a slot, then set its value for this step (choose "-" to remove the lock). |
 | **Sound** | All 23 sound settings of the selected channel. |
-| **Play / Funny / Sampler / Mix** | The bottom strip shows the keyboard and live recording, funny mode, the sampler (the sample's waveform with its slices, and the sampler's buttons) or the mix (delay, reverb, duck release, compressor, limiter, input channel). Switch with **PLAY**, **FUNNY**, **SAMPLER** and **MIX**. |
+| **Bottom strip** | **PLAY** (keyboard, live recording), **FUNNY** (funny mode), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER** (the sample's waveform with its slices, loading, recording) and **MIX** (delay, reverb, duck release, compressor, limiter, input channel). |
 | **Header** | **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP** (see [Playing live](#playing-live)). |
 | **Top line** | The host checks: the sidechain level, the last MIDI note in, how many notes went out, whether keys reach the plugin and the last key. **SEND MIDI** sends what the sequencer plays, on MIDI channels 1-8 (one per channel). |
 
@@ -281,6 +285,42 @@ single note.
 
 <p align="center"><img src="../assets/rhythmic-acid-funny.png" width="100%" alt="Rhythmic Acid's FUNNY strip: funny mode, key follow, echo and tempo lock buttons, hits, energy and space, and what it hears: level, note, key, tempo and the pitch classes"></p>
 
+## Performing
+
+- **Trig conditions.** Every step has a condition (the menu at the top of
+  the STEP panel): *Always*, *Fill*, *Not Fill*, *First* (only the first time
+  round), *Not First*, or *A:B*: the A-th time of every B times round its
+  track (1:2 plays every other time, 4:4 every fourth). A track's loops are
+  counted from the pattern's start, so tracks of different lengths count
+  their own.
+- **FILL** (hold it) plays the *Fill* trigs and rests the *Not Fill* ones.
+- **RANDOM** (in the sequencer) fills the selected channel's track: an acid
+  line or a bass line in the scale lock's scale (with accents and slides),
+  four on the floor with extra kicks, a snare with ghost notes, hats with open
+  ones on the off-beats, perc, slices for the sampler, chords for the pad.
+  Press it again for another one.
+- **Song mode.** In the SONG strip, **ADD** puts the pattern you edit at the
+  end of the song; click an entry to change how many times it repeats or to
+  delete it. With **SONG MODE** on, the song chooses the pattern along the
+  clock's timeline: in a DAW, the song follows the DAW's playhead, so you can
+  jump around in the arrangement. After its end the song starts again.
+- **Scenes and the crossfader** (PERFORM strip). **STORE A** keeps every
+  channel's sound as it is now in scene A (1-8), **STORE B** in scene B. The
+  **crossfader** then morphs between them, but only the settings that differ
+  between the two scenes: everything else stays on its knob. Menus (filter
+  type, LFO targets) switch half way.
+- **Performance effects** on the main mix (channels on their own outputs are
+  not touched): hold **STUTTER** to repeat the last 1/4, 1/8, 1/16 or 1/32
+  note; hold **TAPE STOP** to slow everything down to a stop within a beat;
+  drag the **XY pad** for a DJ filter (low-pass to the left, high-pass to the
+  right, **RESO** sets its resonance) and an FX throw upwards (every channel
+  sends more to the delay and the reverb); it springs back when you let go
+  (hold Shift to leave it). **BUILD-UP** raises a high-pass and a noise riser.
+  All of these are parameters, so your DAW can automate them and MIDI learn
+  can put them on a controller.
+
+<p align="center"><img src="../assets/rhythmic-acid-perform.png" width="100%" alt="Rhythmic Acid's PERFORM strip: the XY pad, stutter, tape stop and fill buttons, the stutter length, build-up, two scenes with STORE buttons, the crossfader and the filter resonance; the step panel shows the trig condition menu"></p>
+
 ## Notes and keys
 
 MIDI notes play the channels through the default key zones (the same as the
@@ -349,6 +389,6 @@ results decide how the finished panel and routing will work.
 | 5 | Playing live: keyboard, scale lock, live recording that learns your timing (sync mode), MIDI learn, project files, the key map (on top of the panel and as a full page), a resizable window (done) |
 | **1.0** | **The first release** |
 | 6 | Funny mode: listening to your instrument (note, key, tempo) and reacting (key follow, echo, hits, energy, space); the own clock locking to its tempo (done) |
-| 7 | Performance: scenes and crossfader, XY pad, stutter, tape stop, build-ups, song mode, random acid lines |
+| 7 | Performing: trig conditions and fills, song mode, scenes and crossfader, XY pad (DJ filter, FX throw), stutter, tape stop, build-ups, random lines and rhythms (done) |
 | 8-10 | Rave, sci-fi and space machines and effects |
 | 11 | External gear: MIDI out and thru, MIDI clock, Ableton Link, CV/gate |
