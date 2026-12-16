@@ -142,7 +142,7 @@ void testEveryMachine()
 
     const std::pair<Role, int> machines[] = { { Role::kick, 36 }, { Role::snare, 38 }, { Role::hats, 42 }, { Role::perc, 45 },
                                               { Role::acid, 45 }, { Role::bass, 45 }, { Role::pad, 57 }, { Role::sampler, 69 },
-                                              { Role::rave, 60 } };
+                                              { Role::rave, 60 }, { Role::scifi, 48 } };
     for (const auto& [role, number] : machines)
     {
         auto m = makeMachine (role);
@@ -165,7 +165,7 @@ void testEveryMachine()
     double loudest = 0.0;
     for (int trial = 0; trial < 40; ++trial)
     {
-        const auto role = (Role) (trial % 9);
+        const auto role = (Role) (trial % 10);
         MachineControls c;
         c.model = trial % numModels;
         c.pitch = (u (rng) - 0.5f) * 48.0f;
@@ -343,6 +343,53 @@ void testRave()
            "the piano decays while held, the organ holds");
 }
 
+void testSciFi()
+{
+    section ("Machines: sci-fi");
+
+    const auto model = [] (int index, float color = 0.5f, float shape = 0.0f)
+    {
+        MachineControls c;
+        c.model = index;
+        c.color = color;
+        c.shape = shape;
+        return c;
+    };
+
+    bool sounds = true, stops = true;
+    for (int m = 0; m < numModels; ++m)
+    {
+        const auto r = play (Role::scifi, { { 0, note (57) } }, { { 24000, note (57) } }, 48000 * 5, model (m));
+        sounds = sounds && peak (r.left, 0, 24000) > 0.05;
+        stops = stops && peak (r.left, 48000 * 4) == 0.0;
+    }
+    check (sounds && stops, "ring, S&H, laser and metal sound, and fall silent");
+
+    // Ring modulation: the sum and difference of the note and the second oscillator, not the note itself.
+    const auto ring = play (Role::scifi, { { 0, note (57) } }, {}, 12000, model (0, 2.0f / 3.37f));   // ratio 2.5
+    const auto at = [&ring] (double hz) { return energyAt (ring.left, 1000, 9000, hz); };
+    check (at (330.0) > 20.0 * at (220.0) && at (770.0) > 20.0 * at (220.0),
+           "ring: A3 against a second oscillator at 2.5 times its pitch gives 330 and 770 Hz, not 220");
+
+    // S&H: the pitch holds for an eighth note (12000 samples at 120 BPM), then jumps.
+    const auto sh = play (Role::scifi, { { 0, note (57) } }, {}, 48000, model (1, 1.0f, 0.5f));
+    std::vector<double> steps;
+    for (int k = 0; k < 4; ++k)
+        steps.push_back (frequency (sh.left, (size_t) (k * 12000 + 1000), (size_t) (k * 12000 + 11000)));
+    const bool held = std::abs (frequency (sh.left, 1000, 5000) - frequency (sh.left, 6000, 11000)) < 0.03 * steps[0];
+    const bool jumps = std::abs (steps[1] - steps[0]) > 0.03 * steps[0] || std::abs (steps[2] - steps[1]) > 0.03 * steps[1];
+    check (held && jumps, "S&H: the pitch holds for an eighth note, then jumps");
+
+    // Laser: from high down to the note.
+    const auto laser = play (Role::scifi, { { 0, note (57) } }, {}, 24000, model (2, 0.0f, 0.5f));
+    check (frequency (laser.left, 0, 1200) > 3.0 * frequency (laser.left, 12000, 20000), "laser: it falls from far above");
+
+    // Metal: inharmonic partials.
+    const auto metal = play (Role::scifi, { { 0, note (57) } }, {}, 24000, model (3, 0.0f, 0.5f));
+    check (energyAt (metal.left, 1000, 9000, 220.0 * (1.0 + 1.4142)) > 10.0 * energyAt (metal.left, 1000, 9000, 220.0 * 2.0),
+           "metal: partials at odd, inharmonic ratios");
+}
+
 void testStrips()
 {
     section ("Machines: filter, drive and LFOs on the channel strip");
@@ -427,6 +474,7 @@ void runMachineTests()
     testAcid();
     testDrumsAndPad();
     testRave();
+    testSciFi();
     testStrips();
     testCpu();
 }

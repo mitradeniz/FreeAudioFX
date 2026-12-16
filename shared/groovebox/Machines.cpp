@@ -941,6 +941,154 @@ private:
     bool active = false;
 };
 
+//==============================================================================
+/** SCI-FI: four models from old science fiction. Ring: a ring modulator of
+    the note and a second oscillator at an odd ratio (Ratio), which Motion
+    sweeps; S&H: a pulse whose pitch jumps at random within Ratio's range on
+    every 1/32 .. 1/4 note (Motion); Laser: a sine and noise that fall from
+    three octaves above in Motion's time; Metal: inharmonic FM with a long,
+    darkening ring. */
+class SciFi final : public Machine
+{
+public:
+    void prepare (double r) override { fs = r; reset(); }
+
+    void reset() noexcept override
+    {
+        for (auto& v : voices)
+            v = Voice {};
+        active = false;
+    }
+
+    void noteOn (const NoteStart& n, const MachineControls& c) noexcept override
+    {
+        Voice* chosen = &voices[0];
+        for (auto& v : voices)
+        {
+            if (! v.env.isActive()) { chosen = &v; break; }
+            if (v.env.value < chosen->env.value) chosen = &v;
+        }
+        auto& v = *chosen;
+        v = Voice {};
+        v.model = std::clamp (c.model, 0, 3);
+        v.note = n.note;
+        v.id = n.id;
+        v.level = accentGain (n, c) * (v.model == 1 ? 0.22f : v.model == 2 ? 0.35f : 0.3f);
+        v.seed = (std::uint32_t) n.note * 2654435761u + (std::uint32_t) n.id;
+        const double decay = (v.model == 2 ? 0.35 : v.model == 3 ? 3.0 : 0.6) * c.decayScale;
+        const float sustain = v.model == 0 ? 0.6f : v.model == 1 ? 1.0f : 0.0f;
+        v.env.set (std::max (0.002f, c.attack), decay, sustain, 0.25 * c.decayScale, fs);
+        v.env.gateOn();
+        v.gate = true;
+        active = true;
+    }
+
+    void noteOff (std::uint32_t noteId, int noteNumber) noexcept override
+    {
+        for (auto& v : voices)
+            if (v.gate && ((noteId != 0 && noteId == v.id) || (noteId == 0 && v.id == 0 && noteNumber == v.note)))
+            {
+                v.gate = false;
+                v.env.gateOff();
+            }
+    }
+
+    void render (float* l, float* r, int n, const MachineControls& c) noexcept override
+    {
+        clear (l, n);
+        clear (r, n);
+        if (! active)
+            return;
+
+        bool any = false;
+        for (auto& v : voices)
+        {
+            if (! v.env.isActive())
+                continue;
+            any = true;
+            for (int i = 0; i < n; ++i)
+            {
+                if (! v.env.isActive())
+                    break;
+                const double age = (double) v.age++ / fs;
+                const double hz = noteHz ((float) v.note + c.pitch);
+                float x = 0.0f, side = 0.0f;
+                switch (v.model)
+                {
+                    case 0:   // ring
+                    {
+                        const double ratio = 0.5 + 3.37 * c.color;
+                        const double sweep = std::exp2 (0.5 * c.shape * std::sin (kTwoPi * (0.3 + 4.0 * c.shape) * age));
+                        x = v.a.sine (hz / fs) * v.b.sine (hz * ratio * sweep / fs);
+                        side = x;
+                        break;
+                    }
+                    case 1:   // sample and hold
+                    {
+                        static constexpr double beats[4] = { 0.125, 0.25, 0.5, 1.0 };
+                        const auto period = (std::int64_t) std::max (32.0, beats[std::min (3, (int) (c.shape * 4.0f))] * c.samplesPerBeat);
+                        if (v.age % period == 1 || v.age == 1)
+                        {
+                            v.seed = v.seed * 1664525u + 1013904223u;
+                            const int range = 1 + (int) (12.0f * c.color);
+                            v.offset = (float) ((int) (v.seed >> 16) % (2 * range + 1) - range);
+                        }
+                        const double jumped = hz * std::exp2 (v.offset / 12.0);
+                        x = 0.6f * v.a.pulse (jumped / fs, 0.3) + 0.4f * v.b.saw (jumped * 1.005 / fs);
+                        side = 0.6f * x;
+                        break;
+                    }
+                    case 2:   // laser
+                    {
+                        const double fall = 0.04 + 0.4 * c.shape;
+                        const double zap = hz * std::exp2 (3.0 * std::exp (-age / fall));
+                        const float hiss = noise.next() * c.color * (float) std::exp (-age / (fall * 0.5));
+                        x = v.a.sine (zap / fs) + 0.5f * hiss;
+                        side = x;
+                        break;
+                    }
+                    default:  // metal
+                    {
+                        const double ratio = 1.4142 + 2.3 * c.color;
+                        const double index = (1.0 + 7.0 * c.shape) * std::exp (-age / 0.6) + 0.5;
+                        const double m1 = std::sin (kTwoPi * v.b.phase), m2 = std::sin (kTwoPi * v.c.phase);
+                        v.b.advance (hz * ratio / fs);
+                        v.c.advance (hz * 3.73 / fs);
+                        x = (float) std::sin (kTwoPi * v.a.phase + index * m1 + 0.4 * index * m2);
+                        v.a.advance (hz / fs);
+                        side = (float) std::sin (kTwoPi * v.a.phase * 1.002 + index * m1);
+                        break;
+                    }
+                }
+                const float g = v.env.next() * v.level;
+                l[i] += x * g;
+                r[i] += side * g;
+            }
+        }
+        active = any;
+    }
+
+    bool isActive() const noexcept override { return active; }
+    bool isStereo() const noexcept override { return true; }
+
+private:
+    struct Voice
+    {
+        Osc a, b, c;
+        Envelope env;
+        int model = 0, note = 60;
+        std::uint32_t id = 0, seed = 1;
+        float level = 0.0f, offset = 0.0f;
+        std::int64_t age = 0;
+        bool gate = false;
+    };
+
+    double fs = 48000.0;
+    std::array<Voice, 6> voices {};
+    Noise noise;
+    bool active = false;
+};
+
 class Silent final : public Machine
 {
 public:
@@ -966,7 +1114,7 @@ std::unique_ptr<Machine> makeMachine (Role role)
         case Role::pad:      return std::make_unique<Pad>();
         case Role::sampler:  return std::make_unique<SamplerMachine>();
         case Role::rave:     return std::make_unique<Rave>();
-        case Role::scifi:
+        case Role::scifi:    return std::make_unique<SciFi>();
         case Role::space:
         case Role::reserved: break;
     }
