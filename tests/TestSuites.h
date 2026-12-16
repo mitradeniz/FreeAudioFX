@@ -10,3 +10,4 @@ void runMachineTests();   // MachineTests.cpp
 void runSamplerTests();   // SamplerTests.cpp
 void runMixTests();       // MixTests.cpp
 void runLiveTests();      // LiveTests.cpp
+void runFunnyTests();     // FunnyTests.cpp

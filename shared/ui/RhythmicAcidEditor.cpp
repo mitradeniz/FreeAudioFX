@@ -743,6 +743,32 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     controlParameters[&scaleLockButton] = "scale_lock";
     controlParameters[&rootBox] = "scale_root";
     controlParameters[&scaleBox] = "scale";
+    // Funny mode
+    styleButton (funnyTab, juce::Colour (0xffffd23f));
+    funnyTab.setRadioGroupId (17);
+    funnyTab.onClick = [this] { showBottom (3); };
+    addAndMakeVisible (funnyTab);
+    const std::pair<juce::TextButton*, const char*> funnyButtons[] = { { &funnyButton, "funny" }, { &keyFollowButton, "funny_key" },
+                                                                       { &echoButton, "funny_echo" }, { &tempoLockButton, "tempo_lock" } };
+    for (const auto& [button, id] : funnyButtons)
+    {
+        styleButton (*button, juce::Colour (0xffffd23f));
+        funnyButtonAttachments.push_back (std::make_unique<ButtonAttachment> (state, id, *button));
+        controlParameters[button] = id;
+        addChildComponent (*button);
+    }
+    const char* sliderIds[] = { "funny_hits", "funny_energy", "funny_space" };
+    for (size_t i = 0; i < funnySliders.size(); ++i)
+    {
+        auto& slider = funnySliders[i];
+        styleSlider (slider, 0.0, 100.0, 1.0, nullptr);
+        slider.setTextBoxStyle (juce::Slider::TextBoxRight, true, 48, 20);
+        slider.setColour (juce::Slider::trackColourId, juce::Colour (0xffffd23f).withAlpha (0.6f));
+        funnySliderAttachments.push_back (std::make_unique<SliderAttachment> (state, sliderIds[i], slider));
+        controlParameters[&slider] = sliderIds[i];
+        addChildComponent (slider);
+    }
+
     addMouseListener (this, true);
 
     overlay = std::make_unique<Overlay> (*this);
@@ -825,6 +851,13 @@ void RhythmicAcidPanel::resized()
 
     samplerTab.setBounds (988, 775, 84, 20);
     mixTab.setBounds (1080, 775, 84, 20);
+    funnyTab.setBounds (896, 775, 84, 20);
+    funnyButton.setBounds (36, 804, 96, 26);
+    keyFollowButton.setBounds (138, 804, 100, 26);
+    echoButton.setBounds (244, 804, 70, 26);
+    tempoLockButton.setBounds (320, 804, 104, 26);
+    for (size_t i = 0; i < funnySliders.size(); ++i)
+        funnySliders[i].setBounds (84 + (int) i * 168, 852, 112, 24);
     delayTypeBox.setBounds (36, 818, 110, 24);
     delayTimeBox.setBounds (36, 852, 110, 24);
     reverbTypeBox.setBounds (310, 818, 110, 24);
@@ -834,7 +867,7 @@ void RhythmicAcidPanel::resized()
     inputDuckKnob.setBounds (1056, 818, 60, 62);
     limiterButton.setBounds (664 + 66, 834, 60, 24);
 
-    playTab.setBounds (896, 775, 84, 20);
+    playTab.setBounds (804, 775, 84, 20);
     keyboard->setBounds (36, 800, 700, 80);
     octaveDown.setBounds (750, 800, 56, 26);
     octaveUp.setBounds (810, 800, 56, 26);
@@ -1038,6 +1071,9 @@ void RhythmicAcidPanel::refresh()
     midiOutButton.setToggleState (processor.getMidiOutTest(), juce::dontSendNotification);
     updateInspector();
     refreshSampler();
+    listening = processor.getListening();
+    onsetLight = listening.onsets != lastOnsets ? 1.0f : onsetLight * 0.75f;
+    lastOnsets = listening.onsets;
     if (keyboard != nullptr && keyboard->isVisible())
         keyboard->repaint();
     if (isKeyOverlayShown())
@@ -1105,8 +1141,13 @@ void RhythmicAcidPanel::changeSampler (const std::function<void (groovebox::Samp
 
 void RhythmicAcidPanel::showBottom (int tab)
 {
-    bottomTab = juce::jlimit (0, 2, tab);
-    const bool sampler = bottomTab == 0, mix = bottomTab == 1, play = bottomTab == 2;
+    bottomTab = juce::jlimit (0, 3, tab);
+    const bool sampler = bottomTab == 0, mix = bottomTab == 1, play = bottomTab == 2, funny = bottomTab == 3;
+    funnyTab.setToggleState (funny, juce::dontSendNotification);
+    for (juce::Component* c : { (juce::Component*) &funnyButton, (juce::Component*) &keyFollowButton, (juce::Component*) &echoButton,
+                                (juce::Component*) &tempoLockButton, (juce::Component*) &funnySliders[0], (juce::Component*) &funnySliders[1],
+                                (juce::Component*) &funnySliders[2] })
+        c->setVisible (funny);
     samplerTab.setToggleState (sampler, juce::dontSendNotification);
     mixTab.setToggleState (mix, juce::dontSendNotification);
     playTab.setToggleState (play, juce::dontSendNotification);
@@ -1169,6 +1210,76 @@ void RhythmicAcidPanel::paintPlay (juce::Graphics& g)
         g.setFont (font (10.0f, true));
         g.drawText (transport.clockRunning ? "RECORDING INTO " + juce::String (patternName (editing)) : juce::String ("REC WAITS FOR THE CLOCK"),
                     750, 828, 300, 16, juce::Justification::centredLeft);
+    }
+}
+
+void RhythmicAcidPanel::paintFunny (juce::Graphics& g)
+{
+    const auto yellow = juce::Colour (0xffffd23f);
+    drawPanel (g, { 20, 770, 1160, 120 }, "FUNNY MODE  -  reacts to the instrument on the sidechain input", yellow);
+    static constexpr const char* names[] = { "HITS", "ENERGY", "SPACE" };
+    for (size_t i = 0; i < funnySliders.size(); ++i)
+        label (g, names[i], funnySliders[i].getX() - 48, 852, 46);
+
+    // What it hears.
+    const int x = 580;
+    label (g, "HEARING", x, 799, 60);
+    g.setColour (juce::Colour (0xff0a0d14));
+    g.fillRoundedRectangle ((float) x + 64.0f, 806.0f, 110.0f, 10.0f, 3.0f);
+    g.setColour (listening.playing ? yellow : dim);
+    g.fillRoundedRectangle ((float) x + 64.0f, 806.0f, 110.0f * listening.level, 10.0f, 3.0f);
+    g.setColour (yellow.withAlpha (0.15f + 0.85f * onsetLight));
+    g.fillEllipse ((float) x + 180.0f, 804.0f, 14.0f, 14.0f);
+
+    static const char* pitchNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    g.setColour (text);
+    g.setFont (font (12.0f, true));
+    g.drawText (listening.note >= 0 ? noteName (listening.note) + "  " + juce::String (juce::roundToInt (listening.pitch)) + " Hz" : juce::String ("-"),
+                x + 204, 800, 110, 20, juce::Justification::centredLeft);
+    g.drawText (listening.keyConfidence > 0.0f ? juce::String (pitchNames[((listening.keyRoot % 12) + 12) % 12]) + (listening.keyMinor ? " minor  " : " major  ")
+                                                     + juce::String (juce::roundToInt (100.0f * listening.keyConfidence)) + "%"
+                                               : juce::String ("key: listening"),
+                x + 314, 800, 140, 20, juce::Justification::centredLeft);
+    g.drawText (listening.tempo > 0.0 ? juce::String (listening.tempo, 1) + " BPM" : juce::String ("tempo: -"), x + 458, 800, 126, 20,
+                juce::Justification::centredLeft);
+
+    // The pitch classes it has heard.
+    float most = 0.0001f;
+    for (float c : listening.chroma)
+        most = std::max (most, c);
+    for (int i = 0; i < 12; ++i)
+    {
+        const float h = 34.0f * listening.chroma[(size_t) i] / most;
+        g.setColour (i == listening.keyRoot ? yellow : yellow.withAlpha (0.45f));
+        g.fillRect ((float) x + (float) i * 22.0f, 866.0f - h, 18.0f, h);
+        g.setColour (dim);
+        g.setFont (font (8.5f, true));
+        g.drawText (pitchNames[i], x + i * 22 - 2, 868, 22, 12, juce::Justification::centred);
+    }
+
+    // What it does about it.
+    juce::StringArray doing;
+    const auto& state = processor.getParameters();
+    const bool on = state.getRawParameterValue ("funny")->load() > 0.5f;
+    if (! on)
+        doing.add ("Switch on FUNNY MODE to react");
+    else
+    {
+        if (state.getRawParameterValue ("funny_key")->load() > 0.5f)
+            doing.add ("KEY FOLLOW: " + (listening.transpose == 0 ? juce::String ("home key") : (listening.transpose > 0 ? "+" : "") + juce::String (listening.transpose) + " semitones"));
+        if (state.getRawParameterValue ("funny_echo")->load() > 0.5f)
+            doing.add (listening.answering ? juce::String ("ECHO: answering") : juce::String ("ECHO: listening"));
+    }
+    if (state.getRawParameterValue ("tempo_lock")->load() > 0.5f)
+        doing.add (transport.hostPlaying ? juce::String ("LOCK: the host's clock leads (in Live, try Tempo Follower)")
+                                         : (listening.tempo > 0.0 ? "LOCK: own clock at " + juce::String (listening.tempo, 1) + " BPM" : juce::String ("LOCK: listening for a tempo")));
+    g.setColour (on ? yellow : dim);
+    g.setFont (font (10.5f, true));
+    int y = 826;
+    for (const auto& line : doing)
+    {
+        g.drawText (line, x + 284, y, 300, 14, juce::Justification::centredLeft);
+        y += 16;
     }
 }
 
@@ -1368,17 +1479,17 @@ void RhythmicAcidPanel::paintSampler (juce::Graphics& g)
     if (recorderState == State::armed)
     {
         g.setColour (blink ? pink : pink.withAlpha (0.4f));
-        g.drawText ("ARMED  -  starts on the next bar", 420, 776, 556, 18, juce::Justification::centredRight);
+        g.drawText ("ARMED  -  starts on the next bar", 420, 776, 376, 18, juce::Justification::centredRight);
     }
     else if (recorderState == State::recording)
     {
         g.setColour (pink);
-        g.drawText ("REC  " + juce::String (processor.getSecondsRecorded(), 1) + " s", 420, 776, 556, 18, juce::Justification::centredRight);
+        g.drawText ("REC  " + juce::String (processor.getSecondsRecorded(), 1) + " s", 420, 776, 376, 18, juce::Justification::centredRight);
     }
     else if (samplerMessage.isNotEmpty())
     {
         g.setColour (dim);
-        g.drawText (samplerMessage, 420, 776, 556, 18, juce::Justification::centredRight);
+        g.drawText (samplerMessage, 420, 776, 376, 18, juce::Justification::centredRight);
     }
 
     // The waveform, with its slices.
@@ -1561,7 +1672,7 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
         g.drawText (second, 24 + firstWidth, 14, 110, 36, juce::Justification::centredLeft);
         g.setColour (pink);
         g.setFont (font (11.0f, true));
-        g.drawText ("PHASE 5  -  PLAY", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
+        g.drawText ("PHASE 6  -  FUNNY", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
 
         const bool knownHost = hostName.isNotEmpty() && hostName != "Unknown";
         const auto rate = transport.sampleRate > 0.0 ? juce::String (juce::roundToInt (transport.sampleRate)) + " Hz" : juce::String ("not running");
@@ -1788,8 +1899,10 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
         paintSampler (g);
     else if (bottomTab == 1)
         paintMix (g);
-    else
+    else if (bottomTab == 2)
         paintPlay (g);
+    else
+        paintFunny (g);
 
     // MIDI learn, or what happened to the project.
     g.setFont (font (11.5f, true));

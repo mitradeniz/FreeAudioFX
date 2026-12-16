@@ -238,6 +238,9 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     view->getPanel().showKeyPage (true);
     save ("rhythmic-acid-keymap.png");
     view->getPanel().showKeyPage (false);
+    groovebox.getParameters().getParameter ("funny")->setValueNotifyingHost (1.0f);
+    view->showBottom (3);
+    save ("rhythmic-acid-funny.png");
 
     groovebox.editorBeingDeleted (editor.get());
     groovebox.setPlayHead (nullptr);

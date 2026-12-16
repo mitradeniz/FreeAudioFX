@@ -64,7 +64,7 @@ public:
     /** Loads a sample as dropping the file on the panel would; the message is what the panel shows. */
     bool loadSample (const juce::File&);
     juce::String getSamplerMessage() const { return samplerMessage; }
-    /** Shows the sampler (0), the mix (1) or the keyboard and live recording (2) in the bottom strip. */
+    /** Shows the sampler (0), the mix (1), the keyboard and live recording (2) or funny mode (3) in the bottom strip. */
     void showBottom (int tab);
 
 private:
@@ -121,6 +121,7 @@ private:
     void record (groovebox::Recorder::Source);
     void paintMix (juce::Graphics&);
     void paintPlay (juce::Graphics&);
+    void paintFunny (juce::Graphics&);
     void triggerKey (const juce::String& key, int keyCode, bool down);
     std::vector<Badge> badges() const;
     void showControlMenu (juce::Component&, const juce::String& parameterId);
@@ -187,6 +188,16 @@ private:
     std::unique_ptr<ButtonAttachment> recordAttachment, scaleLockAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rootAttachment, scaleAttachment;
     std::map<juce::Component*, juce::String> controlParameters;   // for MIDI learn
+
+    // Funny mode
+    juce::TextButton funnyTab { "FUNNY" }, funnyButton { "FUNNY MODE" }, keyFollowButton { "KEY FOLLOW" }, echoButton { "ECHO" },
+                     tempoLockButton { "TEMPO LOCK" };
+    std::array<juce::Slider, 3> funnySliders;   // hits, energy, space
+    std::vector<std::unique_ptr<ButtonAttachment>> funnyButtonAttachments;
+    std::vector<std::unique_ptr<SliderAttachment>> funnySliderAttachments;
+    groovebox::Listening listening;
+    std::uint32_t lastOnsets = 0;
+    float onsetLight = 0.0f;
     juce::String projectMessage;
     bool tabHeld = false;
 

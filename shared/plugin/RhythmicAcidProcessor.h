@@ -178,6 +178,8 @@ public:
     /** Writes what live recording played into the bank (the timer does this by itself). */
     void collectRecordedSteps();
     double getLearnedTiming() const noexcept { return engine.getLearnedOffset(); }
+    /** What funny mode hears on the sidechain input. */
+    groovebox::Listening getListening() const noexcept { return engine.getListening(); }
     int getLearnedNotes() const noexcept     { return engine.getLearnedHits(); }
 
     /** MIDI learn: the next controller (CC) that comes in moves this parameter. */
@@ -316,6 +318,7 @@ private:
     std::atomic<float>* scaleLock = nullptr;
     std::atomic<float>* scaleRoot = nullptr;
     std::atomic<float>* scaleChoice = nullptr;
+    std::array<std::atomic<float>*, 7> funnyParameters {};   // funny, key, echo, hits, energy, space, tempo lock
 
     std::array<PendingOff, 64> pendingOffs {};
     int numPendingOffs = 0;

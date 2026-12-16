@@ -69,6 +69,8 @@ void Engine::prepare (double newSampleRate) noexcept
     ducker.prepare (sampleRate);
     compressor.prepare (sampleRate);
     limiter.prepare (sampleRate);
+    analyzer.prepare (sampleRate);
+    tempoTracker.prepare (sampleRate);
     for (auto& s : strips)
     {
         s.machine->prepare (sampleRate);
@@ -112,6 +114,14 @@ void Engine::reset() noexcept
     for (auto& shifts : livePitchShift)
         shifts.fill (0);
     clockWasRunning = false;
+    analyzer.reset();
+    tempoTracker.reset();
+    numGenerated = phraseLength = 0;
+    silentBeats = lockPhase = 0.0;
+    answerUntil = -1.0;
+    transpose = pendingTranspose = 0;
+    transposeAt = 0.0;
+    spaceLevel = listenLevel = 0.0f;
 
     numTriggers = 0;
     ownBeat = 0.0;
@@ -161,6 +171,11 @@ void Engine::updateControls (const Settings& settings, int c, double atBeat) noe
     m.resonance = p (paramResonance);
     m.envMod = p (paramEnvMod);
     m.samplesPerBeat = samplesPerBeat;
+
+    // Funny mode's energy: the louder you play, the more the filters open.
+    const bool reacting = roleOf (c) == Role::acid || roleOf (c) == Role::bass || roleOf (c) == Role::pad;
+    if (settings.funny.on && settings.funny.energy > 0.0f && reacting)
+        m.cutoff = std::clamp (m.cutoff * std::exp2 (3.0f * settings.funny.energy * listenLevel), 20.0f, 20000.0f);
 
     s.cutoffTarget = m.cutoff;
     s.resonance = m.resonance;
@@ -283,6 +298,9 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
     float* dr = (own ? out.right[(size_t) c] : out.mainRight) + start;
     const bool sending = ! own && (s.delaySendTarget > 0.0f || s.delaySend > 0.0f || s.reverbSendTarget > 0.0f || s.reverbSend > 0.0f);
     const bool ducking = s.duckTarget > 0.0f || s.duck > 0.0f;
+    const auto role = roleOf (c);
+    const float space = settings.funny.on && (role == Role::acid || role == Role::bass || role == Role::pad) ? settings.funny.space : 0.0f;
+    const float* spaceEnv = spaceEnvelope.data() + start;
     float* delayLeft = delayBus.input (0) + start;
     float* delayRight = delayBus.input (1) + start;
     float* reverbLeft = reverbBus.input (0) + start;
@@ -320,6 +338,12 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
         {
             s.duck += (s.duckTarget - s.duck) * smooth;
             const float g = 1.0f - s.duck * duckEnv[i];
+            l *= g;
+            r *= g;
+        }
+        if (space > 0.0f)
+        {
+            const float g = 1.0f - 0.8f * space * spaceEnv[i];
             l *= g;
             r *= g;
         }
@@ -410,6 +434,168 @@ void Engine::recordNoteOff (int c, int number, double atBeat) noexcept
             open.channel = -1;
             return;
         }
+}
+
+//==============================================================================
+void Engine::listen (const Settings& settings, int n, bool running, bool own, double start) noexcept
+{
+    // What comes in: level, note starts, pitch, key, tempo.
+    float mono[maxChunk];
+    if (hasInput)
+        for (int i = 0; i < n; ++i)
+            mono[i] = 0.5f * (input[0][(size_t) i] + input[1][(size_t) i]);
+    analyzer.process (hasInput ? mono : nullptr, n);
+    for (int h = 0; h < analyzer.getNumHops(); ++h)
+        tempoTracker.add (analyzer.getHopStrength (h));
+
+    const auto& funny = settings.funny;
+    const double end = start + n / samplesPerBeat;
+    const bool ownLocked = own && settings.tempoLock;
+    for (int k = 0; k < analyzer.getNumOnsets(); ++k)
+    {
+        const double heardAt = start + analyzer.getOnset (k) / samplesPerBeat;
+
+        // The tempo lock: note starts near a beat pull the own clock's phase towards them.
+        if (ownLocked)
+        {
+            const double error = heardAt - std::round (heardAt);
+            if (std::abs (error) < 0.2)
+                lockPhase = 0.7 * lockPhase + 0.3 * error;
+        }
+
+        // Hits: the perc plays on the next sixteenth.
+        if (funny.on && running && funny.hits > 0.0f)
+        {
+            const double at = (std::floor (heardAt * 4.0 + 1.0e-6) + 1.0) / 4.0;
+            const float velocity = std::clamp (funny.hits * (0.5f + 0.5f * analyzer.getLevel()), 0.05f, 1.0f);
+            schedule ({ at, 3, defaultNote (3), velocity, true });
+            schedule ({ at + 0.125, 3, defaultNote (3), 0.0f, false });
+        }
+    }
+    heardOnsets.fetch_add ((std::uint32_t) analyzer.getNumOnsets(), std::memory_order_relaxed);
+
+    // Echo: remember the phrase, and answer it on the next bar once you stop for half a bar.
+    if (funny.on && funny.echo && running)
+    {
+        if (analyzer.noteStarted() && phraseLength < (int) phrase.size())
+            phrase[(size_t) phraseLength++] = { analyzer.getNote(), end };
+        silentBeats = analyzer.isPlaying() ? 0.0 : silentBeats + n / samplesPerBeat;
+        if (phraseLength > 0 && silentBeats >= 2.0)
+        {
+            const double bar = std::ceil (end / 4.0 - 1.0e-9) * 4.0;
+            const int shift = 12 * (int) std::lround ((57 - phrase[0].note) / 12.0);   // into the acid line's range
+            for (int i = 0; i < phraseLength; ++i)
+            {
+                const double at = bar + std::round ((phrase[(size_t) i].beat - phrase[0].beat) * 4.0) / 4.0;
+                if (at >= bar + 8.0)
+                    break;
+                const int note = std::clamp (phrase[(size_t) i].note + shift, 24, 96);
+                schedule ({ at, 4, note, 0.8f, true });
+                schedule ({ at + 0.2, 4, note, 0.0f, false });
+                answerUntil = at + 0.25;
+            }
+            phraseLength = 0;
+        }
+    }
+    else
+    {
+        phraseLength = 0;
+        silentBeats = 0.0;
+    }
+
+    // Key follow: from the next bar line, the pitched tracks move to the key you play.
+    if (funny.on && funny.followKey && running)
+    {
+        if (std::floor (end / 4.0) > std::floor (start / 4.0) && analyzer.getKeyConfidence() > 0.4f)
+        {
+            int interval = ((analyzer.getKeyRoot() - settings.scaleRoot) % 12 + 12) % 12;
+            if (interval > 6)
+                interval -= 12;
+            pendingTranspose = interval;
+            transposeAt = std::floor (end / 4.0) * 4.0;
+        }
+    }
+    else
+    {
+        transpose = pendingTranspose = 0;
+    }
+
+    // Energy and space follow how loud you play.
+    listenLevel = funny.on ? analyzer.getLevel() : 0.0f;
+    const float target = funny.on && analyzer.isPlaying() ? 1.0f : 0.0f;
+    const float rise = 1.0f - synth::lagFactor (0.05, sampleRate), fall = 1.0f - synth::lagFactor (0.4, sampleRate);
+    for (int i = 0; i < n; ++i)
+    {
+        spaceLevel += (target - spaceLevel) * (target > spaceLevel ? rise : fall);
+        spaceEnvelope[(size_t) i] = spaceLevel;
+    }
+
+    heardLevel.store (analyzer.getLevel(), std::memory_order_relaxed);
+    heardPlaying.store (analyzer.isPlaying(), std::memory_order_relaxed);
+    heardNote.store (analyzer.getNote(), std::memory_order_relaxed);
+    heardPitch.store (analyzer.getPitch(), std::memory_order_relaxed);
+    heardConfidence.store (analyzer.getPitchConfidence(), std::memory_order_relaxed);
+    heardKey.store (analyzer.getKeyRoot(), std::memory_order_relaxed);
+    heardMinor.store (analyzer.isKeyMinor(), std::memory_order_relaxed);
+    heardKeyConfidence.store (analyzer.getKeyConfidence(), std::memory_order_relaxed);
+    heardTempo.store (tempoTracker.getBpm(), std::memory_order_relaxed);
+    heardTempoConfidence.store (tempoTracker.getConfidence(), std::memory_order_relaxed);
+    heardTranspose.store (pendingTranspose, std::memory_order_relaxed);
+    heardAnswering.store (running && answerUntil > start, std::memory_order_relaxed);
+    for (int i = 0; i < 12; ++i)
+        heardChroma[(size_t) i].store (analyzer.getChroma()[(size_t) i], std::memory_order_relaxed);
+}
+
+void Engine::schedule (const Generated& g) noexcept
+{
+    if (numGenerated < (int) generated.size())
+        generated[(size_t) numGenerated++] = g;
+}
+
+int Engine::collectGenerated (Note* out, int max, int n, bool running, double start) noexcept
+{
+    const double end = start + n / samplesPerBeat;
+    int count = 0;
+    for (int i = 0; i < numGenerated;)
+    {
+        const auto g = generated[(size_t) i];
+        const bool due = running ? g.beat < end : ! g.on;   // with the clock stopped: only the note-offs, now
+        if (! running && g.on)
+        {
+            generated[(size_t) i] = generated[(size_t) --numGenerated];
+            continue;
+        }
+        if (due && count < max)
+        {
+            const int offset = running ? std::clamp ((int) std::ceil ((g.beat - start) * samplesPerBeat - 1.0e-6), 0, n - 1) : 0;
+            out[count++] = { offset, g.note, g.on ? g.velocity : 0.0f, g.on, g.channel, true };
+            generated[(size_t) i] = generated[(size_t) --numGenerated];
+            continue;
+        }
+        ++i;
+    }
+    return count;
+}
+
+Listening Engine::getListening() const noexcept
+{
+    Listening l;
+    l.level = heardLevel.load (std::memory_order_relaxed);
+    l.playing = heardPlaying.load (std::memory_order_relaxed);
+    l.note = heardNote.load (std::memory_order_relaxed);
+    l.pitch = heardPitch.load (std::memory_order_relaxed);
+    l.confidence = heardConfidence.load (std::memory_order_relaxed);
+    l.keyRoot = heardKey.load (std::memory_order_relaxed);
+    l.keyMinor = heardMinor.load (std::memory_order_relaxed);
+    l.keyConfidence = heardKeyConfidence.load (std::memory_order_relaxed);
+    l.tempo = heardTempo.load (std::memory_order_relaxed);
+    l.tempoConfidence = heardTempoConfidence.load (std::memory_order_relaxed);
+    l.transpose = heardTranspose.load (std::memory_order_relaxed);
+    l.answering = heardAnswering.load (std::memory_order_relaxed);
+    l.onsets = heardOnsets.load (std::memory_order_relaxed);
+    for (int i = 0; i < 12; ++i)
+        l.chroma[(size_t) i] = heardChroma[(size_t) i].load (std::memory_order_relaxed);
+    return l;
 }
 
 //==============================================================================
@@ -512,6 +698,8 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
     {
         running = own = true;
         bpm = settings.ownTempo;
+        if (settings.tempoLock && tempoTracker.getBpm() > 0.0 && tempoTracker.getConfidence() > 0.25f)
+            bpm = tempoTracker.getBpm() * (1.0 - std::clamp (0.25 * lockPhase, -0.04, 0.04));   // nudged towards the beats heard
         start = ownBeat;
     }
     else
@@ -529,6 +717,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
     blockBeat = running ? start : (double) sampleCount / samplesPerBeat; // LFOs run on even when the clock does not
     clockRunning.store (running, std::memory_order_relaxed);
     ownClockRunning.store (own, std::memory_order_relaxed);
+    clockBpm.store (bpm, std::memory_order_relaxed);
     if (running)
         beat.store (start, std::memory_order_relaxed);
     if (own)
@@ -567,6 +756,10 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
         hasInput = false;
     }
 
+    listen (settings, numSamples, running, own, start);
+    if (! (own && settings.tempoLock))
+        lockPhase = 0.0;
+
     // 3. Clear every output, and hand the sampler its sample.
     const auto clear = [numSamples] (float* p) { if (p != nullptr) std::memset (p, 0, sizeof (float) * (size_t) numSamples); };
     clear (out.mainLeft);
@@ -586,11 +779,23 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
                             ? sequencer.process (*bank, requestedPattern, running, start, bpm, numSamples, events.data(), (int) events.size())
                             : 0;
 
-    // 5. Play the sequencer's and the MIDI notes in time order, rendering the audio in between.
-    int position = 0, ei = 0, ni = 0;
-    while (ei < numEvents || ni < numNotes)
+    // 5. Play the sequencer's, the MIDI and funny mode's notes in time order, rendering the audio in between.
+    int numMerged = 0;
+    for (int i = 0; i < numNotes && numMerged < (int) merged.size(); ++i)
     {
-        const int noteOffset = ni < numNotes ? std::clamp (notes[ni].sampleOffset - noteBase, 0, numSamples - 1) : numSamples;
+        auto copy = notes[i];
+        copy.sampleOffset = std::clamp (copy.sampleOffset - noteBase, 0, numSamples - 1);
+        merged[(size_t) numMerged++] = copy;
+    }
+    numMerged += collectGenerated (merged.data() + numMerged, (int) merged.size() - numMerged, numSamples, running, start);
+    for (int i = 1; i < numMerged; ++i)   // (insertion sort: stable, no allocation)
+        for (int j = i; j > 0 && merged[(size_t) j - 1].sampleOffset > merged[(size_t) j].sampleOffset; --j)
+            std::swap (merged[(size_t) j - 1], merged[(size_t) j]);
+
+    int position = 0, ei = 0, ni = 0;
+    while (ei < numEvents || ni < numMerged)
+    {
+        const int noteOffset = ni < numMerged ? merged[(size_t) ni].sampleOffset : numSamples;
         const bool takeEvent = ei < numEvents && events[(size_t) ei].sampleOffset <= noteOffset;
         const int offset = takeEvent ? events[(size_t) ei].sampleOffset : noteOffset;
 
@@ -607,8 +812,12 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
             if (e.on)
             {
                 locks[(size_t) c] = e.locks;
+                if (beatAt (offset) >= transposeAt - 1.0e-9)
+                    transpose = pendingTranspose;
+                const bool follows = settings.funny.on && settings.funny.followKey
+                                     && (roleOf (c) == Role::acid || roleOf (c) == Role::bass || roleOf (c) == Role::pad);
                 NoteStart note;
-                note.note = e.note;
+                note.note = std::clamp (e.note + (follows ? transpose : 0), 0, 127);
                 note.velocity = e.velocity;
                 note.accent = e.accent;
                 note.legato = slideNext[(size_t) c];
@@ -616,7 +825,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
                 slideNext[(size_t) c] = e.slide;
                 startNote (settings, c, note, beatAt (offset));
                 if (isHeard (settings, c))
-                    addTrigger (offset, c, e.note, e.velocity, true);
+                    addTrigger (offset, c, note.note, e.velocity, true);
             }
             else
             {
@@ -625,7 +834,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
         }
         else
         {
-            const auto& n = notes[ni++];
+            const auto& n = merged[(size_t) ni++];
             auto target = noteTarget (n.number, n.velocity);
             if (n.channel >= 0 && n.channel < activeChannels)
                 target = { n.channel, n.number, -1 };
@@ -651,14 +860,14 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
                     startNote (settings, c, note, beatAt (offset));
                     if (isHeard (settings, c))
                         addTrigger (offset, c, n.number, n.velocity, false);
-                    if (c == target.channel && running)
+                    if (c == target.channel && running && ! n.fromFunny)
                         recordNoteOn (settings, bank, c, key, pitch, n.velocity, beatAt (offset));
                 }
                 else
                 {
                     heldLive[(size_t) c] = std::max (0, heldLive[(size_t) c] - 1);
                     endNote (c, 0, target.pitch + shift);
-                    if (c == target.channel)
+                    if (c == target.channel && ! n.fromFunny)
                         recordNoteOff (c, key, beatAt (offset));
                 }
             }

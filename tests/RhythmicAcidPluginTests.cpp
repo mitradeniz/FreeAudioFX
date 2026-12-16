@@ -153,8 +153,8 @@ void testLayout()
             allThere = allThere && p.getParameters().getParameter (RhythmicAcidProcessor::paramId (c, k)) != nullptr;
     for (const auto* id : RhythmicAcidProcessor::mixIds)
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 335,
-           "335 parameters: 23 sound settings, mute, output and solo for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live");
+    check (allThere && p.getParameters().processor.getParameters().size() == 342,
+           "342 parameters: 23 sound settings, mute, output and solo for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode");
 
     // The mix's defaults reach the engine as its own defaults.
     {
@@ -679,6 +679,27 @@ void testMix()
     }
 }
 
+void testFunny()
+{
+    section ("Rhythmic Acid plugin: funny mode");
+
+    // Hits through the plugin: a note on the sidechain plays the perc on the next sixteenth.
+    RhythmicAcidProcessor p;
+    p.editPattern (0, [] (oap::groovebox::Pattern& pt) { pt.clear(); });
+    setParameter (p, "funny", 1.0f);
+    setParameter (p, "funny_hits", 100.0f);
+    const auto before = p.getTriggerCount (3);
+    Rig rig (p);
+    rig.run (0.5, [] (std::int64_t i)
+    {
+        const double t = (double) i / 48000.0 - 0.3;
+        return t < 0.0 ? 0.0f : (float) (0.3 * std::exp (-8.0 * t) * std::sin (2.0 * 3.141592653589793 * 196.0 * t));
+    });
+    const auto heard = p.getListening();
+    check (p.getTriggerCount (3) == before + 1 && heard.onsets == 1 && heard.note == 55,
+           "a note on the sidechain is heard (G3) and plays the perc once");
+}
+
 void testEditor()
 {
     section ("Rhythmic Acid plugin: editor");
@@ -743,6 +764,7 @@ void runRhythmicAcidPluginTests()
     testSampler();
     testMix();
     testLive();
+    testFunny();
     testPatterns();
     testPatternState();
     testEditor();

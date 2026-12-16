@@ -307,6 +307,25 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
         layout.add (std::move (live));
     }
 
+    // Funny mode and the tempo lock (phase 6)
+    {
+        const auto percent = [] (const char* id, const char* name)
+        {
+            return std::make_unique<juce::AudioParameterFloat> (
+                juce::ParameterID { id, 6 }, name, juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 0.0f,
+                juce::AudioParameterFloatAttributes().withLabel ("%").withStringFromValueFunction (percentText));
+        };
+        auto funny = std::make_unique<juce::AudioProcessorParameterGroup> ("funny", "Funny Mode", "|");
+        funny->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "funny", 6 }, "Funny Mode", false));
+        funny->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "funny_key", 6 }, "Key Follow", true));
+        funny->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "funny_echo", 6 }, "Echo", true));
+        funny->addChild (percent ("funny_hits", "Hits"));
+        funny->addChild (percent ("funny_energy", "Energy"));
+        funny->addChild (percent ("funny_space", "Space"));
+        funny->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "tempo_lock", 6 }, "Tempo Lock", false));
+        layout.add (std::move (funny));
+    }
+
     return layout;
 }
 
@@ -333,6 +352,11 @@ RhythmicAcidProcessor::RhythmicAcidProcessor()
     scaleLock = parameters.getRawParameterValue ("scale_lock");
     scaleRoot = parameters.getRawParameterValue ("scale_root");
     scaleChoice = parameters.getRawParameterValue ("scale");
+    {
+        const char* ids[] = { "funny", "funny_key", "funny_echo", "funny_hits", "funny_energy", "funny_space", "tempo_lock" };
+        for (size_t i = 0; i < funnyParameters.size(); ++i)
+            funnyParameters[i] = parameters.getRawParameterValue (ids[i]);
+    }
     tempo = parameters.getRawParameterValue ("tempo");
     patternChoice = parameters.getRawParameterValue ("pattern");
 
@@ -626,6 +650,14 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
     s.scaleLock = scaleLock->load() > 0.5f;
     s.scaleRoot = juce::roundToInt (scaleRoot->load());
     s.scale = juce::roundToInt (scaleChoice->load());
+
+    s.funny.on = funnyParameters[0]->load() > 0.5f;
+    s.funny.followKey = funnyParameters[1]->load() > 0.5f;
+    s.funny.echo = funnyParameters[2]->load() > 0.5f;
+    s.funny.hits = funnyParameters[3]->load() / 100.0f;
+    s.funny.energy = funnyParameters[4]->load() / 100.0f;
+    s.funny.space = funnyParameters[5]->load() / 100.0f;
+    s.tempoLock = funnyParameters[6]->load() > 0.5f;
 
     s.master = gainOf (masterLevel->load());
     s.ownClock = ownClock.load();

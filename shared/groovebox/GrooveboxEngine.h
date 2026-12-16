@@ -23,6 +23,7 @@
 
 #include "Channels.h"
 #include "Machines.h"
+#include "Listen.h"
 #include "Live.h"
 #include "Mix.h"
 #include "Pattern.h"
@@ -52,6 +53,17 @@ struct ChannelSettings
     ChannelSettings() { for (int p = 0; p < numParams; ++p) params[(std::size_t) p] = defaultValue (p); }
 };
 
+/** Funny mode: how Rhythmic Acid reacts to the instrument on the sidechain input. */
+struct FunnySettings
+{
+    bool on = false;
+    bool followKey = false;    // the acid line, bass and pad move to the key you play, on the next bar
+    bool echo = false;         // when you stop, the acid line answers with what you just played
+    float hits = 0.0f;         // your note starts play the perc, on the next sixteenth (how loud)
+    float energy = 0.0f;       // how loud you play opens the acid's, bass's and pad's filters
+    float space = 0.0f;        // while you play, the acid line, bass and pad make room
+};
+
 struct Settings
 {
     Settings()
@@ -75,6 +87,27 @@ struct Settings
     float quantize = 1.0f;     // how far recorded notes move onto the grid (0: as played)
     bool scaleLock = false;    // live notes on the pitched channels snap to the scale
     int scaleRoot = 0, scale = 1;
+
+    FunnySettings funny;
+    bool tempoLock = false;    // the own clock follows the tempo heard on the sidechain input
+};
+
+/** What the engine hears on the sidechain input (for the panel). */
+struct Listening
+{
+    float level = 0.0f;
+    bool playing = false;
+    int note = -1;
+    float pitch = 0.0f, confidence = 0.0f;
+    int keyRoot = 9;
+    bool keyMinor = true;
+    float keyConfidence = 0.0f;
+    std::array<float, 12> chroma {};
+    double tempo = 0.0;
+    float tempoConfidence = 0.0f;
+    int transpose = 0;           // what key follow does now
+    bool answering = false;      // the echo is playing
+    std::uint32_t onsets = 0;    // counts up on every note start heard
 };
 
 /** The host's transport for one block. */
@@ -93,6 +126,7 @@ struct Note
     float velocity = 0.8f;     // 0..1
     bool on = true;
     int channel = -1;          // -1: the key zones choose; else this channel plays it at `number`
+    bool fromFunny = false;    // played by funny mode (never recorded)
 };
 
 /** A sound the engine started in the last block. */
@@ -171,6 +205,11 @@ public:
     double getLearnedOffset() const noexcept { return learnedOffset.load (std::memory_order_relaxed); }
     int getLearnedHits() const noexcept      { return learnedHits.load (std::memory_order_relaxed); }
 
+    /** What the engine hears on the sidechain input (from any thread). */
+    Listening getListening() const noexcept;
+    /** The tempo the clock ran at in the last block. */
+    double getClockBpm() const noexcept { return clockBpm.load (std::memory_order_relaxed); }
+
     /** Arm and collect recordings on the message thread; the engine feeds it. */
     Recorder& getRecorder() noexcept { return recorder; }
 
@@ -248,6 +287,41 @@ private:
     std::atomic<double> learnedOffset { 0.0 };
     std::atomic<int> learnedHits { 0 };
     bool clockWasRunning = false;
+
+    // Funny mode and the tempo lock
+    struct Generated
+    {
+        double beat = 0.0;
+        int channel = 0, note = 60;
+        float velocity = 0.8f;
+        bool on = true;
+    };
+    struct Heard
+    {
+        int note = 60;
+        double beat = 0.0;
+    };
+    void listen (const Settings&, int numSamples, bool running, bool own, double start) noexcept;
+    void schedule (const Generated&) noexcept;
+    int collectGenerated (Note* out, int max, int numSamples, bool running, double start) noexcept;
+    InputAnalyzer analyzer;
+    TempoTracker tempoTracker;
+    std::array<Generated, 128> generated {};
+    int numGenerated = 0;
+    std::array<Heard, 16> phrase {};
+    int phraseLength = 0;
+    double silentBeats = 0.0, lockPhase = 0.0, answerUntil = -1.0;
+    int transpose = 0, pendingTranspose = 0;
+    double transposeAt = 0.0;
+    std::array<float, maxChunk> spaceEnvelope {};
+    float spaceLevel = 0.0f, listenLevel = 0.0f;
+    std::array<Note, maxNotesPerBlock + 128> merged {};
+    std::atomic<float> heardLevel { 0.0f }, heardPitch { 0.0f }, heardConfidence { 0.0f }, heardKeyConfidence { 0.0f }, heardTempoConfidence { 0.0f };
+    std::atomic<int> heardNote { -1 }, heardKey { 9 }, heardTranspose { 0 };
+    std::atomic<bool> heardPlaying { false }, heardMinor { true }, heardAnswering { false };
+    std::atomic<double> heardTempo { 0.0 }, clockBpm { 120.0 };
+    std::array<std::atomic<float>, 12> heardChroma {};
+    std::atomic<std::uint32_t> heardOnsets { 0 };
 
     std::array<std::atomic<std::uint32_t>, maxChannels> triggerCounts;
     std::atomic<float> sidechainPeak { 0.0f };
