@@ -326,6 +326,23 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   ticks keep coming, overrides the host's tempo and position in
   `readTiming()`. MIDI thru is copied before the buffer is cleared and added
   back after the plugin's own MIDI.
+- **Looping and the timing help:** `PerformFx` keeps ten seconds of the
+  main mix; a *repeat* loops the stretch (beat, half bar, bar) before the
+  one the clock is in, read from the place the clock has reached, and
+  freezes the history while it plays so a long hold never overwrites it.
+  The timing help (`Engine::helpTiming`) measures every live note-on against
+  the steps around it (swing included); one that comes up to
+  `timingWindow` early is recorded at once (where it was played) but heard
+  on its step: inserted into the piece's notes in time order, or scheduled
+  like funny mode's notes when its step lies in a later piece, and its
+  note-off moves by as much. The audio looper is the Looper plugin's
+  `LooperEngine`, owned by the processor: it runs after the engine on the
+  main mix (in place, *Mix*) or on a copy of the sidechain made before the
+  engine writes the outputs (*Input*, added to the mix), with the
+  groovebox's clock as its timing; it only runs once it has been switched
+  on, its memory is serviced by the timer, and its switches come from the
+  panel through a FIFO. Recording keeps a copy of the pattern its take
+  starts writing into, for UNDO (swapped back and forth).
 - **MIDI learn:** the audio thread passes controller messages through a FIFO;
   the timer binds the next one to the parameter being learned and moves
   bound parameters with `setValueNotifyingHost`. Bindings, the key map
@@ -334,7 +351,10 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   write and read that state as a file.
 - **`RhythmicAcidPanel`** is the working panel (1200x900): it keeps a copy of
   the pattern it edits and refreshes it 30 times a second, and never touches
-  the engine. **`RhythmicAcidEditor`** is the plugin window around it: it
+  the engine. It shows one middle page (SOUND in four pages of knobs, STEP,
+  TRACK) and one strip at a time; the screen is painted from the processor's
+  getters (transport, loop status, timing report), and the eyes are updated
+  by the same timer. **`RhythmicAcidEditor`** is the plugin window around it: it
   scales the panel with a transform to the window's size (fixed aspect ratio,
   resizable from the corner). The panel listens to its children's mouse
   events to offer MIDI learn on right-click, using a map from each control to
@@ -419,7 +439,9 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   boundaries, scenes and the crossfader, stutter repeating exactly, tape
   stop, the DJ filter, build-up, random lines in key, and saving format 2 as
   well as reading format 1; note-ons and note-offs listed for MIDI out with
-  matching notes, outside-only channels, CV pitch and gate).
+  matching notes, outside-only channels, CV pitch and gate; the repeat in
+  time and letting go; the timing help within and across blocks, its
+  readout, and notes too early or late for it).
   `oap_dsp_tests --only groovebox` runs just these.
 
 `oap_plugin_tests` (`PluginTests.cpp`) tests the plugin layer: it runs the
@@ -438,8 +460,11 @@ resampling, slices to steps), the mix (solo, the input channel), the key map
 and keys for a channel, live recording into the bank, MIDI learn, project
 files, funny mode hearing the sidechain, scenes, random tracks and the song
 in the project, outside gear (MIDI thru, clock out on its samples, an outside
-clock running the sequencer, CV on channel 12, outside-only channels), and
-the editor (`oap_plugin_tests --only rhythmicacid`).
+clock running the sequencer, CV on channel 12, outside-only channels),
+looping (a bar of the mix recorded from the bar line and played with every
+channel muted, the input looped, the loop to the sampler, REC starting the
+clock and UNDO), the timing help, and the editor with its keys
+(`oap_plugin_tests --only rhythmicacid`).
 
 Run them after every change to the DSP or to a processor. For host-level testing,
 [pluginval](https://github.com/Tracktion/pluginval) is recommended:

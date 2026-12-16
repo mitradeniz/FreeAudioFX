@@ -54,13 +54,15 @@ Every plugin is separate, so you can mix them freely: pedals into an amp, the Lo
 #### OAP Rhythmic Acid: a groovebox for acid, rave and sci-fi
 
 <p align="center">
-  <img src="docs/assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid: patterns, eleven channels, the step sequencer, the step's parameter locks, the sound settings and the bottom strip">
+  <img src="docs/assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid: eyes in the corners, PLAY, REC and LOOP, a screen with the state of everything, the patterns, eleven channels, the step sequencer, a page of knobs and the keyboard">
 </p>
 
-Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driven by a step sequencer. Put it on a MIDI track, press play, and start turning knobs.
+Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driven by a step sequencer. Put it on a MIDI track, press play, and start turning knobs. A small screen shows what is going on, and two pairs of eyes in the corners keep an eye on you.
 
 - **11 channels:** kick, snare, hats, perc, acid, bass, pad, sampler, RAVE (hoover, stabs, piano, organ), SCI-FI (ring mod, lasers) and SPACE (brass, strings, choir, vocoder).
 - **A sequencer for live playing:** parameter locks per step, trig conditions and fills, scenes with a crossfader, song mode, stutter and tape stop.
+- **Looping, from the keyboard:** **Return** records what you play into the looping pattern (**R** undoes it), **Q** loops the mix or your guitar in bars, and held keys repeat the last beat, half bar or bar.
+- **Timing help:** notes you play a little early land on the beat, and the screen shows how early or late you were, in ms.
 - **Funny mode:** it listens to your guitar and answers: follows your key and tempo, echoes your phrases.
 - **Mix and routing:** delay and reverb sends, sidechain ducking, an insert effect per channel, 13 outputs, MIDI out, MIDI clock and CV/gate.
 
@@ -745,7 +747,7 @@ flowchart LR
 - **Low latency:** 6 samples for the amps, up to about 1 ms for the oversampled drive pedals, always reported to your DAW for compensation.
 - **Light on the CPU** (one core at 48 kHz, measured on an x86 machine): amps 1.5-5 %, effect amps 2-8 %, pedals 0.05-3.5 %.
 - **A looper that never makes the audio wait:** the loop's memory is prepared ahead of the recording by another thread, undo copies only what an overdub touches, and saving, loading and resizing the loop talk to the audio thread without locks.
-- **Tested:** about 1,900 automated checks. DSP: stability at 44.1-192 kHz with random automation, silence, aliasing, levels, impulse responses, every effect amp knob. Looper: sample-exact playback, undo, tempo sync, the auto loop and the rhythms, and other threads working on the loop while audio runs (also under thread and memory sanitizers). Rhythmic Acid: notes on the exact sample at any buffer size, every machine, the mix, live recording, MIDI and clock. Plugin layer: the Looper's and Rhythmic Acid's session state, audio files, host tempo, MIDI and mapped switches. And every plugin passes [pluginval](https://github.com/Tracktion/pluginval) at its strictest level.
+- **Tested:** about 1,900 automated checks. DSP: stability at 44.1-192 kHz with random automation, silence, aliasing, levels, impulse responses, every effect amp knob. Looper: sample-exact playback, undo, tempo sync, the auto loop and the rhythms, and other threads working on the loop while audio runs (also under thread and memory sanitizers). Rhythmic Acid: notes on the exact sample at any buffer size, every machine, the mix, live recording, the timing help, repeats, the looper, MIDI and clock. Plugin layer: the Looper's and Rhythmic Acid's session state, audio files, host tempo, MIDI and mapped switches. And every plugin passes [pluginval](https://github.com/Tracktion/pluginval) at its strictest level.
 
 Want to dig deeper? 📚 [Plugin manuals](docs/plugins/) · [Using the plugins in your DAW](docs/DAWS.md) · [Building on every platform](docs/BUILDING.md) · [Developer guide](docs/DEVELOPMENT.md)
 
@@ -792,7 +794,7 @@ Python is used only for side jobs such as generating the README artwork, never i
 - [x] 21 effect amps.
 - [x] Artwork for every amp, with ornaments around the controls.
 - [x] Looper: overdub with undo, tempo sync, and loops saved with the project.
-- [x] Rhythmic Acid, a groovebox: sequencer, 11 sound machines, sampler, mix, live playing, funny mode, MIDI clock and CV (in development, DAW testing next).
+- [x] Rhythmic Acid, a groovebox: sequencer, 11 sound machines, sampler, mix, live playing, looping, timing help, funny mode, MIDI clock and CV (in development, DAW testing next).
 - [ ] Hands-on testing in Ableton Live (incl. Lite), Logic Pro, GarageBand, REAPER, FL Studio, Cubase, Studio One and Bitwig on macOS and Windows, and REAPER/Bitwig/Ardour on Linux.
 - [ ] Presets and an input level meter.
 - [ ] Pro Tools (AAX) and CLAP builds.

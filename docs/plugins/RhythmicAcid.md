@@ -1,6 +1,6 @@
 # OAP Rhythmic Acid (in development)
 
-<p align="center"><img src="../assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid's working panel: the 16 patterns, eight channels with their outputs, the step sequencer with an acid line, the step inspector with parameter locks, the acid channel's sound settings, and the sampler with a breakbeat cut into 16 slices"></p>
+<p align="center"><img src="../assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid's panel: eyes in the top corners, the transport with PLAY, REC and LOOP, the screen with the pattern, tempo, position, what each channel plays, the loop and the timing, the 16 patterns, the channels, the step sequencer with an acid line, the acid's SYNTH knobs and the PLAY strip with the keyboard"></p>
 
 Rhythmic Acid will be the collection's groovebox: a sequencer, drum machines,
 an acid line, a bass, a space pad and a sampler in one instrument, made for
@@ -21,7 +21,10 @@ mode**).
 > with chord memory), phase 9 the **SCI-FI** channel (ring modulator, sample
 > and hold, laser, metal), phase 10 the **SPACE** channel (brass, strings,
 > choir, vocoder) and an **insert effect** on every channel, phase 11
-> **outside gear** (MIDI out and thru, MIDI clock in and out, CV and gate).
+> **outside gear** (MIDI out and thru, MIDI clock in and out, CV and gate),
+> phase 12 **looping** (one-key recording into the pattern, an audio
+> looper, beat repeat), the **timing help** and a simpler panel with a
+> screen.
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
@@ -34,6 +37,7 @@ mode**).
 - [MIDI learn and projects](#midi-learn-and-projects)
 - [Funny mode and the tempo lock](#funny-mode-and-the-tempo-lock)
 - [Performing](#performing)
+- [Looping](#looping)
 - [Outside gear](#outside-gear)
 - [Notes and keys](#notes-and-keys)
 - [Testing it in your DAW](#testing-it-in-your-daw)
@@ -56,7 +60,7 @@ routing, automation and patterns:
   Mute, Output, Solo and Outside Only; then Master Level, Tempo (the tempo of the own clock
   when the DAW gives none), **Pattern**, the mix's 15 settings, Record,
   Quantize, Scale Lock, Scale Root and Scale, funny mode's 7, the 12 of
-  performing and the 6 of outside gear. Every one
+  performing, the 6 of outside gear and the 6 of looping. Every one
   can be automated, and every sound setting can also be locked on a step
   (a single snare hit into the reverb, say).
 - **Patterns** are saved with your project, and so is the **sample** (as
@@ -177,7 +181,7 @@ collection's own pedals and run 100 % wet:
 - **Reverb:** *Room*, *Hall*, *Plate*, *Spring* or *Shimmer* (a tail that
   rises an octave). **Decay** and **Tone**.
 
-A channel's **Delay** and **Reverb** knobs (in SOUND) set how much it sends.
+A channel's **Delay** and **Reverb** knobs (in SOUND > FX) set how much it sends.
 They start at a little delay on the acid line and the perc, and reverb on the
 pad and the snare. A channel on its **own output** is dry: it sends nothing,
 so you can add your DAW's effects to it instead.
@@ -201,20 +205,26 @@ The effects rest when nothing has reached them for a second, and they wake
 on the very sample that reaches them, so they cost nothing while unused and
 render the same at any buffer size.
 
-<p align="center"><img src="../assets/rhythmic-acid-mix.png" width="100%" alt="Rhythmic Acid with the pad selected (its Delay, Reverb and Duck knobs in SOUND) and the MIX strip: ping-pong delay at a dotted eighth, hall reverb, duck release, compressor, limiter and the input channel"></p>
+<p align="center"><img src="../assets/rhythmic-acid-mix.png" width="100%" alt="Rhythmic Acid with the pad selected (its Delay, Reverb, Duck and insert knobs in SOUND > FX) and the MIX strip: ping-pong delay at a dotted eighth, hall reverb, duck release, compressor, limiter and the input channel"></p>
 
 ## The working panel
 
+From the top: the transport, the screen and the patterns; the channels; the
+sequencer of the selected channel; one page about that channel; and the
+strip for playing. Only one page and one strip show at a time.
+
 | Part | What it does |
 | --- | --- |
-| **Clock and patterns** | **PLAY OWN CLOCK** runs the sequencer without the DAW's transport (standalone app, or DAW stopped). The 16 pattern buttons choose a pattern: the playing one is lit, the next one blinks until the bar ends, the one you edit has a white frame. |
-| **Channels** | A light for each channel when it plays, where it goes (*MAIN*, *OWN OUTPUT*, or *MAIN (OFF)* when the DAW has that output switched off), **OWN**, solo (**S**) and mute (**M**). Click a channel to edit its track. |
-| **Sequencer** | 16 step buttons, and pages 1-8 for longer tracks. Click a step to set or clear it, shift-click to only select it. **LENGTH**, **SPEED**, **CLEAR**, **EUCLID** (pulses, steps, rotation) and **SWING**. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
-| **Step** | The selected step: trig, accent, slide, note, velocity, length, probability, micro timing, retrigs and their rate. Under **PARAMETER LOCKS**, four slots: choose a setting in a slot, then set its value for this step (choose "-" to remove the lock). |
-| **Sound** | All 23 sound settings of the selected channel. |
-| **Bottom strip** | **PLAY** (keyboard, live recording), **FUNNY** (funny mode), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER** (the sample's waveform with its slices, loading, recording), **MIX** (delay, reverb, duck release, compressor, limiter, input channel) and **EXT** (outside gear). |
-| **Header** | **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP** (see [Playing live](#playing-live)). |
-| **Top line** | The host checks: the sidechain level, the last MIDI note in, how many notes went out, whether keys reach the plugin and the last key. **SEND MIDI** sends what the sequencer plays, on MIDI channels 1-11 (one per channel): a shortcut for **MIDI OUT** on *Sequencer* (see [Outside gear](#outside-gear)). |
+| **Transport** | **PLAY** runs the own clock (the standalone app, or with the DAW stopped), **REC** records what you play into the playing pattern (with nothing running, it starts the clock too), **LOOP** is the audio looper's switch (see [Looping](#looping)). Below: the tempo, where the clock comes from (*HOST*, *OWN CLOCK*, *MIDI CLOCK*), the bar and beat. |
+| **Screen** | Everything at a glance: the playing pattern (and the next one), the tempo, bar and beat; a bar for each channel that jumps when it plays (hollow: muted); what runs (PLAY, REC, the loop, a repeat, FILL, the song, funny mode); how early or late your last notes were, in ms; the sidechain input's level and whether the keys reach the panel; the loop's progress. What you just did (REC ON, UNDO ...) shows on it for a moment. |
+| **Patterns** | 16 buttons: the playing one is lit, the next one blinks until the bar ends, the one you edit has a white frame. |
+| **Channels** | A light when the channel plays, solo (**S**) and mute (**M**); *OWN* when it plays on its own output. Click a channel to edit it (or press **1-9**, **0**). |
+| **Sequencer** | 16 steps and pages 1-8 for longer tracks. Click a step to set or clear it, shift-click to edit it in **STEP**. **RANDOM** writes a new line or rhythm, **CLEAR** empties the track. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
+| **SOUND** | The selected channel's sound in four pages of knobs: **SYNTH** (tune, decay, attack, its two own settings, accent, glide, the model), **FILTER** (cutoff, resonance, type, envelope, drive, level, pan), **LFO** (two LFOs) and **FX** (delay and reverb sends, duck, the insert effect, and **OWN OUTPUT**). Double-click a knob to reset it. |
+| **STEP** | The selected step: trig, accent, slide, condition, note, velocity, length, probability, micro timing, retrigs and their rate, and four **PARAMETER LOCKS** (choose a setting, then its value for this step). |
+| **TRACK** | The track's **LENGTH**, **SPEED** and the pattern's **SWING**, and **EUCLID** (pulses, steps, rotation). |
+| **Strip** | **PLAY** (keyboard, recording, timing help), **LOOP** (the looper, repeats), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER**, **MIX**, **FUNNY** and **EXT** (outside gear and the host checks). |
+| **Header** | **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners two pairs of eyes follow the mouse, look at whichever channel just played, blink, widen on the kick and turn pink while recording. |
 
 ## Playing live
 
@@ -228,10 +238,14 @@ a scale: choose the root and one of 12 scales (Major, Minor, Dorian,
 Phrygian, Lydian, Mixolydian, Harmonic Minor, both pentatonics, Blues,
 Phrygian Dominant). It starts on A Minor, switched off.
 
-**Live recording.** Switch on **REC** and play while the clock runs: every
-note is written into the playing pattern on its channel's track, with its
-velocity and how long you held it. **Quantize** says how far notes move onto
-the grid (100 %: exactly; 0 %: as played, kept as micro timing).
+**Live recording.** Press **REC** (or **Return**) and play: every note is
+written into the playing pattern on its channel's track, with its velocity
+and how long you held it, and the pattern goes on looping, so you can add a
+part on every round. With nothing keeping time, REC also starts the own
+clock: one key, and you are recording into a loop. **UNDO** (or **R**) takes
+back everything since you pressed REC, and pressed again puts it back.
+**Quantize** says how far notes move onto the grid (100 %: exactly; 0 %: as
+played, kept as micro timing).
 
 **Sync mode** is built into recording: Rhythmic Acid learns how early or late
 you tend to play (your habit, plus your system's latency) and takes that off
@@ -240,20 +254,30 @@ shows what it has learned (for example *you play 18 ms late, from 12 notes*).
 Swing is taken into account: a note on the swung place of an off-beat is on
 time.
 
+**The timing help** works while you play along, recording or not: a note you
+play a little before its step (up to 30 ms, set with the slider next to
+**TIMING HELP**) waits for the step and sounds right on it; a note on time or
+late plays at once. It is recorded where you played it, so sync mode still
+learns your timing. The screen shows how early or late every note was, and
+the average (*TIMING 12 ms early, AVG 8 ms early*). Switch it off for notes
+exactly as played.
+
 ### The key map
 
 The computer keyboard plays as before (Live's layout: **A S D F ...** white
 keys, **W E T Y ...** black keys), but now on the selected channel. **Z X C V
 B** play the kick, snare, hats, perc and sampler, **1-9** and **0** select
 the first ten channels,
-**Space** starts the own clock, **Return** switches recording, **N** and
-**M** change the octave.
+**Space** starts the own clock, **Return** switches recording, **R** undoes
+it, **N** and **M** change the octave. **Q** is the loop switch, and the
+keys after **M** repeat while held: **Ö** the last beat, **Ç** the last half
+bar, **.** the last bar (on a US keyboard **,** and **.** / **/**).
 
 - Hold **Tab** (or click **KEY MAP**) to see every key on the control it
   plays, and every MIDI controller (in blue) on the knob it moves.
 - **FULL MAP** opens the whole keyboard (Turkish Q layout). Click a key to
-  change what it does: a note, a pad, selecting a channel, play, record or an
-  octave. **RESET** brings back the default. The key map is saved with the
+  change what it does: a note, a pad, selecting a channel, play, record,
+  undo, an octave, the loop switch or a repeat. **RESET** brings back the default. The key map is saved with the
   project. (On a US keyboard, **;** and **'** play the notes of Ş and İ.)
 
 <p align="center"><img src="../assets/rhythmic-acid-keys.png" width="100%" alt="Rhythmic Acid with the key map shown on top of the panel: keycaps on the keyboard, the channels and the transport buttons, and the PLAY strip with the keyboard, octave, record, quantize and scale lock"></p>
@@ -379,6 +403,32 @@ waits until the project's licence is decided.
 
 <p align="center"><img src="../assets/rhythmic-acid-external.png" width="100%" alt="Rhythmic Acid's EXT strip: the MIDI OUT menu, MIDI THRU, CLOCK OUT and CLOCK IN buttons, the CV channel and scale menus, and an OUTSIDE ONLY button for each of the 11 channels"></p>
 
+## Looping
+
+Three ways to loop, all in the **LOOP** strip and on keys:
+
+- **Into the pattern:** **REC** (see [Playing live](#playing-live)): what you
+  play becomes part of the pattern and loops with it.
+- **The audio looper** records sound. **SOURCE** *Mix* loops Rhythmic Acid's
+  own main mix (then mute the channels, change the pattern and play over it),
+  *Input* loops the sidechain input (your guitar) into the mix. Press
+  **LOOP** (or **Q**): with the clock running it starts on the next bar line
+  and, with a **LENGTH** of 1, 2, 4 or 8 bars, closes by itself and plays; on
+  *Free* (or with no clock) press again to close it. Then each press records
+  another layer on top (overdub). Press twice quickly to stop, hold to undo
+  the last layer; hold it while stopped to clear. **STOP**, **UNDO** and
+  **CLEAR** do the same as buttons, **LEVEL** sets how loud the loop plays,
+  and **TO SAMPLER** makes the loop the sampler's sample (the first 30 s),
+  to slice it and play it from the sequencer. The loop is not saved with the
+  project: send it to the sampler to keep it.
+- **Repeat** (hold **REPEAT BEAT**, **REPEAT 1/2** or **REPEAT BAR**, or
+  **Ö**, **Ç**, **.**): the last beat, half bar or bar of the main mix plays
+  again, at the place in it the clock has reached, so it stays in time; let
+  go and the groove carries on. It is the *Repeat* parameter, so the DAW can
+  automate it.
+
+<p align="center"><img src="../assets/rhythmic-acid-loop.png" width="100%" alt="Rhythmic Acid with a one-bar loop playing: the LOOP strip with the loop switch, stop, undo, clear, to sampler, source, length and level, the three repeat buttons, and the STEP page of the selected step"></p>
+
 ## Notes and keys
 
 MIDI notes play the channels through the default key zones (the same as the
@@ -403,21 +453,21 @@ the DAW.
 ## Testing it in your DAW
 
 1. **Outputs.** Load **OAP Rhythmic Acid** on an instrument (MIDI) track and
-   start the transport: the demo groove plays on that track. Click **OWN**
-   on KICK, then give the kick output a track of its own in your DAW (see the
-   table). The kick should now play only there. Pattern A16 plays every
+   start the transport: the demo groove plays on that track. Click KICK, open
+   **SOUND > FX** and click **OWN OUTPUT**, then give the kick output a track
+   of its own in your DAW (see the table). The kick should now play only there. Pattern A16 plays every
    channel once per bar, which makes each output easy to tell apart.
 2. **Sidechain.** Send an audio track (your guitar, say) to the plugin's
-   sidechain input. The meter should move.
+   sidechain input. The **IN** meter on the screen should move.
 3. **MIDI in.** Play notes from a MIDI keyboard or your DAW's own on-screen or
-   computer keyboard. The MIDI panel shows them.
-4. **MIDI out.** Switch on **SEND MIDI**, take the MIDI coming out of the
+   computer keyboard. The channels light up; the EXT strip shows the last note.
+4. **MIDI out.** In the EXT strip set **MIDI OUT** to *Sequencer*, take the MIDI coming out of the
    Rhythmic Acid track on a second MIDI track, and put any instrument there.
    Then switch on **OUTSIDE ONLY** for ACID in the EXT strip: the acid line
    should now come only from that instrument.
 5. **Computer keyboard.** Click the panel and press keys. Note which ones your
    DAW keeps for itself (Space usually starts the DAW's transport).
-6. **Standalone.** Open the app and click **PLAY OWN CLOCK**. Here the
+6. **Standalone.** Open the app and click **PLAY**. Here the
    computer keyboard always reaches the plugin.
 7. **Sampler.** Drop a WAV file on the panel and play C5-C6. Then send audio
    to the sidechain, choose **REC: 1 BAR**, start the transport and press
@@ -429,7 +479,13 @@ the DAW.
 9. **Funny mode.** Send your guitar to the sidechain, open FUNNY and check
    the note and key it shows. Switch on FUNNY MODE with ECHO, start the
    transport, play a short phrase and stop.
-10. **Outside gear.** Switch on **CLOCK OUT** and let a drum machine or a
+10. **Looping.** Press **Return** with the DAW stopped (the own clock starts)
+    and play a few notes on the keyboard; press **R** to take them back. Then
+    start the DAW, press **Q** and wait: one bar of the groove is recorded from
+    the next bar line and plays on; mute the channels to hear it alone. Hold
+    **.** to repeat the last bar. Play along on the keyboard and watch the
+    timing on the screen.
+11. **Outside gear.** Switch on **CLOCK OUT** and let a drum machine or a
     second app follow it. Then let it send its clock back with **CLOCK IN**
     (and CLOCK OUT off) and check that the tempo shows. With a DC-coupled
     interface, choose a channel under **CV** and send the *Channel 12* output
@@ -462,3 +518,4 @@ results decide how the finished panel and routing will work.
 | 9 | SCI-FI: ring modulator, sample and hold, laser, metallic FM (done) |
 | 10 | SPACE: brass, strings, choir, vocoder; an insert effect on every channel (done) |
 | 11 | External gear: MIDI out and thru, MIDI clock in and out, CV/gate, channels for outside gear only (done; Ableton Link waits for the licence decision) |
+| 12 | Looping: one-key recording into the pattern with undo, an audio looper (mix or input), beat repeat; the timing help; a simpler panel with a screen, pages and eyes (done) |
