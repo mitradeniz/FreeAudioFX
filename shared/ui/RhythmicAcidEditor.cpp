@@ -88,13 +88,318 @@ void styleSlider (juce::Slider& s, double min, double max, double interval, std:
 } // namespace
 
 //==============================================================================
-juce::Font RhythmicAcidEditor::Look::getTextButtonFont (juce::TextButton&, int buttonHeight)
+juce::Font RhythmicAcidPanel::Look::getTextButtonFont (juce::TextButton&, int buttonHeight)
 {
     return font (juce::jmin (12.0f, (float) buttonHeight * 0.45f), true);
 }
 
-RhythmicAcidEditor::RhythmicAcidEditor (RhythmicAcidProcessor& p)
-    : AudioProcessorEditor (p), processor (p)
+//==============================================================================
+/** Two octaves and a note of keys that play the selected channel. */
+class RhythmicAcidPanel::Keyboard : public juce::Component
+{
+public:
+    explicit Keyboard (RhythmicAcidPanel& p) : panel (p) {}
+
+    static constexpr int numKeys = 25;
+
+    static bool isBlack (int key) noexcept { const int k = key % 12; return k == 1 || k == 3 || k == 6 || k == 8 || k == 10; }
+
+    juce::Rectangle<float> keyBounds (int key) const
+    {
+        const float white = (float) getWidth() / 15.0f;
+        int whitesBefore = 0;
+        for (int k = 0; k < key; ++k)
+            whitesBefore += isBlack (k) ? 0 : 1;
+        if (! isBlack (key))
+            return { (float) whitesBefore * white, 0.0f, white, (float) getHeight() };
+        return { (float) whitesBefore * white - white * 0.32f, 0.0f, white * 0.64f, (float) getHeight() * 0.6f };
+    }
+
+    int keyAt (juce::Point<float> p) const
+    {
+        for (int k = 0; k < numKeys; ++k)
+            if (isBlack (k) && keyBounds (k).contains (p))
+                return k;
+        for (int k = 0; k < numKeys; ++k)
+            if (! isBlack (k) && keyBounds (k).contains (p))
+                return k;
+        return -1;
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto colour = channelColours[panel.channel];
+        std::map<int, juce::String> letters;
+        for (const auto& [key, action] : panel.processor.keyMap.all())
+            if (action.type == KeyAction::note && action.value >= 0 && action.value < numKeys && letters.count (action.value) == 0)
+                letters[action.value] = key.toUpperCase();
+
+        for (int pass = 0; pass < 2; ++pass)
+            for (int k = 0; k < numKeys; ++k)
+            {
+                if (isBlack (k) != (pass == 1))
+                    continue;
+                const auto r = keyBounds (k).reduced (1.0f, 0.0f);
+                const bool lit = k == pressed || isHeld (k);
+                g.setColour (lit ? colour : (isBlack (k) ? juce::Colour (0xff0b0f18) : juce::Colour (0xff1c2434)));
+                g.fillRoundedRectangle (r, 3.0f);
+                g.setColour (colour.withAlpha (0.35f));
+                g.drawRoundedRectangle (r, 3.0f, 1.0f);
+                g.setColour (lit ? juce::Colour (0xff05070b) : dim);
+                g.setFont (font (9.0f, true));
+                if (const auto it = letters.find (k); it != letters.end())
+                    g.drawText (it->second, r.toNearestInt().removeFromBottom (16), juce::Justification::centred);
+                if (k % 12 == 0)
+                    g.drawText (noteName (panel.noteFor (panel.channel, k)), r.toNearestInt().removeFromBottom (30).removeFromTop (14),
+                                juce::Justification::centred);
+            }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        pressed = keyAt (e.position);
+        if (pressed >= 0)
+        {
+            note = panel.noteFor (panel.channel, pressed);
+            noteChannel = panel.channel;
+            panel.processor.playKeyNote (note, juce::jlimit (0.2f, 1.0f, 0.4f + 0.6f * e.position.y / (float) getHeight()), true, noteChannel);
+        }
+        repaint();
+    }
+
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (pressed >= 0)
+            panel.processor.playKeyNote (note, 0.0f, false, noteChannel);
+        pressed = -1;
+        repaint();
+    }
+
+private:
+    bool isHeld (int key) const
+    {
+        for (const auto& held : panel.heldKeys)
+            if (held.channel == panel.channel && held.note == panel.noteFor (panel.channel, key))
+                return true;
+        return false;
+    }
+
+    RhythmicAcidPanel& panel;
+    int pressed = -1, note = 60, noteChannel = 0;
+};
+
+//==============================================================================
+/** The key map on top of the panel: every key and MIDI controller on what it plays. */
+class RhythmicAcidPanel::Overlay : public juce::Component
+{
+public:
+    explicit Overlay (RhythmicAcidPanel& p) : panel (p) { setInterceptsMouseClicks (false, false); }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (juce::Colours::black.withAlpha (0.55f));
+        g.setColour (text);
+        g.setFont (font (13.0f, true));
+        g.drawText ("KEY MAP  -  keys in white, MIDI controllers in blue  -  FULL MAP changes them; right-click a control for MIDI learn",
+                    20, 130, 1160, 20, juce::Justification::centred);
+        for (const auto& b : panel.badges())
+        {
+            g.setColour (b.colour);
+            g.fillRoundedRectangle (b.area.toFloat(), 4.0f);
+            g.setColour (juce::Colour (0xff05070b));
+            g.setFont (font (10.0f, true));
+            g.drawText (b.text, b.area, juce::Justification::centred);
+        }
+    }
+
+private:
+    RhythmicAcidPanel& panel;
+};
+
+//==============================================================================
+/** The whole key map: the computer keyboard, editable, and the MIDI zones and mappings. */
+class RhythmicAcidPanel::KeyPage : public juce::Component
+{
+public:
+    explicit KeyPage (RhythmicAcidPanel& p) : panel (p)
+    {
+        for (auto* b : { &resetButton, &closeButton })
+        {
+            styleButton (*b, text, false);
+            addAndMakeVisible (*b);
+        }
+        resetButton.onClick = [this] { panel.processor.keyMap.resetToDefault(); repaint(); };
+        closeButton.onClick = [this] { panel.showKeyPage (false); };
+    }
+
+    void resized() override
+    {
+        resetButton.setBounds (980, 30, 90, 26);
+        closeButton.setBounds (1080, 30, 90, 26);
+    }
+
+    struct Key
+    {
+        juce::String name;
+        juce::Rectangle<int> area;
+    };
+
+    std::vector<Key> keys() const
+    {
+        std::vector<Key> result;
+        const auto& rows = KeyMap::rows();
+        for (int row = 0; row < rows.size(); ++row)
+        {
+            const auto names = juce::StringArray::fromTokens (rows[row], " ", "");
+            for (int i = 0; i < names.size(); ++i)
+                result.push_back ({ names[i], { 60 + row * 30 + i * 74, 110 + row * 70, 68, 62 } });
+        }
+        result.push_back ({ "space", { 270, 390, 440, 50 } });
+        result.push_back ({ "return", { 990, 250, 110, 62 } });
+        result.push_back ({ "tab", { 60, 390, 140, 50 } });
+        return result;
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (background);
+        g.setColour (lime);
+        g.setFont (font (20.0f, true));
+        g.drawText ("KEY MAP", 30, 26, 300, 30, juce::Justification::centredLeft);
+        g.setColour (dim);
+        g.setFont (font (12.0f));
+        g.drawText ("Click a key to change what it does. Note keys play the selected channel (" + juce::String (channelName (panel.channel))
+                        + "), from " + noteName (panel.noteFor (panel.channel, 0)) + ". Saved with the project.",
+                    180, 30, 780, 22, juce::Justification::centredLeft);
+
+        for (const auto& key : keys())
+        {
+            const auto action = key.name == "tab" ? KeyAction {} : panel.processor.keyMap.find (key.name);
+            const auto colour = colourOf (action);
+            g.setColour (action.type == KeyAction::none ? juce::Colour (0xff111724) : colour.withAlpha (0.3f));
+            g.fillRoundedRectangle (key.area.toFloat(), 7.0f);
+            g.setColour (action.type == KeyAction::none ? juce::Colour (0xff2a3346) : colour);
+            g.drawRoundedRectangle (key.area.toFloat().reduced (0.5f), 7.0f, 1.5f);
+            g.setColour (text);
+            g.setFont (font (key.name.length() > 1 ? 12.0f : 18.0f, true));
+            g.drawText (key.name.toUpperCase(), key.area.withTrimmedBottom (22), juce::Justification::centred);
+            g.setColour (action.type == KeyAction::none ? dim : colour);
+            g.setFont (font (10.0f, true));
+            g.drawText (key.name == "tab" ? juce::String ("SHOW MAP") : action.describe(), key.area.withTrimmedTop (34), juce::Justification::centred);
+        }
+
+        // MIDI: the key zones, and the controllers learned.
+        g.setColour (text);
+        g.setFont (font (13.0f, true));
+        g.drawText ("MIDI NOTES", 60, 480, 300, 20, juce::Justification::centredLeft);
+        const std::pair<const char*, int> zones[] = { { "C1 D1 F#1 A1: KICK SNARE HATS PERC", 0 }, { "C2-B2: BASS", 5 },
+                                                      { "C3-B4: ACID (+ PAD above velocity 90)", 4 }, { "C5-C6: SAMPLER (C5 = first slice)", 7 } };
+        int x = 60;
+        for (const auto& [name, c] : zones)
+        {
+            const juce::Rectangle<int> r (x, 508, 262, 40);
+            g.setColour (channelColours[c].withAlpha (0.25f));
+            g.fillRoundedRectangle (r.toFloat(), 6.0f);
+            g.setColour (channelColours[c]);
+            g.setFont (font (11.0f, true));
+            g.drawFittedText (name, r.reduced (8, 2), juce::Justification::centredLeft, 2);
+            x += 272;
+        }
+
+        g.setColour (text);
+        g.setFont (font (13.0f, true));
+        g.drawText ("MIDI CONTROLLERS  -  right-click a knob, button or menu on the panel and choose MIDI learn", 60, 572, 900, 20,
+                    juce::Justification::centredLeft);
+        int y = 600;
+        g.setFont (font (11.5f));
+        bool any = false;
+        for (const auto& [component, id] : panel.controlParameters)
+        {
+            const auto mapping = panel.processor.getMidiMapping (id);
+            if (mapping.isEmpty() || y > 860)
+                continue;
+            auto* parameter = panel.processor.getParameters().getParameter (id);
+            g.setColour (cyan);
+            g.drawText (mapping + "  ->  " + (parameter != nullptr ? parameter->getName (60) : id), 60, y, 600, 18, juce::Justification::centredLeft);
+            y += 20;
+            any = true;
+        }
+        if (! any)
+        {
+            g.setColour (dim);
+            g.drawText ("none yet", 60, y, 300, 18, juce::Justification::centredLeft);
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        for (const auto& key : keys())
+            if (key.area.contains (e.getPosition()) && key.name != "tab")
+                return showMenu (key.name);
+    }
+
+private:
+    static juce::Colour colourOf (const KeyAction& a)
+    {
+        switch (a.type)
+        {
+            case KeyAction::note:       return lime;
+            case KeyAction::pad:
+            case KeyAction::select:     return channelColours[juce::jlimit (0, activeChannels - 1, a.value)];
+            case KeyAction::play:       return lime;
+            case KeyAction::record:     return pink;
+            case KeyAction::octaveDown:
+            case KeyAction::octaveUp:   return cyan;
+            case KeyAction::none:
+            default:                    return dim;
+        }
+    }
+
+    void showMenu (const juce::String& key)
+    {
+        juce::PopupMenu menu, notes, pads, selects;
+        const auto current = panel.processor.keyMap.find (key);
+        for (int v = 0; v < Keyboard::numKeys; ++v)
+            notes.addItem (100 + v, KeyAction { KeyAction::note, v }.describe(), true, current == KeyAction { KeyAction::note, v });
+        for (int c = 0; c < activeChannels; ++c)
+        {
+            pads.addItem (200 + c, channelName (c), true, current == KeyAction { KeyAction::pad, c });
+            selects.addItem (300 + c, channelName (c), true, current == KeyAction { KeyAction::select, c });
+        }
+        menu.addSectionHeader ("Key " + key.toUpperCase());
+        menu.addItem (1, "Nothing", true, current.type == KeyAction::none);
+        menu.addSubMenu ("Note", notes);
+        menu.addSubMenu ("Pad (plays a channel)", pads);
+        menu.addSubMenu ("Select channel", selects);
+        menu.addItem (2, "Play / stop the own clock", true, current.type == KeyAction::play);
+        menu.addItem (3, "Record on / off", true, current.type == KeyAction::record);
+        menu.addItem (4, "Octave down", true, current.type == KeyAction::octaveDown);
+        menu.addItem (5, "Octave up", true, current.type == KeyAction::octaveUp);
+
+        juce::Component::SafePointer<KeyPage> safe (this);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [safe, key] (int result)
+        {
+            if (safe == nullptr || result == 0)
+                return;
+            KeyAction a;
+            if (result == 2)        a = { KeyAction::play, 0 };
+            else if (result == 3)   a = { KeyAction::record, 0 };
+            else if (result == 4)   a = { KeyAction::octaveDown, 0 };
+            else if (result == 5)   a = { KeyAction::octaveUp, 0 };
+            else if (result >= 300) a = { KeyAction::select, result - 300 };
+            else if (result >= 200) a = { KeyAction::pad, result - 200 };
+            else if (result >= 100) a = { KeyAction::note, result - 100 };
+            safe->panel.processor.keyMap.set (key, a);
+            safe->repaint();
+        });
+    }
+
+    RhythmicAcidPanel& panel;
+    juce::TextButton resetButton { "RESET" }, closeButton { "CLOSE" };
+};
+
+RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
+    : processor (p)
 {
     setLookAndFeel (&look);
     hostName = juce::PluginHostType().getHostDescription();
@@ -347,6 +652,104 @@ RhythmicAcidEditor::RhythmicAcidEditor (RhythmicAcidProcessor& p)
         mixKnobAttachments.push_back (std::make_unique<SliderAttachment> (state, i < mixKnobs.size() ? knobIds[i] : "input_duck", knob));
         addChildComponent (knob);
     }
+    // Playing live, the key map, projects
+    keyboard = std::make_unique<Keyboard> (*this);
+    addChildComponent (*keyboard);
+    for (auto* b : { &octaveDown, &octaveUp, &saveButton, &openButton, &fullMapButton })
+    {
+        styleButton (*b, text, false);
+        addAndMakeVisible (*b);
+    }
+    styleButton (recordButton2, pink);
+    styleButton (scaleLockButton, lime);
+    styleButton (keyMapButton, cyan);
+    styleButton (playTab, pink);
+    playTab.setRadioGroupId (17);
+    playTab.onClick = [this] { showBottom (2); };
+    addAndMakeVisible (playTab);
+    addAndMakeVisible (keyMapButton);
+    for (auto* c : { (juce::Component*) &recordButton2, (juce::Component*) &scaleLockButton, (juce::Component*) &quantizeKnob,
+                     (juce::Component*) &rootBox, (juce::Component*) &scaleBox })
+        addChildComponent (*c);
+    octaveDown.onClick = [this] { processor.keyOctave = juce::jmax (-3, processor.keyOctave - 1); repaint(); };
+    octaveUp.onClick = [this] { processor.keyOctave = juce::jmin (3, processor.keyOctave + 1); repaint(); };
+    keyMapButton.onClick = [this] { showKeyOverlay (keyMapButton.getToggleState()); };
+    fullMapButton.onClick = [this] { showKeyPage (true); };
+    saveButton.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Save the project", juce::File(), juce::String ("*") + RhythmicAcidProcessor::projectExtension);
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  auto file = fc.getResult();
+                                  if (file == juce::File())
+                                      return;
+                                  file = file.withFileExtension (RhythmicAcidProcessor::projectExtension);
+                                  projectMessage = processor.saveProject (file) ? "Saved " + file.getFileName() : "Could not save " + file.getFileName();
+                                  repaint();
+                              });
+    };
+    openButton.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Open a project", juce::File(), juce::String ("*") + RhythmicAcidProcessor::projectExtension);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
+        {
+            const auto file = fc.getResult();
+            if (! file.existsAsFile())
+                return;
+            juce::String error;
+            projectMessage = processor.loadProject (file, error) ? "Opened " + file.getFileName() : error;
+            attachedChannel = -1;
+            attachSound();
+            refresh();
+        });
+    };
+    quantizeKnob.setSliderStyle (juce::Slider::LinearHorizontal);
+    quantizeKnob.setTextBoxStyle (juce::Slider::TextBoxRight, true, 56, 20);
+    quantizeKnob.setWantsKeyboardFocus (false);
+    quantizeKnob.setColour (juce::Slider::trackColourId, pink.withAlpha (0.6f));
+    quantizeKnob.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff1a2232));
+    quantizeKnob.setColour (juce::Slider::thumbColourId, text);
+    quantizeKnob.setColour (juce::Slider::textBoxTextColourId, text);
+    quantizeKnob.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    quantizeAttachment = std::make_unique<SliderAttachment> (state, "quantize", quantizeKnob);
+    recordAttachment = std::make_unique<ButtonAttachment> (state, "record", recordButton2);
+    scaleLockAttachment = std::make_unique<ButtonAttachment> (state, "scale_lock", scaleLockButton);
+    for (const auto& [box, id] : { std::pair<juce::ComboBox*, const char*> { &rootBox, "scale_root" }, { &scaleBox, "scale" } })
+    {
+        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter (id)))
+            box->addItemList (choice->choices, 1);
+        box->setWantsKeyboardFocus (false);
+    }
+    rootAttachment = std::make_unique<ComboAttachment> (state, "scale_root", rootBox);
+    scaleAttachment = std::make_unique<ComboAttachment> (state, "scale", scaleBox);
+
+    // Which control moves which parameter (for MIDI learn).
+    for (int c = 0; c < activeChannels; ++c)
+    {
+        controlParameters[&channels[(size_t) c].own] = RhythmicAcidProcessor::outputId (c);
+        controlParameters[&channels[(size_t) c].solo] = RhythmicAcidProcessor::soloId (c);
+        controlParameters[&channels[(size_t) c].mute] = RhythmicAcidProcessor::muteId (c);
+    }
+    for (size_t i = 0; i < mixKnobs.size(); ++i)
+        controlParameters[&mixKnobs[i]] = knobIds[i];
+    controlParameters[&inputDuckKnob] = "input_duck";
+    controlParameters[&delayTypeBox] = "delay_type";
+    controlParameters[&delayTimeBox] = "delay_time";
+    controlParameters[&reverbTypeBox] = "reverb_type";
+    controlParameters[&limiterButton] = "limiter";
+    controlParameters[&recordButton2] = "record";
+    controlParameters[&quantizeKnob] = "quantize";
+    controlParameters[&scaleLockButton] = "scale_lock";
+    controlParameters[&rootBox] = "scale_root";
+    controlParameters[&scaleBox] = "scale";
+    addMouseListener (this, true);
+
+    overlay = std::make_unique<Overlay> (*this);
+    keyPage = std::make_unique<KeyPage> (*this);
+    addChildComponent (*overlay);
+    addChildComponent (*keyPage);
+
     showBottom (0);
 
     setWantsKeyboardFocus (true);
@@ -355,21 +758,21 @@ RhythmicAcidEditor::RhythmicAcidEditor (RhythmicAcidProcessor& p)
     startTimerHz (30);
 }
 
-RhythmicAcidEditor::~RhythmicAcidEditor()
+RhythmicAcidPanel::~RhythmicAcidPanel()
 {
     stopTimer();
     setLookAndFeel (nullptr);
     for (const auto& held : heldKeys)
-        processor.playKeyNote (held.note, 0.0f, false);
+        processor.playKeyNote (held.note, 0.0f, false, held.channel);
 }
 
 //==============================================================================
-juce::Rectangle<int> RhythmicAcidEditor::tileBounds (int c) const    { return { 32 + c * 142, 170, 134, 68 }; }
-juce::Rectangle<int> RhythmicAcidEditor::patternBounds (int i) const { return { 470 + i * 42, 84, 38, 30 }; }
-juce::Rectangle<int> RhythmicAcidEditor::stepBounds (int b) const    { return { 36 + juce::roundToInt (b * 45.5), 332, 41, 72 }; }
-juce::Rectangle<int> RhythmicAcidEditor::pageBounds (int p) const    { return { 392 + p * 36, 292, 32, 26 }; }
+juce::Rectangle<int> RhythmicAcidPanel::tileBounds (int c) const    { return { 32 + c * 142, 170, 134, 68 }; }
+juce::Rectangle<int> RhythmicAcidPanel::patternBounds (int i) const { return { 470 + i * 42, 84, 38, 30 }; }
+juce::Rectangle<int> RhythmicAcidPanel::stepBounds (int b) const    { return { 36 + juce::roundToInt (b * 45.5), 332, 41, 72 }; }
+juce::Rectangle<int> RhythmicAcidPanel::pageBounds (int p) const    { return { 392 + p * 36, 292, 32, 26 }; }
 
-void RhythmicAcidEditor::resized()
+void RhythmicAcidPanel::resized()
 {
     playButton.setBounds (36, 84, 130, 30);
     midiOutButton.setBounds (1086, 34, 94, 22);
@@ -431,6 +834,22 @@ void RhythmicAcidEditor::resized()
     inputDuckKnob.setBounds (1056, 818, 60, 62);
     limiterButton.setBounds (664 + 66, 834, 60, 24);
 
+    playTab.setBounds (896, 775, 84, 20);
+    keyboard->setBounds (36, 800, 700, 80);
+    octaveDown.setBounds (750, 800, 56, 26);
+    octaveUp.setBounds (810, 800, 56, 26);
+    recordButton2.setBounds (876, 800, 64, 26);
+    quantizeKnob.setBounds (1010, 800, 154, 26);
+    scaleLockButton.setBounds (750, 848, 116, 26);
+    rootBox.setBounds (876, 848, 64, 26);
+    scaleBox.setBounds (946, 848, 218, 26);
+    saveButton.setBounds (380, 30, 56, 22);
+    openButton.setBounds (440, 30, 56, 22);
+    keyMapButton.setBounds (500, 30, 76, 22);
+    fullMapButton.setBounds (580, 30, 80, 22);
+    overlay->setBounds (getLocalBounds());
+    keyPage->setBounds (getLocalBounds());
+
     loadButton.setBounds (672, 800, 64, 26);
     recordButton.setBounds (742, 800, 78, 26);
     resampleButton.setBounds (826, 800, 88, 26);
@@ -442,7 +861,7 @@ void RhythmicAcidEditor::resized()
     toStepsButton.setBounds (1046, 800, 118, 74);
 }
 
-void RhythmicAcidEditor::attachSound()
+void RhythmicAcidPanel::attachSound()
 {
     if (attachedChannel == channel)
         return;
@@ -453,10 +872,11 @@ void RhythmicAcidEditor::attachSound()
         soundAttachments[(size_t) k] = std::make_unique<SliderAttachment> (processor.getParameters(), RhythmicAcidProcessor::paramId (channel, k),
                                                                            soundKnobs[(size_t) k]);
         soundKnobs[(size_t) k].setColour (juce::Slider::rotarySliderFillColourId, channelColours[channel]);
+        controlParameters[&soundKnobs[(size_t) k]] = RhythmicAcidProcessor::paramId (channel, k);
     }
 }
 
-juce::String RhythmicAcidEditor::valueText (int param, double normalised) const
+juce::String RhythmicAcidPanel::valueText (int param, double normalised) const
 {
     if (param < 0 || param >= numParams)
         return {};
@@ -466,7 +886,7 @@ juce::String RhythmicAcidEditor::valueText (int param, double normalised) const
 }
 
 //==============================================================================
-void RhythmicAcidEditor::selectChannel (int index)
+void RhythmicAcidPanel::selectChannel (int index)
 {
     channel = juce::jlimit (0, activeChannels - 1, index);
     page = juce::jlimit (0, 7, selectedStep / 16);
@@ -475,7 +895,7 @@ void RhythmicAcidEditor::selectChannel (int index)
     repaint();
 }
 
-int RhythmicAcidEditor::lastNoteOfTrack() const
+int RhythmicAcidPanel::lastNoteOfTrack() const
 {
     const auto& track = pattern.tracks[(size_t) channel];
     for (int k = 0; k < maxSteps; ++k)
@@ -487,7 +907,7 @@ int RhythmicAcidEditor::lastNoteOfTrack() const
     return defaultNote (channel);
 }
 
-void RhythmicAcidEditor::editStep (const std::function<void (Step&)>& edit)
+void RhythmicAcidPanel::editStep (const std::function<void (Step&)>& edit)
 {
     const int c = channel, i = selectedStep;
     processor.editPattern (editing, [&edit, c, i] (Pattern& p) { edit (p.tracks[(size_t) c].steps[(size_t) i]); });
@@ -496,7 +916,7 @@ void RhythmicAcidEditor::editStep (const std::function<void (Step&)>& edit)
     repaint();
 }
 
-void RhythmicAcidEditor::editTrack (const std::function<void (Track&)>& edit)
+void RhythmicAcidPanel::editTrack (const std::function<void (Track&)>& edit)
 {
     const int c = channel;
     processor.editPattern (editing, [&edit, c] (Pattern& p) { edit (p.tracks[(size_t) c]); });
@@ -505,7 +925,7 @@ void RhythmicAcidEditor::editTrack (const std::function<void (Track&)>& edit)
     repaint();
 }
 
-void RhythmicAcidEditor::clickStep (int button, bool selectOnly)
+void RhythmicAcidPanel::clickStep (int button, bool selectOnly)
 {
     const int index = page * 16 + button;
     if (button < 0 || button > 15 || index >= maxSteps)
@@ -529,8 +949,17 @@ void RhythmicAcidEditor::clickStep (int button, bool selectOnly)
     repaint();
 }
 
-void RhythmicAcidEditor::mouseDown (const juce::MouseEvent& e)
+void RhythmicAcidPanel::mouseDown (const juce::MouseEvent& e)
 {
+    if (e.eventComponent != this)
+    {
+        // A right-click on a control: MIDI learn.
+        if (e.mods.isPopupMenu())
+            if (const auto id = parameterOf (e.eventComponent); id.isNotEmpty())
+                showControlMenu (*e.eventComponent, id);
+        return;
+    }
+
     grabKeyboardFocus();
     const auto pos = e.getPosition();
 
@@ -556,7 +985,7 @@ void RhythmicAcidEditor::mouseDown (const juce::MouseEvent& e)
 }
 
 //==============================================================================
-void RhythmicAcidEditor::updateInspector()
+void RhythmicAcidPanel::updateInspector()
 {
     const juce::ScopedValueSetter<bool> guard (updating, true);
     const auto& track = pattern.tracks[(size_t) channel];
@@ -587,7 +1016,7 @@ void RhythmicAcidEditor::updateInspector()
     }
 }
 
-void RhythmicAcidEditor::refresh()
+void RhythmicAcidPanel::refresh()
 {
     transport = processor.getTransport();
     midi = processor.getMidiMonitor();
@@ -609,11 +1038,15 @@ void RhythmicAcidEditor::refresh()
     midiOutButton.setToggleState (processor.getMidiOutTest(), juce::dontSendNotification);
     updateInspector();
     refreshSampler();
+    if (keyboard != nullptr && keyboard->isVisible())
+        keyboard->repaint();
+    if (isKeyOverlayShown())
+        overlay->repaint();
     repaint();
 }
 
 //==============================================================================
-void RhythmicAcidEditor::refreshSampler()
+void RhythmicAcidPanel::refreshSampler()
 {
     using State = groovebox::Recorder::State;
     samplerSettings = processor.getSamplerSettings();
@@ -661,7 +1094,7 @@ void RhythmicAcidEditor::refreshSampler()
     updating = false;
 }
 
-void RhythmicAcidEditor::changeSampler (const std::function<void (groovebox::SamplerSettings&)>& change)
+void RhythmicAcidPanel::changeSampler (const std::function<void (groovebox::SamplerSettings&)>& change)
 {
     auto settings = processor.getSamplerSettings();
     change (settings);
@@ -670,25 +1103,31 @@ void RhythmicAcidEditor::changeSampler (const std::function<void (groovebox::Sam
     repaint();
 }
 
-void RhythmicAcidEditor::showBottom (int tab)
+void RhythmicAcidPanel::showBottom (int tab)
 {
-    bottomTab = juce::jlimit (0, 1, tab);
-    const bool sampler = bottomTab == 0;
+    bottomTab = juce::jlimit (0, 2, tab);
+    const bool sampler = bottomTab == 0, mix = bottomTab == 1, play = bottomTab == 2;
     samplerTab.setToggleState (sampler, juce::dontSendNotification);
-    mixTab.setToggleState (! sampler, juce::dontSendNotification);
+    mixTab.setToggleState (mix, juce::dontSendNotification);
+    playTab.setToggleState (play, juce::dontSendNotification);
+    for (juce::Component* c : { (juce::Component*) keyboard.get(), (juce::Component*) &octaveDown, (juce::Component*) &octaveUp,
+                                (juce::Component*) &recordButton2, (juce::Component*) &quantizeKnob, (juce::Component*) &scaleLockButton,
+                                (juce::Component*) &rootBox, (juce::Component*) &scaleBox })
+        if (c != nullptr)
+            c->setVisible (play);
     for (juce::Component* c : { (juce::Component*) &loadButton, (juce::Component*) &recordButton, (juce::Component*) &resampleButton,
                                 (juce::Component*) &slicesDown, (juce::Component*) &slicesUp, (juce::Component*) &reverseButton,
                                 (juce::Component*) &toStepsButton, (juce::Component*) &barsBox, (juce::Component*) &stretchBox })
         c->setVisible (sampler);
     for (juce::Component* c : { (juce::Component*) &delayTypeBox, (juce::Component*) &delayTimeBox, (juce::Component*) &reverbTypeBox,
                                 (juce::Component*) &limiterButton, (juce::Component*) &inputDuckKnob })
-        c->setVisible (! sampler);
+        c->setVisible (mix);
     for (auto& knob : mixKnobs)
-        knob.setVisible (! sampler);
+        knob.setVisible (mix);
     repaint();
 }
 
-void RhythmicAcidEditor::paintMix (juce::Graphics& g)
+void RhythmicAcidPanel::paintMix (juce::Graphics& g)
 {
     drawPanel (g, { 20, 770, 1160, 120 }, "MIX  -  sends are set per channel (DELAY, REVERB, DUCK in SOUND); channels on their own output stay dry", lime);
 
@@ -714,7 +1153,158 @@ void RhythmicAcidEditor::paintMix (juce::Graphics& g)
     g.drawText ("DUCK", inputDuckKnob.getX() - 4, 811, inputDuckKnob.getWidth() + 8, 10, juce::Justification::centred);
 }
 
-void RhythmicAcidEditor::record (groovebox::Recorder::Source source)
+void RhythmicAcidPanel::paintPlay (juce::Graphics& g)
+{
+    const int learned = processor.getLearnedNotes();
+    const double ms = processor.getLearnedTiming() * 0.25 * 60000.0 / std::max (20.0, transport.bpm);
+    const juce::String sync = learned == 0 ? juce::String ("SYNC: learns your timing as you record")
+                                           : "SYNC: you play " + juce::String (std::abs (ms), 0) + " ms " + (ms >= 0.0 ? "late" : "early")
+                                                 + " (from " + juce::String (learned) + " notes), taken off";
+    drawPanel (g, { 20, 770, 1160, 120 }, "PLAY  -  " + juce::String (channelName (channel)) + " from " + noteName (noteFor (channel, 0))
+                                              + "  -  " + sync, pink);
+    label (g, "QUANTIZE", 948, 801, 62);
+    if (processor.getParameters().getRawParameterValue ("record")->load() > 0.5f)
+    {
+        g.setColour (transport.clockRunning ? pink : pink.withAlpha (0.5f));
+        g.setFont (font (10.0f, true));
+        g.drawText (transport.clockRunning ? "RECORDING INTO " + juce::String (patternName (editing)) : juce::String ("REC WAITS FOR THE CLOCK"),
+                    750, 828, 300, 16, juce::Justification::centredLeft);
+    }
+}
+
+std::vector<RhythmicAcidPanel::Badge> RhythmicAcidPanel::badges() const
+{
+    std::vector<Badge> result;
+    juce::StringArray elsewhere;
+    std::map<juce::Component*, int> stacked;
+    const auto on = [&] (juce::Rectangle<int> r, const juce::String& t, juce::Colour c) { result.push_back ({ r, t, c }); };
+    const auto onComponent = [&] (juce::Component& comp, const juce::String& t, juce::Colour c)
+    {
+        if (! comp.isVisible())
+            return false;
+        const auto r = getLocalArea (&comp, comp.getLocalBounds());
+        const int n = stacked[&comp]++;
+        on ({ r.getX() + n * 46, r.getY() - 8, 44, 16 }, t, c);
+        return true;
+    };
+
+    for (const auto& [key, action] : processor.keyMap.all())
+    {
+        const auto name = key.toUpperCase();
+        switch (action.type)
+        {
+            case KeyAction::note:
+                if (bottomTab == 2 && keyboard != nullptr && action.value < Keyboard::numKeys)
+                {
+                    const auto r = getLocalArea (keyboard.get(), keyboard->keyBounds (action.value).toNearestInt());
+                    on (juce::Rectangle<int> (r.getCentreX() - 12, r.getY() + (Keyboard::isBlack (action.value) ? 4 : 50), 24, 16), name, juce::Colours::white);
+                }
+                break;
+            case KeyAction::pad:
+            {
+                const auto tile = tileBounds (juce::jlimit (0, activeChannels - 1, action.value));
+                on ({ tile.getRight() - 30, tile.getY() + 4, 26, 16 }, name, juce::Colours::white);
+                break;
+            }
+            case KeyAction::select:
+            {
+                const auto tile = tileBounds (juce::jlimit (0, activeChannels - 1, action.value));
+                on ({ tile.getRight() - 58, tile.getY() + 4, 26, 16 }, name, juce::Colour (0xffc9d2e3));
+                break;
+            }
+            case KeyAction::play:
+                onComponent (const_cast<juce::TextButton&> (playButton), name, juce::Colours::white);
+                break;
+            case KeyAction::record:
+                if (! onComponent (const_cast<juce::TextButton&> (recordButton2), name, juce::Colours::white))
+                    elsewhere.add (name + " REC");
+                break;
+            case KeyAction::octaveDown:
+                if (! onComponent (const_cast<juce::TextButton&> (octaveDown), name, juce::Colours::white))
+                    elsewhere.add (name + " OCT -");
+                break;
+            case KeyAction::octaveUp:
+                if (! onComponent (const_cast<juce::TextButton&> (octaveUp), name, juce::Colours::white))
+                    elsewhere.add (name + " OCT +");
+                break;
+            case KeyAction::none:
+            default:
+                break;
+        }
+    }
+    if (bottomTab != 2)
+        elsewhere.add ("A-row and W-row: notes (open PLAY to see them on the keys)");
+
+    for (const auto& [component, id] : controlParameters)
+        if (const auto mapping = processor.getMidiMapping (id); mapping.isNotEmpty())
+            onComponent (*component, mapping.replace ("CC ", "CC"), cyan);
+
+    if (! elsewhere.isEmpty())
+        on ({ 20, 152, 1160, 18 }, "ALSO:  " + elsewhere.joinIntoString ("   "), juce::Colour (0xffc9d2e3));
+    return result;
+}
+
+void RhythmicAcidPanel::showControlMenu (juce::Component& target, const juce::String& id)
+{
+    juce::PopupMenu menu;
+    auto* parameter = processor.getParameters().getParameter (id);
+    menu.addSectionHeader (parameter != nullptr ? parameter->getName (40) : id);
+    menu.addItem (1, "MIDI learn: move a control on your controller");
+    const auto mapping = processor.getMidiMapping (id);
+    if (mapping.isNotEmpty())
+        menu.addItem (2, "Forget " + mapping);
+    if (processor.getMidiLearnTarget().isNotEmpty())
+        menu.addItem (3, "Cancel MIDI learn");
+
+    juce::Component::SafePointer<RhythmicAcidPanel> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target), [safe, id] (int result)
+    {
+        if (safe == nullptr)
+            return;
+        if (result == 1) safe->processor.startMidiLearn (id);
+        if (result == 2) safe->processor.forgetMidi (id);
+        if (result == 3) safe->processor.cancelMidiLearn();
+        safe->repaint();
+    });
+}
+
+juce::String RhythmicAcidPanel::parameterOf (juce::Component* c) const
+{
+    for (; c != nullptr && c != this; c = c->getParentComponent())
+        if (const auto it = controlParameters.find (c); it != controlParameters.end())
+            return it->second;
+    return {};
+}
+
+void RhythmicAcidPanel::showKeyOverlay (bool show)
+{
+    if (overlay == nullptr)
+        return;
+    overlay->setVisible (show);
+    overlay->toFront (false);
+    repaint();
+}
+
+bool RhythmicAcidPanel::isKeyOverlayShown() const noexcept
+{
+    return overlay != nullptr && overlay->isVisible();
+}
+
+void RhythmicAcidPanel::showKeyPage (bool show)
+{
+    if (keyPage == nullptr)
+        return;
+    keyPage->setVisible (show);
+    if (show)
+        keyPage->toFront (false);
+    else
+        grabKeyboardFocus();
+    repaint();
+}
+
+void RhythmicAcidPanel::mouseUp (const juce::MouseEvent&) {}
+
+void RhythmicAcidPanel::record (groovebox::Recorder::Source source)
 {
     using State = groovebox::Recorder::State;
     const auto state = processor.getRecorderState();
@@ -740,7 +1330,7 @@ void RhythmicAcidEditor::record (groovebox::Recorder::Source source)
     repaint();
 }
 
-bool RhythmicAcidEditor::loadSample (const juce::File& file)
+bool RhythmicAcidPanel::loadSample (const juce::File& file)
 {
     juce::String error;
     const bool ok = processor.loadSampleFile (file, error);
@@ -750,7 +1340,7 @@ bool RhythmicAcidEditor::loadSample (const juce::File& file)
     return ok;
 }
 
-bool RhythmicAcidEditor::isInterestedInFileDrag (const juce::StringArray& files)
+bool RhythmicAcidPanel::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (const auto& f : files)
         if (juce::File (f).hasFileExtension (audioExtensions))
@@ -758,14 +1348,14 @@ bool RhythmicAcidEditor::isInterestedInFileDrag (const juce::StringArray& files)
     return false;
 }
 
-void RhythmicAcidEditor::filesDropped (const juce::StringArray& files, int, int)
+void RhythmicAcidPanel::filesDropped (const juce::StringArray& files, int, int)
 {
     for (const auto& f : files)
         if (juce::File (f).hasFileExtension (audioExtensions) && loadSample (juce::File (f)))
             break;
 }
 
-void RhythmicAcidEditor::paintSampler (juce::Graphics& g)
+void RhythmicAcidPanel::paintSampler (juce::Graphics& g)
 {
     using State = groovebox::Recorder::State;
     const auto colour = channelColours[7];
@@ -837,76 +1427,116 @@ void RhythmicAcidEditor::paintSampler (juce::Graphics& g)
 }
 
 //==============================================================================
-int RhythmicAcidEditor::noteForKey (const juce::KeyPress& key) noexcept
+int RhythmicAcidPanel::noteFor (int c, int offset) const noexcept
 {
-    if (key.getModifiers().isCommandDown() || key.getModifiers().isCtrlDown())
-        return -1; // shortcuts belong to the host
-
-    auto c = key.getTextCharacter();
-    if (c == 0)
-        c = (juce::juce_wchar) key.getKeyCode();
-    c = juce::CharacterFunctions::toLowerCase (c);
-
-    // Live's layout: the home row plays white keys, the row above the black keys.
-    // "i" is the key right of "ş" on Turkish Q (on US layouts it sits above, where
-    // Live has nothing); the US layout's ";" and "'" play the same notes as "ş" and "i".
-    switch (c)
-    {
-        case 'a': return 60;  case 'w': return 61;  case 's': return 62;  case 'e': return 63;
-        case 'd': return 64;  case 'f': return 65;  case 't': return 66;  case 'g': return 67;
-        case 'y': return 68;  case 'h': return 69;  case 'u': return 70;  case 'j': return 71;
-        case 'k': return 72;  case 'o': return 73;  case 'l': return 74;  case 'p': return 75;
-        case 0x015f: case ';': return 76;   // ş
-        case 'i': case '\'': return 77;
-        case 0x00fc: return 78;             // ü
-        case 'z': return 36;  case 'x': return 38;  case 'c': return 42;  case 'v': return 45;
-        case 'b': return 84;
-        default: break;
-    }
-    return -1;
+    const int octave = 12 * processor.keyOctave;
+    if (! isPitched (roleOf (c)))   // drums: the first key is the drum's own pitch
+        return juce::jlimit (0, 127, defaultNote (c) + offset + octave);
+    return juce::jlimit (0, 127, 60 + offset + octave);
 }
 
-bool RhythmicAcidEditor::keyPressed (const juce::KeyPress& key)
+bool RhythmicAcidPanel::keyPressed (const juce::KeyPress& key)
 {
-    if (key == juce::KeyPress::spaceKey)
+    if (key == juce::KeyPress::escapeKey && processor.getMidiLearnTarget().isNotEmpty())
     {
-        processor.setOwnClockRunning (! processor.getOwnClockRunning());
-        processor.lastKey = "Space  ->  own clock " + juce::String (processor.getOwnClockRunning() ? "on" : "off");
-        refresh();
+        processor.cancelMidiLearn();
+        repaint();
         return true;
     }
 
-    const int note = noteForKey (key);
-    processor.lastKey = key.getTextDescription() + (note >= 0 ? "  ->  " + noteName (note) + " (" + juce::String (note) + ")"
-                                                              : juce::String ("  (not mapped)"));
-    repaint();
-
-    if (note < 0)
-        return false;
+    const auto name = KeyMap::keyName (key);
+    if (name == "tab")
+    {
+        tabHeld = true;
+        showKeyOverlay (true);
+        return true;
+    }
 
     for (const auto& held : heldKeys)
         if (held.keyCode == key.getKeyCode())
-            return true; // auto-repeat of a key that is already down
+            return true;   // auto-repeat of a key that is already down
 
-    heldKeys.push_back ({ key.getKeyCode(), note });
-    processor.playKeyNote (note, 0.8f, true);
+    if (processor.keyMap.find (name).type == KeyAction::none)
+    {
+        processor.lastKey = key.getTextDescription() + "  (not mapped)";
+        repaint();
+        return false;
+    }
+
+    triggerKey (name, key.getKeyCode(), true);
     return true;
 }
 
-bool RhythmicAcidEditor::keyStateChanged (bool isKeyDown)
+void RhythmicAcidPanel::triggerKey (const juce::String& name, int keyCode, bool down)
 {
+    if (! down)
+        return;
+
+    const auto action = processor.keyMap.find (name);
+    HeldKey held { keyCode, -1, -1 };
+    juce::String what;
+    switch (action.type)
+    {
+        case KeyAction::note:
+            held.channel = channel;
+            held.note = noteFor (channel, action.value);
+            what = noteName (held.note) + " " + channelName (channel);
+            break;
+        case KeyAction::pad:
+            held.channel = juce::jlimit (0, activeChannels - 1, action.value);
+            held.note = roleOf (held.channel) == Role::sampler ? 60 : defaultNote (held.channel);
+            what = channelName (held.channel);
+            break;
+        case KeyAction::select:
+            selectChannel (juce::jlimit (0, activeChannels - 1, action.value));
+            what = "select " + juce::String (channelName (channel));
+            break;
+        case KeyAction::play:
+            processor.setOwnClockRunning (! processor.getOwnClockRunning());
+            what = "own clock " + juce::String (processor.getOwnClockRunning() ? "on" : "off");
+            break;
+        case KeyAction::record:
+            if (auto* rec = processor.getParameters().getParameter ("record"))
+                rec->setValueNotifyingHost (rec->getValue() > 0.5f ? 0.0f : 1.0f);
+            what = "record";
+            break;
+        case KeyAction::octaveDown:
+        case KeyAction::octaveUp:
+            processor.keyOctave = juce::jlimit (-3, 3, processor.keyOctave + (action.type == KeyAction::octaveUp ? 1 : -1));
+            what = "octave " + juce::String (processor.keyOctave);
+            break;
+        case KeyAction::none:
+        default:
+            break;
+    }
+
+    heldKeys.push_back (held);
+    if (held.note >= 0)
+        processor.playKeyNote (held.note, 0.8f, true, held.channel);
+    processor.lastKey = name.toUpperCase() + "  ->  " + what;
+    refresh();
+}
+
+bool RhythmicAcidPanel::keyStateChanged (bool isKeyDown)
+{
+    if (tabHeld && ! juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::tabKey))
+    {
+        tabHeld = false;
+        showKeyOverlay (keyMapButton.getToggleState());
+    }
     if (! isKeyDown)
         releaseKeys();
     return false;
 }
 
-void RhythmicAcidEditor::releaseKeys()
+void RhythmicAcidPanel::releaseKeys()
 {
     for (auto it = heldKeys.begin(); it != heldKeys.end();)
     {
         if (! juce::KeyPress::isKeyCurrentlyDown (it->keyCode))
         {
-            processor.playKeyNote (it->note, 0.0f, false);
+            if (it->note >= 0)
+                processor.playKeyNote (it->note, 0.0f, false, it->channel);
             it = heldKeys.erase (it);
         }
         else
@@ -916,8 +1546,7 @@ void RhythmicAcidEditor::releaseKeys()
     }
 }
 
-//==============================================================================
-void RhythmicAcidEditor::paint (juce::Graphics& g)
+void RhythmicAcidPanel::paint (juce::Graphics& g)
 {
     g.fillAll (background);
 
@@ -932,7 +1561,7 @@ void RhythmicAcidEditor::paint (juce::Graphics& g)
         g.drawText (second, 24 + firstWidth, 14, 110, 36, juce::Justification::centredLeft);
         g.setColour (pink);
         g.setFont (font (11.0f, true));
-        g.drawText ("PHASE 4  -  MIX", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
+        g.drawText ("PHASE 5  -  PLAY", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
 
         const bool knownHost = hostName.isNotEmpty() && hostName != "Unknown";
         const auto rate = transport.sampleRate > 0.0 ? juce::String (juce::roundToInt (transport.sampleRate)) + " Hz" : juce::String ("not running");
@@ -1157,8 +1786,61 @@ void RhythmicAcidEditor::paint (juce::Graphics& g)
 
     if (bottomTab == 0)
         paintSampler (g);
-    else
+    else if (bottomTab == 1)
         paintMix (g);
+    else
+        paintPlay (g);
+
+    // MIDI learn, or what happened to the project.
+    g.setFont (font (11.5f, true));
+    if (const auto target = processor.getMidiLearnTarget(); target.isNotEmpty())
+    {
+        auto* parameter = processor.getParameters().getParameter (target);
+        g.setColour (pink);
+        g.drawText ("MIDI LEARN: move a control on your MIDI controller for " + (parameter != nullptr ? parameter->getName (40) : target)
+                        + "   (Esc cancels)", 380, 54, 800, 14, juce::Justification::centredLeft);
+    }
+    else if (projectMessage.isNotEmpty())
+    {
+        g.setColour (dim);
+        g.drawText (projectMessage, 380, 54, 800, 14, juce::Justification::centredLeft);
+    }
+}
+
+//==============================================================================
+RhythmicAcidEditor::RhythmicAcidEditor (RhythmicAcidProcessor& p)
+    : AudioProcessorEditor (p), processor (p), panel (p)
+{
+    addAndMakeVisible (panel);
+
+    float scale = processor.uiScale;
+    if (scale <= 0.0f)
+    {
+        // First time: as large as fits the screen, up to full size.
+        scale = 1.0f;
+        if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+            if (display->userBounds.getHeight() > 0)
+                scale = juce::jlimit (0.6f, 1.0f, (float) (display->userBounds.getHeight() - 110) / (float) RhythmicAcidPanel::panelHeight);
+    }
+    setResizable (true, true);
+    setResizeLimits (RhythmicAcidPanel::panelWidth / 2, RhythmicAcidPanel::panelHeight / 2,
+                     RhythmicAcidPanel::panelWidth * 3 / 2, RhythmicAcidPanel::panelHeight * 3 / 2);
+    if (auto* limits = getConstrainer())
+        limits->setFixedAspectRatio ((double) RhythmicAcidPanel::panelWidth / (double) RhythmicAcidPanel::panelHeight);
+    setSize (juce::roundToInt ((float) RhythmicAcidPanel::panelWidth * scale), juce::roundToInt ((float) RhythmicAcidPanel::panelHeight * scale));
+}
+
+void RhythmicAcidEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (background);
+}
+
+void RhythmicAcidEditor::resized()
+{
+    const float scale = (float) getWidth() / (float) RhythmicAcidPanel::panelWidth;
+    panel.setTransform (juce::AffineTransform::scale (scale));
+    panel.setBounds (0, 0, RhythmicAcidPanel::panelWidth, RhythmicAcidPanel::panelHeight);
+    processor.uiScale = scale;
 }
 
 } // namespace oap::ui

@@ -106,6 +106,12 @@ void Engine::reset() noexcept
     compressor.reset();
     limiter.reset();
     inputLeft = inputRight = 0.0f;
+    quantizer.reset();
+    for (auto& open : openNotes)
+        open.channel = -1;
+    for (auto& shifts : livePitchShift)
+        shifts.fill (0);
+    clockWasRunning = false;
 
     numTriggers = 0;
     ownBeat = 0.0;
@@ -356,6 +362,57 @@ void Engine::render (const Settings& settings, const Outputs& out, int start, in
 }
 
 //==============================================================================
+void Engine::recordNoteOn (const Settings& settings, const Bank* bank, int c, int number, int pitch, float velocity, double atBeat) noexcept
+{
+    if (! settings.record || bank == nullptr)
+        return;
+
+    const int patternIndex = sequencer.getPlaying();
+    const auto& pattern = bank->patterns[(size_t) patternIndex];
+    const auto& track = pattern.tracks[(size_t) c];
+    const int length = std::clamp ((int) track.length, 1, maxSteps);
+    const double swingDelay = std::clamp ((int) pattern.swing, 50, 75) / 50.0 - 1.0;
+    const auto placed = quantizer.place (sequencer.stepsAt (*bank, c, atBeat), swingDelay, settings.quantize);
+    learnedOffset.store (quantizer.getOffset(), std::memory_order_relaxed);
+    learnedHits.store (quantizer.getHits(), std::memory_order_relaxed);
+
+    RecordedStep r;
+    r.kind = RecordedStep::started;
+    r.pattern = (std::uint8_t) patternIndex;
+    r.channel = (std::uint8_t) c;
+    r.step = (std::uint8_t) (((placed.step % length) + length) % length);
+    r.note = (std::uint8_t) std::clamp (pitch, 0, 127);
+    r.velocity = (std::uint8_t) std::clamp ((int) std::lround (velocity * 127.0f), 1, 127);
+    r.micro = (std::int8_t) placed.micro;
+    recordQueue.push (r);
+
+    // Remember it until the key comes up, for the note's length.
+    for (auto& open : openNotes)
+        if (open.channel < 0)
+        {
+            open = { c, number, patternIndex, r.step, atBeat, 0.25 / speedFactor (track.speed) };
+            break;
+        }
+}
+
+void Engine::recordNoteOff (int c, int number, double atBeat) noexcept
+{
+    for (auto& open : openNotes)
+        if (open.channel == c && open.number == number)
+        {
+            RecordedStep r;
+            r.kind = RecordedStep::held;
+            r.pattern = (std::uint8_t) open.pattern;
+            r.channel = (std::uint8_t) c;
+            r.step = (std::uint8_t) open.step;
+            r.lengthTicks = (std::uint8_t) std::clamp ((int) std::lround ((atBeat - open.startBeat) / open.stepBeats * 24.0), 1, 255);
+            recordQueue.push (r);
+            open.channel = -1;
+            return;
+        }
+}
+
+//==============================================================================
 void Engine::mixInput (const Settings& settings, const Outputs& out, int n) noexcept
 {
     const auto& m = settings.mix;
@@ -462,6 +519,11 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
         ownBeat = 0.0;
     }
 
+    if (! running && clockWasRunning)
+        for (auto& open : openNotes)
+            open.channel = -1;
+    clockWasRunning = running;
+
     bpm = std::clamp (bpm, 20.0, 999.0);
     samplesPerBeat = sampleRate * 60.0 / bpm;
     blockBeat = running ? start : (double) sampleCount / samplesPerBeat; // LFOs run on even when the clock does not
@@ -564,29 +626,40 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
         else
         {
             const auto& n = notes[ni++];
-            const auto target = noteTarget (n.number, n.velocity);
+            auto target = noteTarget (n.number, n.velocity);
+            if (n.channel >= 0 && n.channel < activeChannels)
+                target = { n.channel, n.number, -1 };
 
             for (const int c : { target.channel, target.layer })
             {
                 if (c < 0)
                     continue;
 
+                const bool lockable = roleOf (c) == Role::acid || roleOf (c) == Role::bass || roleOf (c) == Role::pad;
+                const int key = std::clamp (n.number, 0, 127);
+                auto& shift = livePitchShift[(size_t) c][(size_t) key];
                 if (n.on && n.velocity > 0.0f)
                 {
+                    const int pitch = settings.scaleLock && lockable ? snapToScale (target.pitch, settings.scaleRoot, settings.scale) : target.pitch;
+                    shift = (std::int8_t) (pitch - target.pitch);
                     locks[(size_t) c].fill (Lock {});   // played live: the channel's own settings
                     NoteStart note;
-                    note.note = target.pitch;
+                    note.note = pitch;
                     note.velocity = n.velocity;
                     note.legato = heldLive[(size_t) c] > 0;   // overlapping keys glide, as on a mono synth
                     ++heldLive[(size_t) c];
                     startNote (settings, c, note, beatAt (offset));
                     if (isHeard (settings, c))
                         addTrigger (offset, c, n.number, n.velocity, false);
+                    if (c == target.channel && running)
+                        recordNoteOn (settings, bank, c, key, pitch, n.velocity, beatAt (offset));
                 }
                 else
                 {
                     heldLive[(size_t) c] = std::max (0, heldLive[(size_t) c] - 1);
-                    endNote (c, 0, target.pitch);
+                    endNote (c, 0, target.pitch + shift);
+                    if (c == target.channel)
+                        recordNoteOff (c, key, beatAt (offset));
                 }
             }
         }

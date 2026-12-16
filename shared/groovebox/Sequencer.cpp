@@ -46,6 +46,12 @@ void Sequencer::prepare (double newSampleRate) noexcept
     numOffs = 0;
 }
 
+double Sequencer::stepsAt (const Bank& bank, int channel, double beat) const noexcept
+{
+    const auto& track = bank.patterns[(size_t) std::clamp (playing, 0, numPatterns - 1)].tracks[(size_t) std::clamp (channel, 0, maxChannels - 1)];
+    return (beat - patternStart) / (0.25 / speedFactor (track.speed));
+}
+
 int Sequencer::getTrackStep (int channel) const noexcept
 {
     return channel >= 0 && channel < maxChannels ? trackSteps[(size_t) channel].load (std::memory_order_relaxed) : -1;

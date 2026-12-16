@@ -4,6 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "groovebox/GrooveboxEngine.h"
+#include "plugin/KeyMap.h"
 
 #include <array>
 #include <atomic>
@@ -160,8 +161,39 @@ public:
     };
     MidiMonitor getMidiMonitor() const noexcept;
 
-    /** Plays a note from the computer keyboard; it reaches the audio thread with the next block. */
-    void playKeyNote (int note, float velocity, bool on) noexcept;
+    /** Plays a note from the computer keyboard or the panel's keyboard; it reaches
+        the audio thread with the next block. Channel -1: the key zones choose. */
+    void playKeyNote (int note, float velocity, bool on, int channel = -1) noexcept;
+
+    //==============================================================================
+    // Playing live (message thread)
+
+    /** What the computer keyboard does (saved with the project). */
+    KeyMap keyMap;
+    /** The keyboard octave: -3 .. +3 around C3 (saved with the project). */
+    int keyOctave = 0;
+    /** The panel's size (saved with the project). */
+    float uiScale = 0.0f;   // 0: not chosen yet
+
+    /** Writes what live recording played into the bank (the timer does this by itself). */
+    void collectRecordedSteps();
+    double getLearnedTiming() const noexcept { return engine.getLearnedOffset(); }
+    int getLearnedNotes() const noexcept     { return engine.getLearnedHits(); }
+
+    /** MIDI learn: the next controller (CC) that comes in moves this parameter. */
+    void startMidiLearn (const juce::String& parameterId);
+    void cancelMidiLearn()                         { midiLearnTarget = {}; }
+    juce::String getMidiLearnTarget() const        { return midiLearnTarget; }
+    void forgetMidi (const juce::String& parameterId);
+    /** "CC 74" (with " ch 2" off channel 1) for a mapped parameter, else "". */
+    juce::String getMidiMapping (const juce::String& parameterId) const;
+    /** Applies the controllers that came in (the timer does this by itself). */
+    void applyMidiControllers();
+
+    /** The whole project in a file (patterns, sounds, mix, sample, key map, MIDI mappings). */
+    bool saveProject (const juce::File&);
+    bool loadProject (const juce::File&, juce::String& error);
+    static constexpr const char* projectExtension = ".rhythmicacid";
 
     /** The last key the editor received, for the keyboard test (message thread only;
         kept here so that it survives closing the editor). */
@@ -200,6 +232,18 @@ private:
         int note = 60;
         float velocity = 0.8f;
         bool on = true;
+        int channel = -1;
+    };
+
+    struct MidiBinding
+    {
+        int channel = 1, controller = 0;
+        juce::String parameter;
+    };
+
+    struct ControllerMove
+    {
+        std::uint8_t channel = 1, controller = 0, value = 0;
     };
 
     struct PendingOff
@@ -262,6 +306,16 @@ private:
 
     juce::AbstractFifo keyFifo { 128 };
     std::array<KeyNote, 128> keyNotes {};
+
+    std::vector<MidiBinding> midiBindings;            // message thread
+    juce::String midiLearnTarget;
+    juce::AbstractFifo controllerFifo { 256 };
+    std::array<ControllerMove, 256> controllerMoves {};
+    std::atomic<float>* recordOn = nullptr;
+    std::atomic<float>* quantizeAmount = nullptr;
+    std::atomic<float>* scaleLock = nullptr;
+    std::atomic<float>* scaleRoot = nullptr;
+    std::atomic<float>* scaleChoice = nullptr;
 
     std::array<PendingOff, 64> pendingOffs {};
     int numPendingOffs = 0;

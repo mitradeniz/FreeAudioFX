@@ -153,8 +153,8 @@ void testLayout()
             allThere = allThere && p.getParameters().getParameter (RhythmicAcidProcessor::paramId (c, k)) != nullptr;
     for (const auto* id : RhythmicAcidProcessor::mixIds)
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 330,
-           "330 parameters: 23 sound settings, mute, output and solo for 12 channels, master, tempo, pattern, 15 for the mix");
+    check (allThere && p.getParameters().processor.getParameters().size() == 335,
+           "335 parameters: 23 sound settings, mute, output and solo for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live");
 
     // The mix's defaults reach the engine as its own defaults.
     {
@@ -261,14 +261,115 @@ void testMidi()
     keys.run (0.1);
     check (keys.peaks[0] > 0.05f, "a key from the editor plays a note in the next block");
 
-    check (oap::ui::RhythmicAcidEditor::noteForKey (juce::KeyPress ('a')) == 60
-               && oap::ui::RhythmicAcidEditor::noteForKey (juce::KeyPress ('w')) == 61
-               && oap::ui::RhythmicAcidEditor::noteForKey (juce::KeyPress ('z')) == 36
-               && oap::ui::RhythmicAcidEditor::noteForKey (juce::KeyPress (0, juce::ModifierKeys(), (juce::juce_wchar) 0x015f)) == 76
-               && oap::ui::RhythmicAcidEditor::noteForKey (juce::KeyPress ('q')) == -1,
-           "keys follow Live's layout (A = C3), Turkish letters included");
-    check (oap::ui::RhythmicAcidEditor::noteForKey (juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 's')) == -1,
+    using oap::KeyAction;
+    using oap::KeyMap;
+    const KeyMap map;
+    const auto action = [&map] (const juce::KeyPress& key) { return map.find (KeyMap::keyName (key)); };
+    check (action (juce::KeyPress ('a', juce::ModifierKeys(), 'a')) == KeyAction { KeyAction::note, 0 }
+               && action (juce::KeyPress ('w', juce::ModifierKeys(), 'w')) == KeyAction { KeyAction::note, 1 }
+               && action (juce::KeyPress (0, juce::ModifierKeys(), (juce::juce_wchar) 0x015f)) == KeyAction { KeyAction::note, 16 }
+               && action (juce::KeyPress ('z', juce::ModifierKeys(), 'z')) == KeyAction { KeyAction::pad, 0 }
+               && action (juce::KeyPress ('3', juce::ModifierKeys(), '3')) == KeyAction { KeyAction::select, 2 }
+               && action (juce::KeyPress (juce::KeyPress::spaceKey)).type == KeyAction::play
+               && action (juce::KeyPress ('q', juce::ModifierKeys(), 'q')).type == KeyAction::none,
+           "the default key map: Live's note layout (Turkish letters included), pads, channel select, play");
+    check (KeyMap::keyName (juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 's')).isEmpty(),
            "shortcuts with Cmd or Ctrl are left to the host");
+
+    // A changed key map is saved with the project.
+    {
+        RhythmicAcidProcessor a, b;
+        a.keyMap.set ("q", { KeyAction::record, 0 });
+        a.keyMap.set ("a", {});
+        a.keyOctave = -1;
+        juce::MemoryBlock state;
+        a.getStateInformation (state);
+        b.setStateInformation (state.getData(), (int) state.getSize());
+        check (b.keyMap.find ("q").type == KeyAction::record && b.keyMap.find ("a").type == KeyAction::none && b.keyOctave == -1,
+               "a changed key map and the keyboard octave come back with the project");
+    }
+
+    // A note for a channel plays that channel, whatever the zones say.
+    {
+        RhythmicAcidProcessor d;
+        setParameter (d, RhythmicAcidProcessor::outputId (5), 1.0f);
+        Rig direct (d);
+        direct.head.playing = false;
+        d.playKeyNote (72, 0.8f, true, 5);
+        direct.run (0.1);
+        check (direct.peaks[6] > 0.02f && direct.peaks[0] == 0.0f, "a key for the bass plays the bass on its own output");
+    }
+}
+
+void testLive()
+{
+    section ("Rhythmic Acid plugin: live recording, MIDI learn, projects");
+
+    using namespace oap::groovebox;
+    // Live recording: a note played while the clock runs lands in the playing pattern.
+    {
+        RhythmicAcidProcessor p;
+        p.editPattern (0, [] (Pattern& pt) { pt.clear(); });
+        setParameter (p, "record", 1.0f);
+        Rig rig (p);
+        rig.head.beat = 0.0;
+        rig.midiIn = { { juce::MidiMessage::noteOn (1, 52, (juce::uint8) 90), 12000 + 100 }, { juce::MidiMessage::noteOff (1, 52), 12000 + 3000 } };
+        rig.run (0.5);
+        p.collectRecordedSteps();
+        Pattern pt;
+        p.copyPattern (0, pt);
+        const auto& step = pt.tracks[5].steps[2];
+        check (step.hasTrig() && step.note == 52 && step.velocity == 90 && step.length == 12 && step.micro == 0,
+               "a bass note played on step 3 is recorded there, quantized, with its velocity and length");
+    }
+
+    // MIDI learn: the next controller moves the parameter, and keeps moving it.
+    {
+        RhythmicAcidProcessor p;
+        const auto cutoff = RhythmicAcidProcessor::paramId (4, paramCutoff);
+        p.startMidiLearn (cutoff);
+        Rig rig (p);
+        rig.head.playing = false;
+        rig.midiIn = { { juce::MidiMessage::controllerEvent (1, 74, 127), 0 } };
+        rig.run (0.02);
+        p.applyMidiControllers();
+        const float high = p.getParameters().getParameter (cutoff)->getValue();
+        rig.midiIn = { { juce::MidiMessage::controllerEvent (1, 74, 0), rig.samples } };
+        rig.run (0.02);
+        p.applyMidiControllers();
+        const float low = p.getParameters().getParameter (cutoff)->getValue();
+        check (p.getMidiMapping (cutoff) == "CC 74" && p.getMidiLearnTarget().isEmpty() && high > 0.99f && low < 0.01f,
+               "MIDI learn: CC 74 now moves the acid cutoff");
+
+        juce::MemoryBlock state;
+        p.getStateInformation (state);
+        RhythmicAcidProcessor q;
+        q.setStateInformation (state.getData(), (int) state.getSize());
+        check (q.getMidiMapping (cutoff) == "CC 74", "MIDI mappings are saved with the project");
+        q.forgetMidi (cutoff);
+        check (q.getMidiMapping (cutoff).isEmpty(), "and can be forgotten");
+    }
+
+    // Projects as files.
+    {
+        RhythmicAcidProcessor p;
+        p.editPattern (5, [] (Pattern& pt) { pt.swing = 70; });
+        setParameter (p, "scale_lock", 1.0f);
+        const auto file = juce::File::createTempFile (RhythmicAcidProcessor::projectExtension);
+        const bool saved = p.saveProject (file);
+        RhythmicAcidProcessor q;
+        juce::String error;
+        const bool opened = q.loadProject (file, error);
+        Pattern pt;
+        q.copyPattern (5, pt);
+        check (saved && opened && pt.swing == 70 && q.getParameters().getRawParameterValue ("scale_lock")->load() > 0.5f,
+               "a project saved to a file opens again with its patterns and settings");
+        const auto junk = juce::File::createTempFile (".txt");
+        junk.replaceWithText ("not a project");
+        check (! q.loadProject (junk, error) && error.isNotEmpty(), "a file that is not a project is refused, with a reason");
+        file.deleteFile();
+        junk.deleteFile();
+    }
 }
 
 void testClockAndSidechain()
@@ -641,6 +742,7 @@ void runRhythmicAcidPluginTests()
     testState();
     testSampler();
     testMix();
+    testLive();
     testPatterns();
     testPatternState();
     testEditor();

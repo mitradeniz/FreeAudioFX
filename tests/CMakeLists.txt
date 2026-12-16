@@ -11,6 +11,7 @@ target_sources(oap_dsp_tests PRIVATE
     MachineTests.cpp
     SamplerTests.cpp
     MixTests.cpp
+    LiveTests.cpp
     "${CMAKE_SOURCE_DIR}/shared/amps/AmpModels.cpp"
     "${CMAKE_SOURCE_DIR}/shared/amps/EffectAmpEngine.cpp"
     "${CMAKE_SOURCE_DIR}/plugins/DriveAmp/Source/DriveAmpEngine.cpp"

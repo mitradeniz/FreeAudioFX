@@ -23,6 +23,7 @@
 
 #include "Channels.h"
 #include "Machines.h"
+#include "Live.h"
 #include "Mix.h"
 #include "Pattern.h"
 #include "Sampler.h"
@@ -68,6 +69,12 @@ struct Settings
     const SampleData* sample = nullptr;   // the sampler's sample (must outlive the block)
     SamplerSettings sampler;
     MixSettings mix;
+
+    // Playing live
+    bool record = false;       // live notes are written into the playing pattern while the clock runs
+    float quantize = 1.0f;     // how far recorded notes move onto the grid (0: as played)
+    bool scaleLock = false;    // live notes on the pitched channels snap to the scale
+    int scaleRoot = 0, scale = 1;
 };
 
 /** The host's transport for one block. */
@@ -85,6 +92,7 @@ struct Note
     int number = 60;
     float velocity = 0.8f;     // 0..1
     bool on = true;
+    int channel = -1;          // -1: the key zones choose; else this channel plays it at `number`
 };
 
 /** A sound the engine started in the last block. */
@@ -157,6 +165,12 @@ public:
     int getQueuedPattern() const noexcept        { return sequencer.getQueuedPattern(); }
     int getTrackStep (int channel) const noexcept { return sequencer.getTrackStep (channel); }
 
+    /** Steps recorded from live notes, for the message thread to write into the bank. */
+    bool takeRecordedStep (RecordedStep& s) noexcept { return recordQueue.pop (s); }
+    /** The player's timing the quantizer has learned, in steps (from any thread; positive: late). */
+    double getLearnedOffset() const noexcept { return learnedOffset.load (std::memory_order_relaxed); }
+    int getLearnedHits() const noexcept      { return learnedHits.load (std::memory_order_relaxed); }
+
     /** Arm and collect recordings on the message thread; the engine feeds it. */
     Recorder& getRecorder() noexcept { return recorder; }
 
@@ -218,6 +232,22 @@ private:
     Sequencer sequencer;
     std::array<SeqEvent, maxEventsPerBlock> events {};
     Recorder recorder;
+
+    // Live recording
+    struct OpenNote
+    {
+        int channel = -1, number = 0, pattern = 0, step = 0;
+        double startBeat = 0.0, stepBeats = 0.25;
+    };
+    void recordNoteOn (const Settings&, const Bank*, int channel, int number, int pitch, float velocity, double atBeat) noexcept;
+    void recordNoteOff (int channel, int number, double atBeat) noexcept;
+    SyncQuantizer quantizer;
+    RecordQueue recordQueue;
+    std::array<OpenNote, 32> openNotes {};
+    std::array<std::array<std::int8_t, 128>, maxChannels> livePitchShift {};   // what scale lock did to each held key
+    std::atomic<double> learnedOffset { 0.0 };
+    std::atomic<int> learnedHits { 0 };
+    bool clockWasRunning = false;
 
     std::array<std::atomic<std::uint32_t>, maxChannels> triggerCounts;
     std::atomic<float> sidechainPeak { 0.0f };

@@ -9,3 +9,4 @@ void runSequencerTests(); // SequencerTests.cpp
 void runMachineTests();   // MachineTests.cpp
 void runSamplerTests();   // SamplerTests.cpp
 void runMixTests();       // MixTests.cpp
+void runLiveTests();      // LiveTests.cpp

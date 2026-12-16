@@ -626,6 +626,7 @@ int main (int argc, char** argv)
             runMachineTests();
             runSamplerTests();
             runMixTests();
+            runLiveTests();
         }
         else
             continue;
@@ -690,6 +691,7 @@ int main (int argc, char** argv)
     runMachineTests();
     runSamplerTests();
     runMixTests();
+    runLiveTests();
 
     std::printf ("\n%d checks, %d failures\n", testing::checks, testing::failures);
     return testing::failures == 0 ? 0 : 1;

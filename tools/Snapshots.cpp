@@ -163,6 +163,7 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     groovebox.setPlayHead (&head);
     groovebox.prepareToPlay (rate, block);
     groovebox.setMidiOutTest (true);
+    groovebox.uiScale = 1.0f;
     for (int c : { 0, 1 })
         groovebox.getParameters().getParameter (oap::RhythmicAcidProcessor::outputId (c))->setValueNotifyingHost (1.0f);
 
@@ -217,6 +218,26 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     juce::FileOutputStream mixOut (mixFile);
     png.writeImageToStream (mixImage, mixOut);
     std::printf ("wrote %s (%dx%d)\n", mixFile.getFullPathName().toRawUTF8(), mixImage.getWidth(), mixImage.getHeight());
+
+    // Playing live with the key map on top, and the full key map.
+    const auto save = [&] (const char* name)
+    {
+        view->refresh();
+        const auto f = dir.getChildFile (name);
+        const auto im = editor->createComponentSnapshot (editor->getLocalBounds(), true, scale);
+        f.deleteFile();
+        juce::FileOutputStream o (f);
+        png.writeImageToStream (im, o);
+        std::printf ("wrote %s (%dx%d)\n", f.getFullPathName().toRawUTF8(), im.getWidth(), im.getHeight());
+    };
+    view->selectChannel (4);
+    view->showBottom (2);
+    view->getPanel().showKeyOverlay (true);
+    save ("rhythmic-acid-keys.png");
+    view->getPanel().showKeyOverlay (false);
+    view->getPanel().showKeyPage (true);
+    save ("rhythmic-acid-keymap.png");
+    view->getPanel().showKeyPage (false);
 
     groovebox.editorBeingDeleted (editor.get());
     groovebox.setPlayHead (nullptr);

@@ -52,6 +52,11 @@ public:
     int process (const Bank& bank, int requestedPattern, bool running, double startBeat, double bpm,
                  int numSamples, SeqEvent* events, int maxEvents) noexcept;
 
+    /** Where a moment of the clock falls on a track of the playing pattern, in
+        steps from the pattern's start (audio thread, while the clock runs). */
+    double stepsAt (const Bank&, int channel, double beat) const noexcept;
+    int getPlaying() const noexcept { return playing; }
+
     // Safe to call from any thread
     int getPlayingPattern() const noexcept  { return playingNow.load (std::memory_order_relaxed); }
     int getQueuedPattern() const noexcept   { return queuedNow.load (std::memory_order_relaxed); }  // -1: none

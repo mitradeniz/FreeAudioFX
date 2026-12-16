@@ -7,6 +7,7 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -22,13 +23,15 @@ namespace oap::ui
     sampler (its sample with the slices, loading, recording, resampling), the
     mix (delay, reverb, ducking, compressor, limiter, the input channel), and
     the host checks of phase 0 (the sidechain, MIDI and the computer keyboard). */
-class RhythmicAcidEditor : public juce::AudioProcessorEditor,
-                           public juce::FileDragAndDropTarget,
-                           private juce::Timer
+class RhythmicAcidPanel : public juce::Component,
+                          public juce::FileDragAndDropTarget,
+                          private juce::Timer
 {
 public:
-    explicit RhythmicAcidEditor (RhythmicAcidProcessor&);
-    ~RhythmicAcidEditor() override;
+    static constexpr int panelWidth = 1200, panelHeight = 900;
+
+    explicit RhythmicAcidPanel (RhythmicAcidProcessor&);
+    ~RhythmicAcidPanel() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -44,8 +47,13 @@ public:
     /** Reads the processor's state (the timer calls it; tests may too). */
     void refresh();
 
-    /** The note a key plays with the default key map (Turkish Q and US layouts), or -1. */
-    static int noteForKey (const juce::KeyPress&) noexcept;
+    /** The note an offset of the keyboard (0 = the octave's C) plays on a channel. */
+    int noteFor (int channel, int offset) const noexcept;
+    /** Shows the key map on top of the panel (also while Tab is held). */
+    void showKeyOverlay (bool);
+    bool isKeyOverlayShown() const noexcept;
+    /** Opens or closes the full key map page. */
+    void showKeyPage (bool);
 
     // For tests: what the panel is editing.
     int getSelectedChannel() const noexcept { return channel; }
@@ -56,7 +64,7 @@ public:
     /** Loads a sample as dropping the file on the panel would; the message is what the panel shows. */
     bool loadSample (const juce::File&);
     juce::String getSamplerMessage() const { return samplerMessage; }
-    /** Shows the sampler (0) or the mix (1) in the bottom strip. */
+    /** Shows the sampler (0), the mix (1) or the keyboard and live recording (2) in the bottom strip. */
     void showBottom (int tab);
 
 private:
@@ -80,7 +88,17 @@ private:
 
     struct HeldKey
     {
-        int keyCode = 0, note = 0;
+        int keyCode = 0, note = 0, channel = -1;
+    };
+
+    class Keyboard;
+    class Overlay;
+    class KeyPage;
+    struct Badge
+    {
+        juce::Rectangle<int> area;
+        juce::String text;
+        juce::Colour colour;
     };
 
     /** Smaller, bold button text. */
@@ -102,6 +120,12 @@ private:
     void changeSampler (const std::function<void (groovebox::SamplerSettings&)>&);
     void record (groovebox::Recorder::Source);
     void paintMix (juce::Graphics&);
+    void paintPlay (juce::Graphics&);
+    void triggerKey (const juce::String& key, int keyCode, bool down);
+    std::vector<Badge> badges() const;
+    void showControlMenu (juce::Component&, const juce::String& parameterId);
+    juce::String parameterOf (juce::Component*) const;
+    void mouseUp (const juce::MouseEvent&) override;
 
     juce::Rectangle<int> tileBounds (int channel) const;
     juce::Rectangle<int> patternBounds (int index) const;
@@ -142,7 +166,7 @@ private:
 
     // The mix
     using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
-    juce::TextButton samplerTab { "SAMPLER" }, mixTab { "MIX" }, limiterButton { "LIMITER" };
+    juce::TextButton samplerTab { "SAMPLER" }, mixTab { "MIX" }, playTab { "PLAY" }, limiterButton { "LIMITER" };
     juce::ComboBox delayTypeBox, delayTimeBox, reverbTypeBox;
     std::array<juce::Slider, 10> mixKnobs;   // feedback, tone, decay, tone, release, comp, input level, pan, delay, reverb
     juce::Slider inputDuckKnob;
@@ -150,6 +174,21 @@ private:
     std::vector<std::unique_ptr<ComboAttachment>> mixBoxAttachments;
     std::unique_ptr<ButtonAttachment> limiterAttachment;
     int bottomTab = 0;
+
+    // Playing live, key map, projects
+    std::unique_ptr<Keyboard> keyboard;
+    std::unique_ptr<Overlay> overlay;
+    std::unique_ptr<KeyPage> keyPage;
+    juce::TextButton octaveDown { "OCT -" }, octaveUp { "OCT +" }, recordButton2 { "REC" }, scaleLockButton { "SCALE LOCK" },
+                     keyMapButton { "KEY MAP" }, fullMapButton { "FULL MAP" }, saveButton { "SAVE" }, openButton { "OPEN" };
+    juce::Slider quantizeKnob;
+    juce::ComboBox rootBox, scaleBox;
+    std::unique_ptr<SliderAttachment> quantizeAttachment;
+    std::unique_ptr<ButtonAttachment> recordAttachment, scaleLockAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rootAttachment, scaleAttachment;
+    std::map<juce::Component*, juce::String> controlParameters;   // for MIDI learn
+    juce::String projectMessage;
+    bool tabHeld = false;
 
     groovebox::Pattern pattern;      // a copy of the pattern being edited
     int editing = 0, channel = 4, selectedStep = 0, page = 0;
@@ -160,6 +199,36 @@ private:
     float sidechainLevel = 0.0f;
     std::vector<HeldKey> heldKeys;
     juce::String hostName, wrapperName;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RhythmicAcidPanel)
+};
+
+//==============================================================================
+/** The plugin window: the panel, scaled to the window's size (drag the corner). */
+class RhythmicAcidEditor : public juce::AudioProcessorEditor
+{
+public:
+    explicit RhythmicAcidEditor (RhythmicAcidProcessor&);
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+    RhythmicAcidPanel& getPanel() noexcept { return panel; }
+
+    // For tests and the snapshot tool (the panel does the work)
+    void refresh()                                  { panel.refresh(); }
+    bool keyPressed (const juce::KeyPress& k) override { return panel.keyPressed (k); }
+    int getSelectedChannel() const noexcept         { return panel.getSelectedChannel(); }
+    int getSelectedStep() const noexcept            { return panel.getSelectedStep(); }
+    void clickStep (int button, bool selectOnly = false) { panel.clickStep (button, selectOnly); }
+    void selectChannel (int index)                  { panel.selectChannel (index); }
+    bool loadSample (const juce::File& f)           { return panel.loadSample (f); }
+    juce::String getSamplerMessage() const          { return panel.getSamplerMessage(); }
+    void showBottom (int tab)                       { panel.showBottom (tab); }
+
+private:
+    RhythmicAcidProcessor& processor;
+    RhythmicAcidPanel panel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RhythmicAcidEditor)
 };

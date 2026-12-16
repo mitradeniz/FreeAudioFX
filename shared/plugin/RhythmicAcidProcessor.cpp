@@ -289,6 +289,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
         layout.add (std::move (mix));
     }
 
+    // Playing live (phase 5)
+    {
+        juce::StringArray roots, scales;
+        for (int i = 0; i < 12; ++i)
+            roots.add (groovebox::rootName (i));
+        for (int i = 0; i < groovebox::numScales; ++i)
+            scales.add (groovebox::scaleName (i));
+        auto live = std::make_unique<juce::AudioProcessorParameterGroup> ("live", "Live", "|");
+        live->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "record", 5 }, "Record", false));
+        live->addChild (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { "quantize", 5 }, "Quantize", juce::NormalisableRange<float> (0.0f, 100.0f, 1.0f), 100.0f,
+            juce::AudioParameterFloatAttributes().withLabel ("%").withStringFromValueFunction (percentText)));
+        live->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "scale_lock", 5 }, "Scale Lock", false));
+        live->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "scale_root", 5 }, "Scale Root", roots, 9));
+        live->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "scale", 5 }, "Scale", scales, 2));
+        layout.add (std::move (live));
+    }
+
     return layout;
 }
 
@@ -310,6 +328,11 @@ RhythmicAcidProcessor::RhythmicAcidProcessor()
     for (size_t i = 0; i < mixIds.size(); ++i)
         mixParameters[i] = parameters.getRawParameterValue (mixIds[i]);
     masterLevel = parameters.getRawParameterValue ("master");
+    recordOn = parameters.getRawParameterValue ("record");
+    quantizeAmount = parameters.getRawParameterValue ("quantize");
+    scaleLock = parameters.getRawParameterValue ("scale_lock");
+    scaleRoot = parameters.getRawParameterValue ("scale_root");
+    scaleChoice = parameters.getRawParameterValue ("scale");
     tempo = parameters.getRawParameterValue ("tempo");
     patternChoice = parameters.getRawParameterValue ("pattern");
 
@@ -370,6 +393,8 @@ void RhythmicAcidProcessor::timerCallback()
     delete retiredBank.exchange (nullptr, std::memory_order_acq_rel);
     delete retiredSample.exchange (nullptr, std::memory_order_acq_rel);
     collectRecording();
+    collectRecordedSteps();
+    applyMidiControllers();
 
     // A MIDI program change: let the Pattern parameter follow.
     int program = programRequest.load();
@@ -596,6 +621,12 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
     m.inputReverb = mix (mixInputReverb) / 100.0f;
     m.inputDuck = mix (mixInputDuck) / 100.0f;
 
+    s.record = recordOn->load() > 0.5f;
+    s.quantize = quantizeAmount->load() / 100.0f;
+    s.scaleLock = scaleLock->load() > 0.5f;
+    s.scaleRoot = juce::roundToInt (scaleRoot->load());
+    s.scale = juce::roundToInt (scaleChoice->load());
+
     s.master = gainOf (masterLevel->load());
     s.ownClock = ownClock.load();
     s.sample = audioSample;
@@ -641,19 +672,20 @@ groovebox::Timing RhythmicAcidProcessor::readTiming() noexcept
 void RhythmicAcidProcessor::collectNotes (const juce::MidiBuffer& midi, int numSamples) noexcept
 {
     numNotes = 0;
-    const auto add = [this] (int offset, int number, float velocity, bool on)
+    const auto add = [this] (int offset, int number, float velocity, bool on, int channel = -1)
     {
         if (numNotes < (int) notes.size())
-            notes[(size_t) numNotes++] = { offset, number, velocity, on };
+            notes[(size_t) numNotes++] = { offset, number, velocity, on, channel };
     };
 
     // The computer keyboard plays at the start of the block.
     int start1 = 0, size1 = 0, start2 = 0, size2 = 0;
     keyFifo.prepareToRead (keyFifo.getNumReady(), start1, size1, start2, size2);
-    for (int i = 0; i < size1; ++i)
-        add (0, keyNotes[(size_t) (start1 + i)].note, keyNotes[(size_t) (start1 + i)].velocity, keyNotes[(size_t) (start1 + i)].on);
-    for (int i = 0; i < size2; ++i)
-        add (0, keyNotes[(size_t) (start2 + i)].note, keyNotes[(size_t) (start2 + i)].velocity, keyNotes[(size_t) (start2 + i)].on);
+    for (int i = 0; i < size1 + size2; ++i)
+    {
+        const auto& k = keyNotes[(size_t) (i < size1 ? start1 + i : start2 + i - size1)];
+        add (0, k.note, k.velocity, k.on, k.channel);
+    }
     keyFifo.finishedRead (size1 + size2);
 
     for (const auto metadata : midi)
@@ -675,6 +707,15 @@ void RhythmicAcidProcessor::collectNotes (const juce::MidiBuffer& midi, int numS
         else if (message.isProgramChange() && message.getProgramChangeNumber() < groovebox::numPatterns)
         {
             programRequest = message.getProgramChangeNumber();
+        }
+        else if (message.isController())
+        {
+            int w1 = 0, n1 = 0, w2 = 0, n2 = 0;
+            controllerFifo.prepareToWrite (1, w1, n1, w2, n2);
+            if (n1 + n2 > 0)
+                controllerMoves[(size_t) (n1 > 0 ? w1 : w2)] = { (std::uint8_t) message.getChannel(), (std::uint8_t) message.getControllerNumber(),
+                                                                  (std::uint8_t) message.getControllerValue() };
+            controllerFifo.finishedWrite (n1 + n2);
         }
     }
 }
@@ -798,15 +839,118 @@ RhythmicAcidProcessor::MidiMonitor RhythmicAcidProcessor::getMidiMonitor() const
     return { lastNote.load(), lastVelocity.load(), notesReceived.load(), notesSent.load() };
 }
 
-void RhythmicAcidProcessor::playKeyNote (int note, float velocity, bool on) noexcept
+void RhythmicAcidProcessor::playKeyNote (int note, float velocity, bool on, int channel) noexcept
 {
     int start1 = 0, size1 = 0, start2 = 0, size2 = 0;
     keyFifo.prepareToWrite (1, start1, size1, start2, size2);
     if (size1 > 0)
-        keyNotes[(size_t) start1] = { note, velocity, on };
+        keyNotes[(size_t) start1] = { note, velocity, on, channel };
     else if (size2 > 0)
-        keyNotes[(size_t) start2] = { note, velocity, on };
+        keyNotes[(size_t) start2] = { note, velocity, on, channel };
     keyFifo.finishedWrite (size1 + size2);
+}
+
+//==============================================================================
+void RhythmicAcidProcessor::collectRecordedSteps()
+{
+    groovebox::RecordedStep r;
+    bool any = false;
+    {
+        const juce::ScopedLock sl (bankLock);
+        while (engine.takeRecordedStep (r))
+        {
+            auto& track = bank->patterns[(size_t) juce::jlimit (0, groovebox::numPatterns - 1, (int) r.pattern)]
+                              .tracks[(size_t) juce::jlimit (0, groovebox::maxChannels - 1, (int) r.channel)];
+            auto& step = track.steps[(size_t) juce::jlimit (0, groovebox::maxSteps - 1, (int) r.step)];
+            if (r.kind == groovebox::RecordedStep::started)
+            {
+                step = groovebox::Step {};
+                step.setFlag (groovebox::Step::trigFlag, true);
+                step.note = r.note;
+                step.velocity = r.velocity;
+                step.micro = r.micro;
+            }
+            else if (step.hasTrig())
+            {
+                step.length = r.lengthTicks;
+            }
+            any = true;
+        }
+        if (any)
+            bankChanged = true;
+    }
+    if (any)
+        publishBank();
+}
+
+void RhythmicAcidProcessor::startMidiLearn (const juce::String& parameterId)
+{
+    if (parameters.getParameter (parameterId) != nullptr)
+        midiLearnTarget = parameterId;
+}
+
+void RhythmicAcidProcessor::forgetMidi (const juce::String& parameterId)
+{
+    midiBindings.erase (std::remove_if (midiBindings.begin(), midiBindings.end(), [&] (const MidiBinding& b) { return b.parameter == parameterId; }),
+                        midiBindings.end());
+}
+
+juce::String RhythmicAcidProcessor::getMidiMapping (const juce::String& parameterId) const
+{
+    for (const auto& b : midiBindings)
+        if (b.parameter == parameterId)
+            return "CC " + juce::String (b.controller) + (b.channel != 1 ? " ch " + juce::String (b.channel) : juce::String());
+    return {};
+}
+
+void RhythmicAcidProcessor::applyMidiControllers()
+{
+    int r1 = 0, n1 = 0, r2 = 0, n2 = 0;
+    controllerFifo.prepareToRead (controllerFifo.getNumReady(), r1, n1, r2, n2);
+    for (int i = 0; i < n1 + n2; ++i)
+    {
+        const auto move = controllerMoves[(size_t) (i < n1 ? r1 + i : r2 + i - n1)];
+        if (midiLearnTarget.isNotEmpty())
+        {
+            // One controller per parameter, one parameter per controller.
+            midiBindings.erase (std::remove_if (midiBindings.begin(), midiBindings.end(), [&] (const MidiBinding& b)
+                                                { return b.parameter == midiLearnTarget || (b.channel == move.channel && b.controller == move.controller); }),
+                                midiBindings.end());
+            midiBindings.push_back ({ move.channel, move.controller, midiLearnTarget });
+            midiLearnTarget = {};
+        }
+        for (const auto& b : midiBindings)
+            if (b.channel == move.channel && b.controller == move.controller)
+                if (auto* parameter = parameters.getParameter (b.parameter))
+                    parameter->setValueNotifyingHost ((float) move.value / 127.0f);
+    }
+    controllerFifo.finishedRead (n1 + n2);
+}
+
+bool RhythmicAcidProcessor::saveProject (const juce::File& file)
+{
+    juce::MemoryBlock state;
+    getStateInformation (state);
+    return file.replaceWithData (state.getData(), state.getSize());
+}
+
+bool RhythmicAcidProcessor::loadProject (const juce::File& file, juce::String& error)
+{
+    juce::MemoryBlock data;
+    if (! file.loadFileAsData (data))
+    {
+        error = "Can't read " + file.getFileName();
+        return false;
+    }
+    const auto xml = getXmlFromBinary (data.getData(), (int) data.getSize());
+    if (xml == nullptr || ! xml->hasTagName ("RhythmicAcid"))
+    {
+        error = file.getFileName() + " is not a Rhythmic Acid project";
+        return false;
+    }
+    setStateInformation (data.getData(), (int) data.getSize());
+    error = {};
+    return true;
 }
 
 //==============================================================================
@@ -852,6 +996,20 @@ void RhythmicAcidProcessor::getStateInformation (juce::MemoryBlock& destData)
         sampler->setAttribute ("rate", current->sampleRate);
         sampler->setAttribute ("scale", scale);
         sampler->setAttribute ("data", audio.toBase64Encoding());
+    }
+
+    // Playing live: the key map, the keyboard octave, MIDI mappings, the panel's size.
+    root.addChildElement (keyMap.toXml().release());
+    auto* play = root.createNewChildElement ("Play");
+    play->setAttribute ("octave", keyOctave);
+    play->setAttribute ("uiScale", (double) uiScale);
+    auto* learned = root.createNewChildElement ("MidiMap");
+    for (const auto& b : midiBindings)
+    {
+        auto* m = learned->createNewChildElement ("Map");
+        m->setAttribute ("channel", b.channel);
+        m->setAttribute ("cc", b.controller);
+        m->setAttribute ("param", b.parameter);
     }
 
     copyXmlToBinary (root, destData);
@@ -911,6 +1069,20 @@ void RhythmicAcidProcessor::setStateInformation (const void* data, int sizeInByt
         }
     }
     setSamplerSettings (settings);
+
+    keyMap.fromXml (xml->getChildByName ("KeyMap"));
+    if (const auto* play = xml->getChildByName ("Play"))
+    {
+        keyOctave = juce::jlimit (-3, 3, play->getIntAttribute ("octave"));
+        uiScale = (float) play->getDoubleAttribute ("uiScale", uiScale);
+    }
+    midiBindings.clear();
+    if (const auto* learned = xml->getChildByName ("MidiMap"))
+        for (const auto* m : learned->getChildWithTagNameIterator ("Map"))
+            if (parameters.getParameter (m->getStringAttribute ("param")) != nullptr)
+                midiBindings.push_back ({ juce::jlimit (1, 16, m->getIntAttribute ("channel", 1)), juce::jlimit (0, 127, m->getIntAttribute ("cc")),
+                                          m->getStringAttribute ("param") });
+
     bool hasDefault = false;
     {
         const juce::ScopedLock sl (sampleLock);

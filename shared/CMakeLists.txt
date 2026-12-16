@@ -30,6 +30,7 @@ add_library(oap_fx STATIC
     groovebox/Machines.cpp
     groovebox/Sampler.cpp
     groovebox/Mix.cpp
+    groovebox/Live.cpp
     groovebox/GrooveboxEngine.cpp
     fx/Effect.cpp
     fx/Registry.cpp
@@ -63,7 +64,8 @@ set(oap_ui_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/plugin/PedalProcessor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugin/PedalboardProcessor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugin/LooperProcessor.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/plugin/RhythmicAcidProcessor.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugin/RhythmicAcidProcessor.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugin/KeyMap.cpp")
 
 if(OAP_SHARED_JUCE)
     # Compiled once and linked into every plugin.
