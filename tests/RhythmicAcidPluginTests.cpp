@@ -155,8 +155,8 @@ void testLayout()
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
     for (const auto* id : RhythmicAcidProcessor::loopIds)
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 428,
-           "428 parameters: 26 sound settings, mute, output, solo, outside-only and instrument for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 13 for performing, 6 for outside gear, 7 for looping");
+    check (allThere && p.getParameters().processor.getParameters().size() == 430,
+           "430 parameters: 26 sound settings, mute, output, solo, outside-only and instrument for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 9 for funny mode, 13 for performing, 6 for outside gear, 7 for looping");
 
     // The mix's defaults reach the engine as its own defaults.
     {
@@ -964,6 +964,22 @@ void testFunny()
     const auto heard = p.getListening();
     check (p.getTriggerCount (3) == before + 1 && heard.onsets == 1 && heard.note == 55,
            "a note on the sidechain is heard (G3) and plays the perc once");
+
+    // CHORDS and BUILD: a strummed G major is followed, and the build starts in the groove.
+    setParameter (p, "funny_chords", 1.0f);
+    setParameter (p, "funny_build", 1.0f);
+    rig.run (2.5, [] (std::int64_t i)
+    {
+        const double t = (double) i / 48000.0;
+        double x = 0.0;
+        for (const double hz : { 98.0, 123.47, 146.83, 196.0 })
+            for (int h = 1; h <= 4; ++h)
+                x += 0.08 / h * std::exp (-1.0 * std::fmod (t, 1.0)) * std::sin (2.0 * 3.141592653589793 * hz * h * t);
+        return (float) x;
+    });
+    const auto chord = p.getListening();
+    check (chord.chordRoot == 7 && ! chord.chordMinor && chord.chordFollowed == 7 && chord.tier == 1,
+           "CHORDS follows a strummed G major, BUILD starts in the groove");
 }
 
 void testPerform()

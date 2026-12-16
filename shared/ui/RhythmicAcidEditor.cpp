@@ -1565,7 +1565,8 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     funnyTab.onClick = [this] { showBottom (3); };
     addAndMakeVisible (funnyTab);
     const std::pair<juce::TextButton*, const char*> funnyButtons[] = { { &funnyButton, "funny" }, { &keyFollowButton, "funny_key" },
-                                                                       { &echoButton, "funny_echo" }, { &tempoLockButton, "tempo_lock" } };
+                                                                       { &echoButton, "funny_echo" }, { &tempoLockButton, "tempo_lock" },
+                                                                       { &chordsButton, "funny_chords" }, { &buildButton, "funny_build" } };
     for (const auto& [button, id] : funnyButtons)
     {
         styleButton (*button, juce::Colour (0xffffd23f));
@@ -1996,8 +1997,10 @@ void RhythmicAcidPanel::resized()
     songClearButton.setBounds (376, 848, 64, 26);
     funnyButton.setBounds (36, 804, 96, 26);
     keyFollowButton.setBounds (138, 804, 100, 26);
-    echoButton.setBounds (244, 804, 70, 26);
-    tempoLockButton.setBounds (320, 804, 104, 26);
+    echoButton.setBounds (244, 804, 64, 26);
+    chordsButton.setBounds (314, 804, 74, 26);
+    buildButton.setBounds (394, 804, 64, 26);
+    tempoLockButton.setBounds (464, 804, 104, 26);
     for (size_t i = 0; i < funnySliders.size(); ++i)
         funnySliders[i].setBounds (84 + (int) i * 168, 852, 112, 24);
     delayTypeBox.setBounds (36, 818, 110, 24);
@@ -2624,7 +2627,8 @@ void RhythmicAcidPanel::showBottom (int tab)
                                 (juce::Component*) &songLessButton, (juce::Component*) &songMoreButton, (juce::Component*) &songClearButton })
         c->setVisible (songShown);
     for (juce::Component* c : { (juce::Component*) &funnyButton, (juce::Component*) &keyFollowButton, (juce::Component*) &echoButton,
-                                (juce::Component*) &tempoLockButton, (juce::Component*) &funnySliders[0], (juce::Component*) &funnySliders[1],
+                                (juce::Component*) &tempoLockButton, (juce::Component*) &chordsButton, (juce::Component*) &buildButton,
+                                (juce::Component*) &funnySliders[0], (juce::Component*) &funnySliders[1],
                                 (juce::Component*) &funnySliders[2] })
         c->setVisible (funny);
     samplerTab.setToggleState (sampler, juce::dontSendNotification);
@@ -2751,17 +2755,30 @@ void RhythmicAcidPanel::paintFunny (juce::Graphics& g)
             doing.add ("KEY FOLLOW: " + (listening.transpose == 0 ? juce::String ("home key") : (listening.transpose > 0 ? "+" : "") + juce::String (listening.transpose) + " semitones"));
         if (state.getRawParameterValue ("funny_echo")->load() > 0.5f)
             doing.add (listening.answering ? juce::String ("ECHO: answering") : juce::String ("ECHO: listening"));
+        if (state.getRawParameterValue ("funny_chords")->load() > 0.5f)
+        {
+            const int followed = listening.chordFollowed;
+            doing.add (followed < 0 ? juce::String ("CHORDS: listening for a chord")
+                                    : "CHORDS: bass and pad on " + juce::String (pitchNames[followed % 12]) + (followed >= 12 ? " minor" : " major"));
+        }
+        if (state.getRawParameterValue ("funny_build")->load() > 0.5f)
+        {
+            static constexpr const char* tiers[] = { "CALM", "GROOVE", "PEAK" };
+            doing.add ("BUILD: " + juce::String (tiers[juce::jlimit (0, 2, listening.tier)]) + (listening.rising ? "  (building up)" : "")
+                       + "  energy " + juce::String (juce::roundToInt (100.0f * listening.energy)) + " / usual "
+                       + juce::String (juce::roundToInt (100.0f * listening.usualEnergy)));
+        }
     }
     if (state.getRawParameterValue ("tempo_lock")->load() > 0.5f)
         doing.add (transport.hostPlaying ? juce::String ("LOCK: the host's clock leads (in Live, try Tempo Follower)")
                                          : (listening.tempo > 0.0 ? "LOCK: own clock at " + juce::String (listening.tempo, 1) + " BPM" : juce::String ("LOCK: listening for a tempo")));
     g.setColour (on ? yellow : dim);
-    g.setFont (font (10.5f, true));
-    int y = 826;
+    g.setFont (font (10.0f, true));
+    int y = 824;
     for (const auto& line : doing)
     {
-        g.drawText (line, x + 284, y, 300, 14, juce::Justification::centredLeft);
-        y += 16;
+        g.drawFittedText (line, x + 284, y, 312, 13, juce::Justification::centredLeft, 1, 0.8f);
+        y += 13;
     }
 }
 

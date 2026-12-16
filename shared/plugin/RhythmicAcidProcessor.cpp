@@ -330,6 +330,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
         funny->addChild (percent ("funny_energy", "Energy"));
         funny->addChild (percent ("funny_space", "Space"));
         funny->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "tempo_lock", 6 }, "Tempo Lock", false));
+        funny->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "funny_chords", 18 }, "Follow Chords", false));
+        funny->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "funny_build", 18 }, "Build", false));
         layout.add (std::move (funny));
     }
 
@@ -443,6 +445,8 @@ RhythmicAcidProcessor::RhythmicAcidProcessor()
     }
     tempo = parameters.getRawParameterValue ("tempo");
     arrangeMode = parameters.getRawParameterValue ("arrange_mode");
+    funnyChords = parameters.getRawParameterValue ("funny_chords");
+    funnyBuild = parameters.getRawParameterValue ("funny_build");
     for (int c = 0; c < numChannels; ++c)
     {
         clipSources[(size_t) c].store (groovebox::clipFollow);
@@ -827,6 +831,8 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
     s.funny.hits = funnyParameters[3]->load() / 100.0f;
     s.funny.energy = funnyParameters[4]->load() / 100.0f;
     s.funny.space = funnyParameters[5]->load() / 100.0f;
+    s.funny.followChords = funnyChords->load() > 0.5f;
+    s.funny.build = funnyBuild->load() > 0.5f;
     s.tempoLock = funnyParameters[6]->load() > 0.5f;
 
     const auto perform = [this] (int i) { return performParameters[(size_t) i]->load(); };

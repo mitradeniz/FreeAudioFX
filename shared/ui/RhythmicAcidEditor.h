@@ -280,7 +280,7 @@ private:
 
     // Funny mode
     juce::TextButton funnyTab { "FUNNY" }, funnyButton { "FUNNY MODE" }, keyFollowButton { "KEY FOLLOW" }, echoButton { "ECHO" },
-                     tempoLockButton { "TEMPO LOCK" };
+                     tempoLockButton { "TEMPO LOCK" }, chordsButton { "CHORDS" }, buildButton { "BUILD" };
     std::array<juce::Slider, 3> funnySliders;   // hits, energy, space
     std::vector<std::unique_ptr<ButtonAttachment>> funnyButtonAttachments;
     std::vector<std::unique_ptr<SliderAttachment>> funnySliderAttachments;

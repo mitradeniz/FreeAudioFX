@@ -246,8 +246,12 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     save ("rhythmic-acid-keymap.png");
     view->getPanel().showKeyPage (false);
     groovebox.getParameters().getParameter ("funny")->setValueNotifyingHost (1.0f);
+    for (const auto* id : { "funny_chords", "funny_build" })
+        groovebox.getParameters().getParameter (id)->setValueNotifyingHost (1.0f);
     view->showBottom (3);
     save ("rhythmic-acid-funny.png");
+    for (const auto* id : { "funny_chords", "funny_build" })
+        groovebox.getParameters().getParameter (id)->setValueNotifyingHost (0.0f);
     groovebox.storeScene (0);
     groovebox.storeScene (1);
     groovebox.editBank ([] (oap::groovebox::Bank& b) { b.song[0] = { 0, 2 }; b.song[1] = { 15, 1 }; b.songLength = 2; });

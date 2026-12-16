@@ -403,6 +403,8 @@ private:
     std::atomic<float>* tempo = nullptr;
     std::atomic<float>* patternChoice = nullptr;
     std::atomic<float>* arrangeMode = nullptr;
+    std::atomic<float>* funnyChords = nullptr;
+    std::atomic<float>* funnyBuild = nullptr;
     std::array<std::atomic<int>, numChannels> clipSources;            // the session grid's requests (message thread writes)
     std::array<std::atomic<std::uint32_t>, numChannels> clipSerials;
 
