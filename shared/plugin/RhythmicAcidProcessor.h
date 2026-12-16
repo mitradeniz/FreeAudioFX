@@ -194,6 +194,9 @@ public:
 
     /** Highest sidechain level since the last call (linear). */
     float takeSidechainPeak() noexcept { return engine.takeSidechainPeak(); }
+    /** Meters: a channel's highest level since the last call (after its fader), and the main output's (linear). */
+    float takeChannelPeak (int channel) noexcept { return engine.takeChannelPeak (channel); }
+    float takeMainPeak() noexcept                { return mainPeak.exchange (0.0f, std::memory_order_relaxed); }
 
     struct Transport
     {
@@ -412,6 +415,7 @@ private:
     std::array<std::atomic<float>*, 7> loopParameters {};     // see loopIds
 
     int currentStyle = -1;   // (message thread)
+    std::atomic<float> mainPeak { 0.0f };
 
     // Recording: what the pattern was before the last take wrote into it (message thread)
     std::unique_ptr<groovebox::Pattern> takeUndo;

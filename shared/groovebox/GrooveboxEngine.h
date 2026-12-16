@@ -234,6 +234,9 @@ public:
     /** Highest sidechain level since the last call (linear). */
     float takeSidechainPeak() noexcept { return sidechainPeak.exchange (0.0f); }
 
+    /** A channel's highest level since the last call, after its fader, pan and ducking (linear; for meters). */
+    float takeChannelPeak (int channel) noexcept;
+
     bool isClockRunning() const noexcept    { return clockRunning.load (std::memory_order_relaxed); }
     bool isOwnClockRunning() const noexcept { return ownClockRunning.load (std::memory_order_relaxed); }
 
@@ -408,6 +411,7 @@ private:
     std::atomic<int> songEntry { -1 };
 
     std::array<std::atomic<std::uint32_t>, maxChannels> triggerCounts;
+    std::array<std::atomic<float>, maxChannels> channelPeaks;
     std::atomic<float> sidechainPeak { 0.0f };
     std::atomic<double> beat { 0.0 };
     std::atomic<bool> clockRunning { false }, ownClockRunning { false };

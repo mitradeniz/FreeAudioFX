@@ -350,6 +350,14 @@ void testRouting()
     master.settings.master = 0.25f;
     master.run (12000);
     check (std::abs (peakOf (master.mainLeft) / peakOf (loud.mainLeft) - 0.25) < 1.0e-4, "master level");
+
+    // Meters: a channel's peak after its fader, taken once.
+    const float kickMeter = loud.engine.takeChannelPeak (0);
+    check (std::abs (kickMeter - peakOf (loud.mainLeft)) < 0.02f * kickMeter && loud.engine.takeChannelPeak (0) == 0.0f
+               && loud.engine.takeChannelPeak (5) == 0.0f && muted.engine.takeChannelPeak (0) == 0.0f,
+           "a channel's meter reads its peak after the fader (once; silent and muted channels read nothing)");
+    const float quietMeter = quiet.engine.takeChannelPeak (0);
+    check (std::abs (quietMeter / kickMeter - 0.5f) < 0.01f, "and follows the fader");
 }
 
 void testNotes()

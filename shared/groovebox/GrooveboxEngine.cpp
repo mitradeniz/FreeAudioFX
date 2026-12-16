@@ -75,6 +75,8 @@ Engine::Engine()
 {
     for (auto& count : triggerCounts)
         count.store (0);
+    for (auto& peak : channelPeaks)
+        peak.store (0.0f);
     static constexpr const char* insertIds[numInsertTypes] = { nullptr, "chorus", "phaser", "distortion", "lofi", "freeze" };
     for (int c = 0; c < maxChannels; ++c)
     {
@@ -213,6 +215,11 @@ void Engine::reset() noexcept
 std::uint32_t Engine::getTriggerCount (int channel) const noexcept
 {
     return channel >= 0 && channel < maxChannels ? triggerCounts[(size_t) channel].load (std::memory_order_relaxed) : 0u;
+}
+
+float Engine::takeChannelPeak (int channel) noexcept
+{
+    return channel >= 0 && channel < maxChannels ? channelPeaks[(size_t) channel].exchange (0.0f, std::memory_order_relaxed) : 0.0f;
 }
 
 float Engine::param (const Settings& settings, int channel, int p) const noexcept
@@ -486,6 +493,7 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
     }
 
     // Level and pan, ducking, the sends.
+    float peak = 0.0f;
     for (int i = 0; i < count; ++i)
     {
         float l = left[i];
@@ -509,6 +517,7 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
         }
         dl[i] += l;
         dr[i] += r;
+        peak = std::max (peak, std::max (std::abs (l), std::abs (r)));
         if (sending)
         {
             s.delaySend += (s.delaySendTarget - s.delaySend) * smooth;
@@ -520,6 +529,11 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
             reverbRight[i] += r * toReverb;
         }
     }
+
+    // The meter (only this thread raises it; the panel takes it).
+    auto& meter = channelPeaks[(size_t) c];
+    if (peak > meter.load (std::memory_order_relaxed))
+        meter.store (peak, std::memory_order_relaxed);
 }
 
 void Engine::render (const Settings& settings, const Outputs& out, int start, int end) noexcept

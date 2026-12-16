@@ -1002,6 +1002,17 @@ void RhythmicAcidProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     engine.process (settings, timing, audioBank, pattern, notes.data(), numNotes, out, numSamples, sidechain, sidechainChannels);
     runLooper (out, numSamples);
 
+    // The main meter, after everything.
+    float peak = 0.0f;
+    for (const float* side : { out.mainLeft, out.mainRight })
+        if (side != nullptr)
+        {
+            const auto range = juce::FloatVectorOperations::findMinAndMax (side, numSamples);
+            peak = std::max ({ peak, -range.getStart(), range.getEnd() });
+        }
+    if (peak > mainPeak.load (std::memory_order_relaxed))
+        mainPeak.store (peak, std::memory_order_relaxed);
+
     // Channels the buffer has beyond the outputs (inputs only) must not echo the input.
     for (int c = getTotalNumOutputChannels(); c < buffer.getNumChannels(); ++c)
         buffer.clear (c, 0, numSamples);
