@@ -231,6 +231,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
         for (int k = groovebox::paramTune; k < groovebox::numParams; ++k)
             group->addChild (soundParameter (paramId (c, k), name + " " + groovebox::paramName (k, c), k, c));
         group->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { soloId (c), 4 }, name + " Solo", false));
+        group->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { externalId (c), 11 }, name + " Outside Only", false));
 
         layout.add (std::move (group));
     }
@@ -356,6 +357,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
         layout.add (std::move (perform));
     }
 
+    // Outside gear (phase 11)
+    {
+        juce::StringArray cvChannels { "Off" };
+        for (int c = 0; c < groovebox::activeChannels; ++c)
+            cvChannels.add (displayNames[c]);
+        auto ext = std::make_unique<juce::AudioProcessorParameterGroup> ("external", "Outside Gear", "|");
+        ext->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "midi_out", 11 }, "MIDI Out",
+                                                                     juce::StringArray { "Off", "Sequencer", "Everything" }, 0));
+        ext->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "midi_thru", 11 }, "MIDI Thru", false));
+        ext->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "clock_out", 11 }, "MIDI Clock Out", false));
+        ext->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "clock_in", 11 }, "MIDI Clock In", false));
+        ext->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "cv_channel", 11 }, "CV Channel", cvChannels, 0));
+        ext->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "cv_scale", 11 }, "CV Scale",
+                                                                     juce::StringArray { "1 V/oct, +-10 V", "1 V/oct, +-5 V", "1.2 V/oct, +-10 V" }, 0));
+        layout.add (std::move (ext));
+    }
+
     return layout;
 }
 
@@ -372,6 +390,7 @@ RhythmicAcidProcessor::RhythmicAcidProcessor()
         p.mute = parameters.getRawParameterValue (muteId (c));
         p.output = parameters.getRawParameterValue (outputId (c));
         p.solo = parameters.getRawParameterValue (soloId (c));
+        p.external = parameters.getRawParameterValue (externalId (c));
     }
 
     for (size_t i = 0; i < mixIds.size(); ++i)
@@ -388,6 +407,8 @@ RhythmicAcidProcessor::RhythmicAcidProcessor()
             funnyParameters[i] = parameters.getRawParameterValue (ids[i]);
         for (size_t i = 0; i < performParameters.size(); ++i)
             performParameters[i] = parameters.getRawParameterValue (performIds[i]);
+        for (size_t i = 0; i < externalParameters.size(); ++i)
+            externalParameters[i] = parameters.getRawParameterValue (externalIds[i]);
     }
     tempo = parameters.getRawParameterValue ("tempo");
     patternChoice = parameters.getRawParameterValue ("pattern");
@@ -638,9 +659,9 @@ bool RhythmicAcidProcessor::isSidechainEnabled() const
 void RhythmicAcidProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate);
-    numPendingOffs = 0;
     preparedRate = sampleRate;
     preparedBlock = samplesPerBlock;
+    thru.ensureSize (65536);
 }
 
 //==============================================================================
@@ -656,6 +677,7 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
             ch.params[(size_t) k] = p.sound[(size_t) k]->getValue();
         ch.mute = p.mute->load() > 0.5f;
         ch.solo = p.solo->load() > 0.5f;
+        ch.external = p.external->load() > 0.5f;
         ch.ownOutput = p.output->load() > 0.5f;
     }
 
@@ -705,6 +727,10 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
     s.perform.tapeStop = perform (10) > 0.5f;
     s.perform.buildUp = perform (11) / 100.0f;
 
+    s.cvChannel = juce::roundToInt (externalParameters[4]->load()) - 1;
+    static constexpr float scales[] = { 0.1f, 0.2f, 0.12f };
+    s.cvPerOctave = scales[juce::jlimit (0, 2, juce::roundToInt (externalParameters[5]->load()))];
+
     s.master = gainOf (masterLevel->load());
     s.ownClock = ownClock.load();
     s.sample = audioSample;
@@ -741,6 +767,15 @@ groovebox::Timing RhythmicAcidProcessor::readTiming() noexcept
     if (! fromHost)
         t.bpm = (double) tempo->load();
 
+    // An outside MIDI clock leads while it runs.
+    if (externalParameters[3]->load() > 0.5f && clockInFresh && tickInterval > 0.0)
+    {
+        t.bpm = 60.0 * preparedRate.load() / (24.0 * tickInterval);
+        t.hostPlaying = clockInRunning;
+        t.hostBeat = clockInBeat;
+        fromHost = true;
+    }
+
     hostPlaying = t.hostPlaying;
     hostTempo = fromHost;
     currentBpm = t.bpm;
@@ -766,10 +801,39 @@ void RhythmicAcidProcessor::collectNotes (const juce::MidiBuffer& midi, int numS
     }
     keyFifo.finishedRead (size1 + size2);
 
+    // MIDI clock in: where the outside clock stood at this block's start, then what came in during it.
+    clockInFresh = lastTickSample >= 0 && blockStartSample - lastTickSample < (std::int64_t) (0.5 * preparedRate.load());
+    if (clockInRunning && tickInterval > 0.0)
+        clockInBeat = ((double) clockTicks + juce::jlimit (0.0, 1.0, (double) (blockStartSample - lastTickSample) / tickInterval)) / 24.0;
+    midiClockBpm = clockInFresh && tickInterval > 0.0 ? 60.0 * preparedRate.load() / (24.0 * tickInterval) : 0.0;
+
     for (const auto metadata : midi)
     {
         const auto message = metadata.getMessage();
         const int offset = juce::jlimit (0, juce::jmax (0, numSamples - 1), metadata.samplePosition);
+
+        if (message.isMidiClock())
+        {
+            const auto at = blockStartSample + offset;
+            if (lastTickSample >= 0)
+            {
+                const double gap = (double) (at - lastTickSample);
+                if (gap > 0.0 && gap < preparedRate.load())
+                    tickInterval = tickInterval <= 0.0 ? gap : tickInterval * 0.9 + gap * 0.1;
+            }
+            lastTickSample = at;
+            if (clockInRunning)
+                ++clockTicks;
+            continue;
+        }
+        if (message.isMidiStart())    { clockInRunning = true; clockTicks = 0; continue; }
+        if (message.isMidiContinue()) { clockInRunning = true; continue; }
+        if (message.isMidiStop())     { clockInRunning = false; continue; }
+        if (message.isSongPositionPointer())
+        {
+            clockTicks = (std::int64_t) message.getSongPositionPointerMidiBeat() * 6;
+            continue;
+        }
 
         // MIDI channel 1 plays through the key zones; channels 2-12 play that channel directly.
         const int target = message.getChannel() >= 2 && message.getChannel() <= groovebox::activeChannels ? message.getChannel() - 1 : -1;
@@ -802,42 +866,32 @@ void RhythmicAcidProcessor::collectNotes (const juce::MidiBuffer& midi, int numS
 
 void RhythmicAcidProcessor::writeMidiOut (juce::MidiBuffer& midi, int numSamples) noexcept
 {
-    // Note-offs left over from earlier blocks.
-    for (int i = 0; i < numPendingOffs;)
+    juce::ignoreUnused (numSamples);
+    const int mode = juce::roundToInt (externalParameters[0]->load());   // off, sequencer, everything
+    if (mode == 0)
     {
-        auto& p = pendingOffs[(size_t) i];
-        if (p.samplesLeft < numSamples)
-        {
-            midi.addEvent (juce::MidiMessage::noteOff (p.channel, p.note), p.samplesLeft);
-            pendingOffs[(size_t) i] = pendingOffs[(size_t) --numPendingOffs];
-        }
-        else
-        {
-            p.samplesLeft -= numSamples;
-            ++i;
-        }
-    }
-
-    if (! midiOutTest.load())
+        if (midiOutWasOn)   // nothing left hanging on the gear
+            for (int c = 1; c <= groovebox::activeChannels; ++c)
+                midi.addEvent (juce::MidiMessage::allNotesOff (c), 0);
+        midiOutWasOn = false;
         return;
+    }
+    midiOutWasOn = true;
 
-    const int length = juce::jmax (1, (int) (0.1 * preparedRate.load()));
-
+    // Note-ons and their note-offs, MIDI channel = channel, on the samples they play.
+    for (int i = 0; i < engine.getNumReleases(); ++i)
+    {
+        const auto& r = engine.getRelease (i);
+        if (r.fromSequencer || mode == 2)
+            midi.addEvent (juce::MidiMessage::noteOff (r.channel + 1, r.note), r.sampleOffset);
+    }
     for (int i = 0; i < engine.getNumTriggers(); ++i)
     {
         const auto& t = engine.getTrigger (i);
-        if (! t.fromSequencer)
+        if (! t.fromSequencer && mode != 2)
             continue;
-
-        const int channel = t.channel + 1;
-        midi.addEvent (juce::MidiMessage::noteOn (channel, t.note, t.velocity), t.sampleOffset);
+        midi.addEvent (juce::MidiMessage::noteOn (t.channel + 1, t.note, t.velocity), t.sampleOffset);
         notesSent.fetch_add (1);
-
-        const int off = t.sampleOffset + length;
-        if (off < numSamples)
-            midi.addEvent (juce::MidiMessage::noteOff (channel, t.note), off);
-        else if (numPendingOffs < (int) pendingOffs.size())
-            pendingOffs[(size_t) numPendingOffs++] = { channel, t.note, off - numSamples };
     }
 }
 
@@ -895,8 +949,59 @@ void RhythmicAcidProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     for (int c = getTotalNumOutputChannels(); c < buffer.getNumChannels(); ++c)
         buffer.clear (c, 0, numSamples);
 
+    const bool thruOn = externalParameters[1]->load() > 0.5f;
+    if (thruOn)
+    {
+        thru.clear();
+        thru.addEvents (midi, 0, numSamples, 0);
+    }
     midi.clear();
     writeMidiOut (midi, numSamples);
+    writeClock (midi, numSamples);
+    if (thruOn)
+        midi.addEvents (thru, 0, numSamples, 0);
+    blockStartSample += numSamples;
+}
+
+void RhythmicAcidProcessor::writeClock (juce::MidiBuffer& midi, int numSamples) noexcept
+{
+    const bool on = externalParameters[2]->load() > 0.5f;
+    const bool running = on && engine.wasBlockRunning();
+    const double bpm = std::max (20.0, engine.getClockBpm());
+    const double samplesPerBeat = preparedRate.load() * 60.0 / bpm;
+    const double startBeat = engine.getBlockStartBeat();
+
+    if (running && ! clockOutRunning)
+    {
+        if (startBeat < 1.0e-3)
+            midi.addEvent (juce::MidiMessage::midiStart(), 0);
+        else
+        {
+            midi.addEvent (juce::MidiMessage::songPositionPointer ((int) std::floor (startBeat * 4.0)), 0);
+            midi.addEvent (juce::MidiMessage::midiContinue(), 0);
+        }
+    }
+    else if (! running && clockOutRunning)
+    {
+        midi.addEvent (juce::MidiMessage::midiStop(), 0);
+    }
+    clockOutRunning = running;
+    if (! running)
+        return;
+
+    // 24 ticks to the beat, on the samples they fall on.
+    const double endBeat = startBeat + numSamples / samplesPerBeat;
+    for (auto tick = (std::int64_t) std::ceil (startBeat * 24.0 - 1.0e-9); (double) tick / 24.0 < endBeat; ++tick)
+    {
+        const int offset = juce::jlimit (0, numSamples - 1, (int) std::lround (((double) tick / 24.0 - startBeat) * samplesPerBeat));
+        midi.addEvent (juce::MidiMessage::midiClock(), offset);
+    }
+}
+
+void RhythmicAcidProcessor::setMidiOutTest (bool on) noexcept
+{
+    if (auto* p = parameters.getParameter ("midi_out"))
+        p->setValueNotifyingHost (p->convertTo0to1 (on ? 1.0f : 0.0f));
 }
 
 //==============================================================================
@@ -907,6 +1012,7 @@ RhythmicAcidProcessor::Transport RhythmicAcidProcessor::getTransport() const noe
     t.hostTempo = hostTempo.load();
     t.clockRunning = engine.isClockRunning();
     t.ownClock = engine.isOwnClockRunning();
+    t.midiClock = externalParameters[3]->load() > 0.5f && midiClockBpm.load() > 0.0;
     t.bpm = currentBpm.load();
     t.beat = engine.getBeat();
     t.sampleRate = preparedRate.load();

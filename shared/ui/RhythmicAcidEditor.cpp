@@ -947,6 +947,39 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     xyPad = std::make_unique<XYPad> (*this);
     addChildComponent (*xyPad);
 
+    // Outside gear
+    styleButton (externalTab, cyan);
+    externalTab.setRadioGroupId (17);
+    externalTab.onClick = [this] { showBottom (6); };
+    addAndMakeVisible (externalTab);
+    const std::pair<juce::TextButton*, const char*> extButtons[] = { { &thruButton, "midi_thru" }, { &clockOutButton, "clock_out" }, { &clockInButton, "clock_in" } };
+    for (const auto& [button, id] : extButtons)
+    {
+        styleButton (*button, cyan);
+        externalButtonAttachments.push_back (std::make_unique<ButtonAttachment> (state, id, *button));
+        controlParameters[button] = id;
+        addChildComponent (*button);
+    }
+    for (int c = 0; c < activeChannels; ++c)
+    {
+        auto& b = outsideButtons[(size_t) c];
+        b.setButtonText (channelName (c));
+        styleButton (b, channelColours[c]);
+        externalButtonAttachments.push_back (std::make_unique<ButtonAttachment> (state, RhythmicAcidProcessor::externalId (c), b));
+        controlParameters[&b] = RhythmicAcidProcessor::externalId (c);
+        addChildComponent (b);
+    }
+    const std::pair<juce::ComboBox*, const char*> extBoxes[] = { { &midiOutBox, "midi_out" }, { &cvChannelBox, "cv_channel" }, { &cvScaleBox, "cv_scale" } };
+    for (const auto& [box, id] : extBoxes)
+    {
+        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter (id)))
+            box->addItemList (choice->choices, 1);
+        box->setWantsKeyboardFocus (false);
+        externalBoxAttachments.push_back (std::make_unique<ComboAttachment> (state, id, *box));
+        controlParameters[box] = id;
+        addChildComponent (*box);
+    }
+
     addMouseListener (this, true);
 
     overlay = std::make_unique<Overlay> (*this);
@@ -1030,10 +1063,18 @@ void RhythmicAcidPanel::resized()
     samplerTab.setBounds (988, 775, 84, 20);
     mixTab.setBounds (1080, 775, 84, 20);
     {
-        juce::TextButton* tabs[] = { &playTab, &funnyTab, &performTab, &songTab, &samplerTab, &mixTab };
-        for (int i = 0; i < 6; ++i)
-            tabs[i]->setBounds (620 + i * 92, 775, 84, 20);
+        juce::TextButton* tabs[] = { &playTab, &funnyTab, &performTab, &songTab, &samplerTab, &mixTab, &externalTab };
+        for (int i = 0; i < 7; ++i)
+            tabs[i]->setBounds (636 + i * 76, 775, 70, 20);
     }
+    midiOutBox.setBounds (100, 812, 120, 24);
+    thruButton.setBounds (230, 812, 92, 24);
+    clockOutButton.setBounds (328, 812, 96, 24);
+    clockInButton.setBounds (430, 812, 90, 24);
+    cvChannelBox.setBounds (100, 850, 120, 24);
+    cvScaleBox.setBounds (230, 850, 150, 24);
+    for (int c = 0; c < activeChannels; ++c)
+        outsideButtons[(size_t) c].setBounds (560 + (c % 6) * 100, (c < 6 ? 812 : 850), 94, 24);
     xyPad->setBounds (36, 798, 220, 86);
     stutterButton.setBounds (270, 800, 90, 30);
     tapeStopButton.setBounds (366, 800, 96, 30);
@@ -1367,7 +1408,13 @@ void RhythmicAcidPanel::changeSampler (const std::function<void (groovebox::Samp
 
 void RhythmicAcidPanel::showBottom (int tab)
 {
-    bottomTab = juce::jlimit (0, 5, tab);
+    bottomTab = juce::jlimit (0, 6, tab);
+    externalTab.setToggleState (bottomTab == 6, juce::dontSendNotification);
+    for (juce::Component* c : { (juce::Component*) &midiOutBox, (juce::Component*) &thruButton, (juce::Component*) &clockOutButton,
+                                (juce::Component*) &clockInButton, (juce::Component*) &cvChannelBox, (juce::Component*) &cvScaleBox })
+        c->setVisible (bottomTab == 6);
+    for (auto& b : outsideButtons)
+        b.setVisible (bottomTab == 6);
     const bool sampler = bottomTab == 0, mix = bottomTab == 1, play = bottomTab == 2, funny = bottomTab == 3, perform = bottomTab == 4,
                songShown = bottomTab == 5;
     funnyTab.setToggleState (funny, juce::dontSendNotification);
@@ -1542,6 +1589,21 @@ void RhythmicAcidPanel::paintPerform (juce::Graphics& g)
     g.drawText (sceneText (sceneBBox) + "  SCENE B", 806, 806, 120, 14, juce::Justification::centredRight);
     g.drawText ("CROSSFADER  -  moves what differs between the two scenes", 560, 832, 514, 12, juce::Justification::centred);
     g.drawText ("RESO", 1090, 798, 70, 12, juce::Justification::centred);
+}
+
+void RhythmicAcidPanel::paintExternal (juce::Graphics& g)
+{
+    drawPanel (g, { 20, 770, 1160, 120 }, "OUTSIDE GEAR  -  MIDI, clock, CV and gate", cyan);
+    label (g, "MIDI OUT", 36, 812, 64);
+    label (g, "CV", 36, 850, 64);
+    g.setColour (dim);
+    g.setFont (font (9.5f, true));
+    const double clock = processor.getMidiClockBpm();
+    g.drawText (clock > 0.0 ? "MIDI clock heard: " + juce::String (clock, 1) + " BPM" : juce::String ("No MIDI clock heard"),
+                100, 796, 420, 13, juce::Justification::centredLeft);
+    g.drawText ("OUTSIDE ONLY: the notes go out, the channel's own sound is off", 560, 796, 600, 13, juce::Justification::centredLeft);
+    g.drawFittedText ("Channel 12 output: pitch left, gate right (DC-coupled interface). Ableton Link waits for the licence decision.",
+                      388, 846, 166, 32, juce::Justification::centredLeft, 3);
 }
 
 void RhythmicAcidPanel::paintSong (juce::Graphics& g)
@@ -1773,17 +1835,17 @@ void RhythmicAcidPanel::paintSampler (juce::Graphics& g)
     if (recorderState == State::armed)
     {
         g.setColour (blink ? pink : pink.withAlpha (0.4f));
-        g.drawText ("ARMED  -  starts on the next bar", 420, 776, 376, 18, juce::Justification::centredRight);
+        g.drawText ("ARMED  -  starts on the next bar", 420, 776, 210, 18, juce::Justification::centredRight);
     }
     else if (recorderState == State::recording)
     {
         g.setColour (pink);
-        g.drawText ("REC  " + juce::String (processor.getSecondsRecorded(), 1) + " s", 420, 776, 376, 18, juce::Justification::centredRight);
+        g.drawText ("REC  " + juce::String (processor.getSecondsRecorded(), 1) + " s", 420, 776, 210, 18, juce::Justification::centredRight);
     }
     else if (samplerMessage.isNotEmpty())
     {
         g.setColour (dim);
-        g.drawText (samplerMessage, 420, 776, 376, 18, juce::Justification::centredRight);
+        g.drawText (samplerMessage, 420, 776, 210, 18, juce::Justification::centredRight);
     }
 
     // The waveform, with its slices.
@@ -1966,7 +2028,7 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
         g.drawText (second, 24 + firstWidth, 14, 110, 36, juce::Justification::centredLeft);
         g.setColour (pink);
         g.setFont (font (11.0f, true));
-        g.drawText ("PHASE 10  -  SPACE", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
+        g.drawText ("PHASE 11  -  EXTERNAL", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
 
         const bool knownHost = hostName.isNotEmpty() && hostName != "Unknown";
         const auto rate = transport.sampleRate > 0.0 ? juce::String (juce::roundToInt (transport.sampleRate)) + " Hz" : juce::String ("not running");
@@ -1991,7 +2053,7 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
     // Clock and patterns
     {
         drawPanel (g, { 20, 66, 1160, 66 }, {}, lime);
-        const auto source = transport.hostPlaying ? juce::String ("HOST") : transport.ownClock ? juce::String ("OWN CLOCK") : juce::String ("STOPPED");
+        const auto source = transport.midiClock ? juce::String ("MIDI CLOCK") : transport.hostPlaying ? juce::String ("HOST") : transport.ownClock ? juce::String ("OWN CLOCK") : juce::String ("STOPPED");
         g.setColour (transport.clockRunning ? lime : dim);
         g.setFont (font (15.0f, true));
         g.drawText (source, 180, 78, 120, 20, juce::Justification::centredLeft);
@@ -2201,8 +2263,10 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
         paintFunny (g);
     else if (bottomTab == 4)
         paintPerform (g);
-    else
+    else if (bottomTab == 5)
         paintSong (g);
+    else
+        paintExternal (g);
 
     // MIDI learn, or what happened to the project.
     g.setFont (font (11.5f, true));

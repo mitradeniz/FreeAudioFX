@@ -145,6 +145,11 @@ void Engine::reset() noexcept
     transposeAt = 0.0;
     spaceLevel = listenLevel = 0.0f;
     performFx.reset();
+    for (auto& slots : sounding)
+        slots.fill (Sounding {});
+    numCvChanges = gateHold = 0;
+    cvNow = 0.0f;
+    gateNow = false;
 
     numTriggers = 0;
     ownBeat = 0.0;
@@ -229,7 +234,7 @@ void Engine::updateControls (const Settings& settings, int c, double atBeat) noe
     s.insertType = choiceIndex (paramInsert, p (paramInsert));
     s.insertMixTarget = p (paramInsertMix);
 
-    const float level = ! isHeard (settings, c) ? 0.0f : levelGain (p (paramLevel)) * settings.master * kHeadroom
+    const float level = ! isHeard (settings, c) || settings.channels[(size_t) c].external ? 0.0f : levelGain (p (paramLevel)) * settings.master * kHeadroom
                                          * std::clamp (1.0f - 0.5f * (mods[lfoLevel] + std::abs (mods[lfoLevel])), 0.0f, 1.0f);
     const float pan = std::clamp (panPosition (p (paramPan)) + mods[lfoPan], -1.0f, 1.0f);
     const float angle = (pan + 1.0f) * 0.25f * 3.14159265f;
@@ -279,6 +284,12 @@ void Engine::addTrigger (int offset, int channel, int note, float velocity, bool
         triggers[(size_t) numTriggers++] = { chunkBase + offset, channel, note, velocity, fromSequencer };
 
     triggerCounts[(size_t) channel].fetch_add (1, std::memory_order_relaxed);
+}
+
+void Engine::addRelease (int offset, int channel, int note, bool fromSequencer) noexcept
+{
+    if (numReleases < maxTriggersPerBlock)
+        releases[(size_t) numReleases++] = { chunkBase + offset, channel, note, fromSequencer };
 }
 
 //==============================================================================
@@ -733,6 +744,7 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
                       const float* const* sidechain, int sidechainChannels) noexcept
 {
     numTriggers = 0;
+    numReleases = 0;
     anySolo = false;
     for (int c = 0; c < activeChannels; ++c)
         anySolo = anySolo || settings.channels[(size_t) c].solo;
@@ -810,6 +822,12 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
     clockRunning.store (running, std::memory_order_relaxed);
     ownClockRunning.store (own, std::memory_order_relaxed);
     clockBpm.store (bpm, std::memory_order_relaxed);
+    if (chunkBase == 0)
+    {
+        blockRunning = running;
+        blockStartBeat = start;
+    }
+    numCvChanges = 0;
     if (running)
         beat.store (start, std::memory_order_relaxed);
     if (own)
@@ -932,11 +950,29 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
                 slideNext[(size_t) c] = e.slide;
                 startNote (settings, c, note, beatAt (offset));
                 if (isHeard (settings, c))
+                {
                     addTrigger (offset, c, note.note, e.velocity, true);
+                    auto& slots = sounding[(size_t) c];
+                    auto* slot = &slots[0];
+                    for (auto& candidate : slots)
+                        if (candidate.id == 0) { slot = &candidate; break; }
+                    *slot = { e.id, note.note };
+                    if (c == settings.cvChannel && numCvChanges < (int) cvChanges.size())
+                        cvChanges[(size_t) numCvChanges++] = { offset, (float) (note.note - 60) / 12.0f * settings.cvPerOctave, true, ! isPitched (roleOf (c)) };
+                }
             }
             else
             {
                 endNote (c, e.id, e.note);
+                for (auto& slot : sounding[(size_t) c])
+                    if (slot.id == e.id && e.id != 0)
+                    {
+                        addRelease (offset, c, slot.note, true);
+                        if (c == settings.cvChannel && numCvChanges < (int) cvChanges.size())
+                            cvChanges[(size_t) numCvChanges++] = { offset, cvNow, false, false };
+                        slot.id = 0;
+                        break;
+                    }
             }
         }
         else
@@ -966,7 +1002,11 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
                     ++heldLive[(size_t) c];
                     startNote (settings, c, note, beatAt (offset));
                     if (isHeard (settings, c))
+                    {
                         addTrigger (offset, c, n.number, n.velocity, false);
+                        if (c == settings.cvChannel && numCvChanges < (int) cvChanges.size())
+                            cvChanges[(size_t) numCvChanges++] = { offset, (float) (pitch - 60) / 12.0f * settings.cvPerOctave, true, ! isPitched (roleOf (c)) };
+                    }
                     if (c == target.channel && running && ! n.fromFunny)
                         recordNoteOn (settings, bank, c, key, pitch, n.velocity, beatAt (offset));
                 }
@@ -974,6 +1014,9 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
                 {
                     heldLive[(size_t) c] = std::max (0, heldLive[(size_t) c] - 1);
                     endNote (c, 0, target.pitch + shift);
+                    addRelease (offset, c, n.number, false);
+                    if (c == settings.cvChannel && heldLive[(size_t) c] == 0 && numCvChanges < (int) cvChanges.size())
+                        cvChanges[(size_t) numCvChanges++] = { offset, cvNow, false, false };
                     if (c == target.channel && ! n.fromFunny)
                         recordNoteOff (c, key, beatAt (offset));
                 }
@@ -983,6 +1026,27 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
 
     render (settings, out, position, numSamples);
     sampleCount += numSamples;
+
+    // CV and gate on channel 12's output: pitch on the left, gate on the right (drums: a 10 ms trigger).
+    if (settings.cvChannel >= 0 && out.left[11] != nullptr && out.right[11] != nullptr)
+    {
+        int k = 0;
+        for (int i = 0; i < numSamples; ++i)
+        {
+            while (k < numCvChanges && cvChanges[(size_t) k].offset <= i)
+            {
+                const auto& change = cvChanges[(size_t) k++];
+                if (change.gate)
+                    cvNow = change.cv;
+                gateNow = change.gate;
+                gateHold = change.trigger ? (int) (0.01 * sampleRate) : -1;
+            }
+            out.left[11][i] = cvNow;
+            out.right[11][i] = gateNow ? 1.0f : 0.0f;
+            if (gateHold > 0 && --gateHold == 0)
+                gateNow = false;
+        }
+    }
 
     // 6. The input channel, the sends' returns, then the main mix's compressor and limiter.
     mixInput (settings, out, numSamples);

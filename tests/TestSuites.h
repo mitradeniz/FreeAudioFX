@@ -12,3 +12,4 @@ void runMixTests();       // MixTests.cpp
 void runLiveTests();      // LiveTests.cpp
 void runFunnyTests();     // FunnyTests.cpp
 void runPerformTests();   // PerformTests.cpp
+void runExternalTests();  // ExternalTests.cpp

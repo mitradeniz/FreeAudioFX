@@ -49,6 +49,7 @@ public:
     static juce::String muteId (int channel)   { return channelId (channel, "mute"); }
     static juce::String outputId (int channel) { return channelId (channel, "out"); }
     static juce::String soloId (int channel)   { return channelId (channel, "solo"); }
+    static juce::String externalId (int channel) { return channelId (channel, "ext"); }
 
     /** The mix's parameters (phase 4), in the order of mixIds. */
     enum MixParam
@@ -61,6 +62,9 @@ public:
         "delay_type", "delay_time", "delay_feedback", "delay_tone", "reverb_type", "reverb_decay", "reverb_tone",
         "duck_release", "compressor", "limiter", "input_level", "input_pan", "input_delay", "input_reverb", "input_duck"
     };
+    /** The outside gear's parameters (phase 11). */
+    static constexpr std::array<const char*, 6> externalIds { "midi_out", "midi_thru", "clock_out", "clock_in", "cv_channel", "cv_scale" };
+
     /** The performing parameters (phase 7). */
     static constexpr std::array<const char*, 12> performIds {
         "fill", "song_mode", "crossfader", "scene_a", "scene_b", "perf_filter", "perf_reso", "perf_throw", "stutter", "stutter_div",
@@ -170,15 +174,19 @@ public:
     struct Transport
     {
         bool hostPlaying = false, hostTempo = false, clockRunning = false, ownClock = false;
+        bool midiClock = false;   ///< an outside MIDI clock leads
         double bpm = 120.0, beat = 0.0;
         double sampleRate = 0.0;
         int blockSize = 0;
     };
     Transport getTransport() const noexcept;
 
-    /** Sends a MIDI note for every note the sequencer plays (MIDI channel = groovebox channel). */
-    void setMidiOutTest (bool on) noexcept       { midiOutTest = on; }
-    bool getMidiOutTest() const noexcept         { return midiOutTest.load(); }
+    /** Sends a MIDI note for every note the sequencer plays (MIDI channel = groovebox channel): midi_out on Sequencer or off. */
+    void setMidiOutTest (bool on) noexcept;
+    bool getMidiOutTest() const noexcept         { return externalParameters[0]->load() > 0.5f; }
+
+    /** The clock heard on MIDI in (MIDI clock), for the panel: its tempo, 0 when none. */
+    double getMidiClockBpm() const noexcept      { return midiClockBpm.load(); }
 
     /** Runs the own clock while the host's transport does not run. */
     void setOwnClockRunning (bool on) noexcept   { ownClock = on; }
@@ -279,10 +287,6 @@ private:
         std::uint8_t channel = 1, controller = 0, value = 0;
     };
 
-    struct PendingOff
-    {
-        int channel = 1, note = 60, samplesLeft = 0;
-    };
 
     static juce::String channelId (int channel, const char* what) { return "ch" + juce::String (channel + 1) + "_" + what; }
     static BusesProperties makeBuses();
@@ -308,7 +312,16 @@ private:
         std::atomic<float>* mute = nullptr;
         std::atomic<float>* output = nullptr;
         std::atomic<float>* solo = nullptr;
+        std::atomic<float>* external = nullptr;
     };
+    std::array<std::atomic<float>*, 6> externalParameters {};
+    // MIDI clock in and out, MIDI thru
+    juce::MidiBuffer thru;
+    std::int64_t blockStartSample = 0, lastTickSample = -1, clockTicks = 0;
+    double tickInterval = 0.0, clockInBeat = 0.0;
+    bool clockInRunning = false, clockInFresh = false, clockOutRunning = false, midiOutWasOn = false;
+    std::atomic<double> midiClockBpm { 0.0 };
+    void writeClock (juce::MidiBuffer&, int numSamples) noexcept;
     std::array<std::atomic<float>*, numMixParams> mixParameters {};
     std::array<ChannelParameters, numChannels> channelParameters {};
     std::atomic<float>* masterLevel = nullptr;
@@ -352,10 +365,8 @@ private:
     std::array<std::atomic<float>*, 7> funnyParameters {};   // funny, key, echo, hits, energy, space, tempo lock
     std::array<std::atomic<float>*, 12> performParameters {}; // fill, song mode, crossfader, scenes, filter ... build-up
 
-    std::array<PendingOff, 64> pendingOffs {};
-    int numPendingOffs = 0;
 
-    std::atomic<bool> midiOutTest { false }, ownClock { false };
+    std::atomic<bool> ownClock { false };
     std::atomic<bool> hostPlaying { false }, hostTempo { false };
     std::atomic<double> currentBpm { 120.0 };
     std::atomic<int> lastNote { -1 };

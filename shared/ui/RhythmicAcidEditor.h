@@ -64,7 +64,7 @@ public:
     /** Loads a sample as dropping the file on the panel would; the message is what the panel shows. */
     bool loadSample (const juce::File&);
     juce::String getSamplerMessage() const { return samplerMessage; }
-    /** Shows the sampler (0), the mix (1), the keyboard and live recording (2), funny mode (3), performing (4) or the song (5) in the bottom strip. */
+    /** Shows the sampler (0), the mix (1), the keyboard and live recording (2), funny mode (3), performing (4), the song (5) or outside gear (6) in the bottom strip. */
     void showBottom (int tab);
 
 private:
@@ -125,6 +125,7 @@ private:
     void paintFunny (juce::Graphics&);
     void paintPerform (juce::Graphics&);
     void paintSong (juce::Graphics&);
+    void paintExternal (juce::Graphics&);
     juce::Rectangle<int> songBounds (int index) const { return { 36 + index * 70, 800, 64, 38 }; }
     void setParameter (const juce::String& id, float normalised);
     void triggerKey (const juce::String& key, int keyCode, bool down);
@@ -216,6 +217,13 @@ private:
     std::array<groovebox::SongEntry, groovebox::maxSongEntries> song {};
     int songLength = 0, songSelected = -1;
     std::array<bool, groovebox::numScenes> sceneStored {};
+
+    // Outside gear
+    juce::TextButton externalTab { "EXT" }, thruButton { "MIDI THRU" }, clockOutButton { "CLOCK OUT" }, clockInButton { "CLOCK IN" };
+    juce::ComboBox midiOutBox, cvChannelBox, cvScaleBox;
+    std::array<juce::TextButton, groovebox::activeChannels> outsideButtons;
+    std::vector<std::unique_ptr<ButtonAttachment>> externalButtonAttachments;
+    std::vector<std::unique_ptr<ComboAttachment>> externalBoxAttachments;
     std::uint32_t lastOnsets = 0;
     float onsetLight = 0.0f;
     juce::String projectMessage;

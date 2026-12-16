@@ -153,8 +153,8 @@ void testLayout()
             allThere = allThere && p.getParameters().getParameter (RhythmicAcidProcessor::paramId (c, k)) != nullptr;
     for (const auto* id : RhythmicAcidProcessor::mixIds)
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 390,
-           "390 parameters: 26 sound settings, mute, output and solo for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing");
+    check (allThere && p.getParameters().processor.getParameters().size() == 408,
+           "408 parameters: 26 sound settings, mute, output, solo and outside-only for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing, 6 for outside gear");
 
     // The mix's defaults reach the engine as its own defaults.
     {
@@ -385,6 +385,78 @@ void testMidiChannels()
     rig.midiIn = { { juce::MidiMessage::noteOn (9, 40, (juce::uint8) 100), 0 } };
     rig.run (0.2);
     check (rig.peaks[9] > 0.02f && rig.peaks[0] == 0.0f, "MIDI channel 9 plays the RAVE channel, whatever the note's zone");
+}
+
+void testExternal()
+{
+    section ("Rhythmic Acid plugin: outside gear");
+
+    // MIDI thru passes what comes in.
+    {
+        RhythmicAcidProcessor p;
+        setParameter (p, "midi_thru", 1.0f);
+        Rig rig (p);
+        rig.head.playing = false;
+        rig.midiIn = { { juce::MidiMessage::controllerEvent (3, 20, 64), 100 } };
+        rig.run (0.02);
+        check (rig.midiOut.size() == 1 && rig.midiOut[0].first.isController() && rig.midiOut[0].second == 100, "MIDI thru passes MIDI on, on its sample");
+    }
+
+    // MIDI clock out: start, then 24 ticks to the beat on their samples (120 BPM: 1000 samples apart).
+    {
+        RhythmicAcidProcessor p;
+        setParameter (p, "clock_out", 1.0f);
+        Rig rig (p);
+        rig.run (0.5);
+        int ticks = 0, starts = 0;
+        bool spaced = true;
+        std::int64_t last = -1;
+        for (const auto& m : rig.midiOut)
+        {
+            if (m.first.isMidiStart())
+                ++starts;
+            if (m.first.isMidiClock())
+            {
+                spaced = spaced && (last < 0 || m.second - last == 1000);
+                last = m.second;
+                ticks += m.second < 24000 ? 1 : 0;   // the first beat
+            }
+        }
+        check (starts == 1 && ticks == 24 && spaced, "MIDI clock out: a start, then 24 ticks a beat, 1000 samples apart at 120 BPM");
+        rig.head.playing = false;
+        rig.midiOut.clear();
+        rig.run (0.02);
+        check (rig.midiOut.size() == 1 && rig.midiOut[0].first.isMidiStop(), "and a stop when the transport stops");
+    }
+
+    // MIDI clock in: the sequencer follows an outside clock at 120 BPM.
+    {
+        RhythmicAcidProcessor p;
+        p.selectPattern (oap::groovebox::numPatterns - 1);
+        setParameter (p, "clock_in", 1.0f);
+        Rig rig (p);
+        rig.head.playing = false;
+        rig.midiIn.push_back ({ juce::MidiMessage::midiStart(), 0 });
+        for (int k = 0; k < 24 * 8; ++k)
+            rig.midiIn.push_back ({ juce::MidiMessage::midiClock(), 1000 * k });
+        const auto before = p.getTriggerCount (0);
+        rig.run (4.0);
+        check (p.getTriggerCount (0) >= before + 1 && std::abs (p.getMidiClockBpm() - 120.0) < 1.0 && std::abs (p.getTransport().bpm - 120.0) < 1.0,
+               "MIDI clock in: an outside clock at 120 BPM runs the sequencer");
+    }
+
+    // CV and gate on the Channel 12 output; an outside-only channel is silent.
+    {
+        RhythmicAcidProcessor p;
+        setParameter (p, "cv_channel", 5.0f);   // the acid line
+        setParameter (p, RhythmicAcidProcessor::externalId (4), 1.0f);
+        setParameter (p, RhythmicAcidProcessor::outputId (4), 1.0f);
+        Rig rig (p);
+        rig.head.playing = false;
+        rig.midiIn = { { juce::MidiMessage::noteOn (1, 72, (juce::uint8) 80), 0 } };
+        rig.run (0.1);
+        check (rig.peaks[12] > 0.09f && rig.peaks[5] == 0.0f, "CV: C4 on the acid line puts out one octave and a gate; outside-only, it makes no sound");
+    }
 }
 
 void testClockAndSidechain()
@@ -813,6 +885,7 @@ void runRhythmicAcidPluginTests()
     testOutputs();
     testMidi();
     testMidiChannels();
+    testExternal();
     testClockAndSidechain();
     testState();
     testSampler();

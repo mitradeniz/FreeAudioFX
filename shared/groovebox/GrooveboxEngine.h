@@ -48,6 +48,7 @@ struct ChannelSettings
 {
     std::array<float, numParams> params {};   // normalised, see Channels.h
     bool mute = false;
+    bool external = false;                    // plays outside only (MIDI out, CV): its own sound is silent
     bool solo = false;                        // while any channel is soloed, the others are silent
     bool ownOutput = false;                   // false: main mix; true: the channel's own output (dry: no sends)
 
@@ -98,6 +99,10 @@ struct Settings
     float crossfader = 0.0f;   // 0: scene A .. 1: scene B (only what differs between them moves)
     int sceneA = 0, sceneB = 1;
     PerformSettings perform;
+
+    // Outside gear
+    int cvChannel = -1;        // the channel whose notes become pitch CV and gate on channel 12's output (-1: off)
+    float cvPerOctave = 0.1f;  // full scale per octave (0.1: 1 V/oct on a +-10 V interface)
 };
 
 /** What the engine hears on the sidechain input (for the panel). */
@@ -147,6 +152,15 @@ struct Trigger
     bool fromSequencer = false;  // false: started by a MIDI note
 };
 
+/** A sound the engine ended in the last block (with the note its start reported). */
+struct Release
+{
+    int sampleOffset = 0;
+    int channel = 0;
+    int note = 60;
+    bool fromSequencer = false;
+};
+
 /** Where a block goes: the main mix, and one stereo pair per channel. A channel
     whose pair is missing (nullptr) goes to the main mix, whatever its setting. */
 struct Outputs
@@ -187,6 +201,12 @@ public:
     /** The sounds started in the last block (unmuted channels only), in time order. */
     int getNumTriggers() const noexcept                 { return numTriggers; }
     const Trigger& getTrigger (int index) const noexcept { return triggers[(std::size_t) index]; }
+    /** The sounds ended in the last block, in time order. */
+    int getNumReleases() const noexcept                 { return numReleases; }
+    const Release& getRelease (int index) const noexcept { return releases[(std::size_t) index]; }
+    /** The clock at the start of the last block: running, its position, its tempo. */
+    bool wasBlockRunning() const noexcept { return blockRunning; }
+    double getBlockStartBeat() const noexcept { return blockStartBeat; }
 
     //==============================================================================
     // Safe to call from any thread
@@ -268,6 +288,19 @@ private:
     std::array<int, maxChannels> heldLive {};                       // live notes held on each channel
     std::array<Trigger, maxTriggersPerBlock> triggers {};
     int numTriggers = 0;
+    std::array<Release, maxTriggersPerBlock> releases {};
+    int numReleases = 0;
+    bool blockRunning = false;
+    double blockStartBeat = 0.0;
+    struct Sounding { std::uint32_t id = 0; int note = 60; };
+    std::array<std::array<Sounding, 16>, maxChannels> sounding {};   // the note each sequencer note started with, by id
+    void addRelease (int offset, int channel, int note, bool fromSequencer) noexcept;
+    // CV and gate
+    struct CvChange { int offset = 0; float cv = 0.0f; bool gate = false, trigger = false; };
+    std::array<CvChange, 128> cvChanges {};
+    int numCvChanges = 0, gateHold = 0;
+    float cvNow = 0.0f;
+    bool gateNow = false;
     double ownBeat = 0.0, blockBeat = 0.0, samplesPerBeat = 24000.0;
     std::int64_t sampleCount = 0;                                   // samples rendered since prepare()
     int chunkBase = 0;                                              // where the chunk being rendered starts in the block
