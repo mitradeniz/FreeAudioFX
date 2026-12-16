@@ -630,6 +630,7 @@ int main (int argc, char** argv)
             runFunnyTests();
             runPerformTests();
             runExternalTests();
+            runStylesTests();
         }
         else
             continue;
@@ -698,6 +699,7 @@ int main (int argc, char** argv)
     runFunnyTests();
     runPerformTests();
     runExternalTests();
+    runStylesTests();
 
     std::printf ("\n%d checks, %d failures\n", testing::checks, testing::failures);
     return testing::failures == 0 ? 0 : 1;
