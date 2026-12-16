@@ -680,6 +680,97 @@ int Engine::collectGenerated (Note* out, int max, int n, bool running, double st
     return count;
 }
 
+//==============================================================================
+TimingReport Engine::getTimingReport() const noexcept
+{
+    return { timingLast.load (std::memory_order_relaxed), timingAverage.load (std::memory_order_relaxed),
+             timingNotes.load (std::memory_order_relaxed), timingHelped.load (std::memory_order_relaxed) };
+}
+
+bool Engine::helpTiming (const Settings& settings, const Bank* bank, const Note& n, const Target& target, int offset,
+                         double bpm, int& numMerged, int numSamples) noexcept
+{
+    if (n.fromFunny || target.channel < 0 || bank == nullptr)
+        return false;
+
+    const int c = target.channel;
+    const int key = std::clamp (n.number, 0, 127);
+    auto& moved = deferred[(size_t) std::clamp (n.channel + 1, 0, maxChannels)][(size_t) key];
+
+    // Plays a note later, at `atBeat`: within this piece in time order, else with a later one.
+    const auto later = [&] (double atBeat, bool on)
+    {
+        const int at = (int) std::ceil ((atBeat - blockBeat) * samplesPerBeat - 1.0e-6);
+        Note note = n;
+        note.on = on;
+        note.velocity = on ? n.velocity : 0.0f;
+        note.fromFunny = true;
+        if (at < numSamples && numMerged < (int) merged.size())
+        {
+            note.sampleOffset = std::max (offset, at);
+            int j = numMerged;
+            while (j > 0 && merged[(size_t) j - 1].sampleOffset > note.sampleOffset)
+            {
+                merged[(size_t) j] = merged[(size_t) j - 1];
+                --j;
+            }
+            merged[(size_t) j] = note;
+            ++numMerged;
+        }
+        else
+        {
+            schedule ({ atBeat, n.channel, n.number, note.velocity, on });
+        }
+    };
+
+    if (! n.on || n.velocity <= 0.0f)
+    {
+        if (moved <= 0.0f)
+            return false;
+        const double wait = moved;
+        moved = 0.0f;
+        recordNoteOff (c, key, beatAt (offset));   // recorded as played
+        later (beatAt (offset) + wait, false);
+        return true;
+    }
+
+    // Where the note fell: steps from the pattern's start, against the steps around it (odd ones swing).
+    const auto& pattern = bank->patterns[(size_t) sequencer.getPlaying()];
+    const double stepBeats = 0.25 / speedFactor (pattern.tracks[(size_t) c].speed);
+    const double swingDelay = std::clamp ((int) pattern.swing, 50, 75) / 50.0 - 1.0;
+    const double position = sequencer.stepsAt (*bank, c, beatAt (offset));
+    const auto placeOf = [swingDelay] (std::int64_t k) { return (double) k + ((k % 2 + 2) % 2 == 1 ? swingDelay : 0.0); };
+    const auto base = (std::int64_t) std::floor (position) - 1;
+    double previous = placeOf (base), next = placeOf (base + 3);
+    for (auto k = base; k <= base + 3; ++k)
+    {
+        const double place = placeOf (k);
+        if (place <= position)
+            previous = std::max (previous, place);
+        if (place >= position - 1.0e-9)
+            next = std::min (next, place);
+    }
+    const double nearest = position - previous <= next - position ? previous : next;
+    const float ms = (float) ((position - nearest) * stepBeats * 60000.0 / bpm);
+    timingLast.store (ms, std::memory_order_relaxed);
+    timingAverage.store (timingNotes.load (std::memory_order_relaxed) == 0 ? ms : timingAverage.load (std::memory_order_relaxed) * 0.8f + ms * 0.2f,
+                         std::memory_order_relaxed);
+    timingNotes.fetch_add (1, std::memory_order_relaxed);
+
+    const double waitBeats = (next - position) * stepBeats;
+    if (settings.timingWindow <= 0.0f || waitBeats * samplesPerBeat < 1.0 || waitBeats * 60.0 / bpm > settings.timingWindow)
+        return false;
+
+    // Recorded where it was played (the quantizer learns from that), heard on its step.
+    const bool lockable = roleOf (c) == Role::acid || roleOf (c) == Role::bass || roleOf (c) == Role::pad;
+    const int pitch = settings.scaleLock && lockable ? snapToScale (target.pitch, settings.scaleRoot, settings.scale) : target.pitch;
+    recordNoteOn (settings, bank, c, key, pitch, n.velocity, beatAt (offset));
+    moved = (float) waitBeats;
+    timingHelped.fetch_add (1, std::memory_order_relaxed);
+    later (beatAt (offset) + waitBeats, true);
+    return true;
+}
+
 Listening Engine::getListening() const noexcept
 {
     Listening l;
@@ -977,10 +1068,12 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
         }
         else
         {
-            const auto& n = merged[(size_t) ni++];
+            const auto n = merged[(size_t) ni++];
             auto target = noteTarget (n.number, n.velocity);
             if (n.channel >= 0 && n.channel < activeChannels)
                 target = { n.channel, n.number, -1 };
+            if (running && helpTiming (settings, bank, n, target, offset, bpm, numMerged, numSamples))
+                continue;   // it plays a little later, on its step
 
             for (const int c : { target.channel, target.layer })
             {
@@ -1052,7 +1145,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
     mixInput (settings, out, numSamples);
     delayBus.process (settings.mix, bpm, out.mainLeft, out.mainRight, numSamples);
     reverbBus.process (settings.mix, bpm, out.mainLeft, out.mainRight, numSamples);
-    performFx.process (out.mainLeft, out.mainRight, numSamples, settings.perform, samplesPerBeat);
+    performFx.process (out.mainLeft, out.mainRight, numSamples, settings.perform, samplesPerBeat, running, start);
     compressor.process (out.mainLeft, out.mainRight, numSamples, settings.mix.compressor);
     if (settings.mix.limiter)
         limiter.process (out.mainLeft, out.mainRight, numSamples);

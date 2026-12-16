@@ -160,7 +160,7 @@ void testScenes()
 
 void testPerformFx()
 {
-    section ("Perform: stutter, tape stop, DJ filter, build-up");
+    section ("Perform: stutter, repeat, tape stop, DJ filter, build-up");
 
     const auto groove = [] (const std::function<void (PerformRig&, std::int64_t)>& change)
     {
@@ -207,6 +207,26 @@ void testPerformFx()
     const auto dark = groove ([] (PerformRig& r, std::int64_t) { r.settings.perform.filter = -1.0f; });
     const auto thin = groove ([] (PerformRig& r, std::int64_t) { r.settings.perform.filter = 1.0f; });
     check (bright (dark) < 0.05 * bright (plain) && thin != plain, "the DJ filter: low-pass to the left, high-pass to the right");
+
+    // Repeat, held from beat 6 (bar 2, beat 2) for a bar: the bar before plays again, in time.
+    const auto bar = groove ([] (PerformRig& r, std::int64_t now) { r.settings.perform.repeat = now >= 144000 ? 3 : 0; });
+    bool inTime = true, untouched = true;
+    for (int i = 144000 + 200; i < 192000; ++i)
+        inTime = inTime && bar[(size_t) i] == plain[(size_t) i - 96000];
+    for (int i = 0; i < 144000; ++i)
+        untouched = untouched && bar[(size_t) i] == plain[(size_t) i];
+    check (inTime && untouched, "repeat (1 bar): the bar before plays again from where the clock is, in time");
+
+    // Repeat a beat, held from beat 5.5 to beat 7: the beat before repeats, then the groove comes back.
+    const auto beat = groove ([] (PerformRig& r, std::int64_t now) { r.settings.perform.repeat = now >= 132000 && now < 168000 ? 1 : 0; });
+    bool beatAgain = true, back = true;
+    for (int i = 132000 + 200; i < 144000; ++i)
+        beatAgain = beatAgain && beat[(size_t) i] == plain[(size_t) i - 24000];
+    for (int i = 144000 + 200; i < 168000; ++i)
+        beatAgain = beatAgain && beat[(size_t) i] == plain[(size_t) i - 48000];
+    for (int i = 168000 + 200; i < 192000; ++i)
+        back = back && beat[(size_t) i] == plain[(size_t) i];
+    check (beatAgain && back, "repeat (1 beat): the beat before loops while held, the groove carries on when let go");
 
     // Build-up: noise rises even over silence.
     PerformRig quiet;

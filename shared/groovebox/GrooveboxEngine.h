@@ -89,6 +89,7 @@ struct Settings
     float quantize = 1.0f;     // how far recorded notes move onto the grid (0: as played)
     bool scaleLock = false;    // live notes on the pitched channels snap to the scale
     int scaleRoot = 0, scale = 1;
+    float timingWindow = 0.0f; // timing help: while the clock runs, a live note this early (seconds) waits for its step (0: off)
 
     FunnySettings funny;
     bool tempoLock = false;    // the own clock follows the tempo heard on the sidechain input
@@ -123,6 +124,15 @@ struct Listening
     std::uint32_t onsets = 0;    // counts up on every note start heard
 };
 
+/** How the live notes fell against the grid (for the panel). */
+struct TimingReport
+{
+    float lastMs = 0.0f;         // the last note-on: early (-) or late (+), against the nearest step
+    float averageMs = 0.0f;      // the same, averaged over the last notes
+    std::uint32_t notes = 0;     // live note-ons measured
+    std::uint32_t helped = 0;    // note-ons the timing help let wait for their step
+};
+
 /** The host's transport for one block. */
 struct Timing
 {
@@ -139,7 +149,7 @@ struct Note
     float velocity = 0.8f;     // 0..1
     bool on = true;
     int channel = -1;          // -1: the key zones choose; else this channel plays it at `number`
-    bool fromFunny = false;    // played by funny mode (never recorded)
+    bool fromFunny = false;    // played by funny mode, or let wait by the timing help (never recorded)
 };
 
 /** A sound the engine started in the last block. */
@@ -232,6 +242,8 @@ public:
     /** The player's timing the quantizer has learned, in steps (from any thread; positive: late). */
     double getLearnedOffset() const noexcept { return learnedOffset.load (std::memory_order_relaxed); }
     int getLearnedHits() const noexcept      { return learnedHits.load (std::memory_order_relaxed); }
+    /** How the live notes fell against the grid (from any thread). */
+    TimingReport getTimingReport() const noexcept;
 
     /** What the engine hears on the sidechain input (from any thread). */
     Listening getListening() const noexcept;
@@ -332,6 +344,11 @@ private:
     RecordQueue recordQueue;
     std::array<OpenNote, 32> openNotes {};
     std::array<std::array<std::int8_t, 128>, maxChannels> livePitchShift {};   // what scale lock did to each held key
+    // Timing help: how far (in beats) each live key's note-on was moved, so its note-off moves as far
+    std::array<std::array<float, 128>, maxChannels + 1> deferred {};   // [note's channel + 1][key]
+    bool helpTiming (const Settings&, const Bank*, const Note&, const Target&, int offset, double bpm, int& numMerged, int numSamples) noexcept;
+    std::atomic<float> timingLast { 0.0f }, timingAverage { 0.0f };
+    std::atomic<std::uint32_t> timingNotes { 0 }, timingHelped { 0 };
     std::atomic<double> learnedOffset { 0.0 };
     std::atomic<int> learnedHits { 0 };
     bool clockWasRunning = false;

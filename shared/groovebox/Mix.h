@@ -132,18 +132,26 @@ struct PerformSettings
     int stutterDivision = 2;   // 1/4, 1/8, 1/16, 1/32 of a note
     bool tapeStop = false;     // slows the mix down to a stop over a beat while held
     float buildUp = 0.0f;      // 0 .. 1: a rising high-pass and noise
+    int repeat = 0;            // while held: 0 off, else the last beat (1), half bar (2) or bar (3) repeats, in time
 };
 
 constexpr int numStutterDivisions = 4;
 const char* stutterDivisionName (int index) noexcept;
+constexpr int numRepeatLengths = 4;   // off, 1 beat, 1/2 bar, 1 bar
+const char* repeatLengthName (int index) noexcept;
+double repeatLengthBeats (int index) noexcept;
 
 class PerformFx
 {
 public:
     void prepare (double sampleRate);
     void reset() noexcept;
-    /** Exactly transparent with everything off. */
-    void process (float* left, float* right, int numSamples, const PerformSettings&, double samplesPerBeat) noexcept;
+    /** Exactly transparent with everything off. `startBeat` is the clock's position at the first
+        sample while `running` (the repeat keeps to the bars with it). */
+    void process (float* left, float* right, int numSamples, const PerformSettings&, double samplesPerBeat,
+                  bool running = false, double startBeat = 0.0) noexcept;
+
+    static constexpr double historySeconds = 10.0;
 
 private:
     float read (const std::vector<float>& line, double position) const noexcept;
@@ -154,6 +162,9 @@ private:
     // Stutter
     bool stuttering = false;
     int loopStart = 0, loopLength = 1, loopPosition = 0, fadeOut = 0;
+    // Repeat: the last whole stretch of the clock (beat, half bar, bar), played in time
+    bool repeating = false;
+    int repeatStart = 0, repeatLength = 1, repeatPosition = 0, repeatHeld = 0, repeatFade = 0;
     // Tape stop
     bool stopping = false;
     double tapePosition = 0.0, tapeSpeed = 1.0;

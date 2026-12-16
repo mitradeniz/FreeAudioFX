@@ -154,6 +154,55 @@ void testRecording()
     }
 }
 
+void testTimingHelp()
+{
+    section ("Live: the timing help");
+
+    const auto onset = [] (const std::vector<float>& v)
+    {
+        for (int i = 0; i < (int) v.size(); ++i)
+            if (std::abs (v[(size_t) i]) > 1.0e-6f)
+                return i;
+        return -1;
+    };
+    struct Played
+    {
+        std::vector<float> bass;
+        TimingReport report;
+        std::vector<RecordedStep> recorded;
+    };
+    const auto play = [] (std::vector<Note> notes, float window)
+    {
+        LiveRig rig;
+        rig.settings.quantize = 0.0f;
+        rig.settings.channels[5].ownOutput = true;
+        rig.settings.timingWindow = window;
+        rig.run (36000, notes);
+        return Played { rig.bassLeft, rig.engine.getTimingReport(), rig.recorded };
+    };
+
+    // At 120 BPM a step is 6000 samples. A bass note 1200 samples (25 ms) before step 5; one 200 samples
+    // before step 6 (in the same block of 480 samples as its step).
+    const auto first = play ({ key (22800, 50), key (25800, 50, false) }, 0.03f);
+    const auto second = play ({ key (29800, 50), key (31000, 50, false) }, 0.03f);
+    check (std::abs (onset (play ({ key (22800, 50), key (25800, 50, false) }, 0.0f).bass) - 22800) <= 1
+               && std::abs (onset (first.bass) - 24000) <= 1,
+           "a note 25 ms early waits for its step (in a later block)");
+    check (std::abs (onset (second.bass) - 30000) <= 1, "and one 4 ms early, within the same block");
+    check (first.report.notes == 1 && first.report.helped == 1 && std::abs (first.report.lastMs + 25.0f) < 0.01f
+               && std::abs (second.report.lastMs + 200.0f / 48.0f) < 0.01f,
+           "the timing readout: how early each note was, in ms");
+    check (! first.recorded.empty() && first.recorded[0].step == 4 && first.recorded[0].micro < 0,
+           "it is recorded as played (early), the quantizer learns from that");
+
+    // Too early for the window, or late: played at once.
+    const auto early = play ({ key (21000, 50), key (21300, 50, false) }, 0.03f);
+    const auto late = play ({ key (24300, 50), key (24600, 50, false) }, 0.03f);
+    check (std::abs (onset (early.bass) - 21000) <= 1 && std::abs (onset (late.bass) - 24300) <= 1
+               && early.report.helped == 0 && late.report.helped == 0 && std::abs (late.report.lastMs - 6.25f) < 0.01f,
+           "a note 62 ms early, or one that is late, plays at once");
+}
+
 void testScaleLockAndChannels()
 {
     section ("Live: scale lock and notes sent to a channel");
@@ -188,5 +237,6 @@ void runLiveTests()
     testScales();
     testQuantizer();
     testRecording();
+    testTimingHelp();
     testScaleLockAndChannels();
 }

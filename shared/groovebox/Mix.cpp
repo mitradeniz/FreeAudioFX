@@ -260,11 +260,23 @@ const char* stutterDivisionName (int i) noexcept
     return names[std::clamp (i, 0, numStutterDivisions - 1)];
 }
 
+const char* repeatLengthName (int i) noexcept
+{
+    static constexpr const char* names[numRepeatLengths] = { "Off", "1 Beat", "1/2 Bar", "1 Bar" };
+    return names[std::clamp (i, 0, numRepeatLengths - 1)];
+}
+
+double repeatLengthBeats (int i) noexcept
+{
+    static constexpr double beats[numRepeatLengths] = { 0.0, 1.0, 2.0, 4.0 };
+    return beats[std::clamp (i, 0, numRepeatLengths - 1)];
+}
+
 void PerformFx::prepare (double sampleRate)
 {
     fs = sampleRate;
     for (auto& h : history)
-        h.assign ((size_t) (4.0 * fs), 0.0f);
+        h.assign ((size_t) (historySeconds * fs), 0.0f);
     reset();
 }
 
@@ -273,8 +285,8 @@ void PerformFx::reset() noexcept
     for (auto& h : history)
         std::fill (h.begin(), h.end(), 0.0f);
     write = 0;
-    stuttering = stopping = false;
-    loopPosition = fadeOut = tapeFade = 0;
+    stuttering = stopping = repeating = false;
+    loopPosition = fadeOut = tapeFade = repeatPosition = repeatHeld = repeatFade = 0;
     tapeSpeed = 1.0;
     lowpass = {};
     highpass = {};
@@ -290,14 +302,16 @@ float PerformFx::read (const std::vector<float>& line, double position) const no
     return line[(size_t) i] + (line[(size_t) ((i + 1) % size)] - line[(size_t) i]) * t;
 }
 
-void PerformFx::process (float* left, float* right, int n, const PerformSettings& p, double samplesPerBeat) noexcept
+void PerformFx::process (float* left, float* right, int n, const PerformSettings& p, double samplesPerBeat,
+                         bool running, double startBeat) noexcept
 {
     if (left == nullptr || right == nullptr || history[0].empty())
         return;
 
     const int size = (int) history[0].size();
     const bool filtering = std::abs (p.filter) > 0.001f || p.buildUp > 0.001f || std::abs (filterNow) > 0.001f || buildNow > 0.001f;
-    const bool timeFx = p.stutter || p.tapeStop || stuttering || stopping || fadeOut > 0 || tapeFade > 0;
+    const bool timeFx = p.stutter || p.tapeStop || stuttering || stopping || fadeOut > 0 || tapeFade > 0
+                        || p.repeat > 0 || repeating || repeatFade > 0;
     if (! filtering && ! timeFx)
     {
         // Keep the history up to date, and nothing else.
@@ -318,8 +332,11 @@ void PerformFx::process (float* left, float* right, int n, const PerformSettings
     for (int i = 0; i < n; ++i)
     {
         const float inL = left[i], inR = right[i];
-        history[0][(size_t) write] = inL;
-        history[1][(size_t) write] = inR;
+        if (! (repeating && repeatHeld > fade))   // (a repeat keeps what it plays: the history stands still)
+        {
+            history[0][(size_t) write] = inL;
+            history[1][(size_t) write] = inR;
+        }
         float l = inL, r = inR;
 
         // Stutter: the first pass plays (and records) live, then the moment repeats.
@@ -361,6 +378,51 @@ void PerformFx::process (float* left, float* right, int n, const PerformSettings
             r = r * (1.0f - g) + history[1][(size_t) ((loopStart + k) % size)] * g;
             --fadeOut;
             ++loopPosition;
+        }
+
+        // Repeat: the last whole beat, half bar or bar plays again, at the place in it the clock
+        // has reached now (so it stays in time), until the key comes up.
+        if (p.repeat > 0 && ! repeating)
+        {
+            const double beats = repeatLengthBeats (p.repeat);
+            repeatLength = std::clamp ((int) std::lround (beats * samplesPerBeat), fade * 2, (size - fade * 4) / 2);
+            double phase = 0.0;
+            if (running)
+            {
+                const double at = startBeat + i / samplesPerBeat;
+                const double cycle = std::floor (at / beats + 1.0e-9) * beats;
+                phase = std::clamp ((at - cycle) * samplesPerBeat, 0.0, (double) (repeatLength - 1));
+            }
+            const int into = (int) std::lround (phase);
+            repeatStart = ((write - into - repeatLength) % size + size) % size;   // the stretch before this one
+            repeatPosition = into;
+            repeatHeld = 0;
+            repeating = true;
+        }
+        else if (p.repeat <= 0 && repeating)
+        {
+            repeating = false;
+            repeatFade = fade;
+        }
+        if (repeating || repeatFade > 0)
+        {
+            const int k = repeatPosition % repeatLength;
+            float sl = history[0][(size_t) ((repeatStart + k) % size)], sr = history[1][(size_t) ((repeatStart + k) % size)];
+            if (k < fade)   // a short crossfade from the stretch's end into its start
+            {
+                const float g = (float) k / (float) fade;
+                const int tail = (repeatStart + repeatLength + k) % size;
+                sl = sl * g + history[0][(size_t) tail] * (1.0f - g);
+                sr = sr * g + history[1][(size_t) tail] * (1.0f - g);
+            }
+            const float g = repeating ? std::min (1.0f, (float) (repeatHeld + 1) / (float) fade) : (float) repeatFade / (float) fade;
+            l = l * (1.0f - g) + sl * g;
+            r = r * (1.0f - g) + sr * g;
+            ++repeatPosition;
+            if (repeating)
+                ++repeatHeld;
+            else
+                --repeatFade;
         }
 
         // Tape stop: a read head that slows to a standstill over a beat.
