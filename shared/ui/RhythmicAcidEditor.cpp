@@ -13,7 +13,8 @@ const juce::Colour text (0xffd9e1f2), dim (0xff7d8aa6), lime (0xffb6ff2e), cyan 
 
 const juce::Colour channelColours[activeChannels] = {
     juce::Colour (0xffff5a36), juce::Colour (0xffff2e88), juce::Colour (0xffffd23f), juce::Colour (0xffff9f1c),
-    juce::Colour (0xffb6ff2e), juce::Colour (0xff2ec5ff), juce::Colour (0xff9b6bff), juce::Colour (0xff2effc4)
+    juce::Colour (0xffb6ff2e), juce::Colour (0xff2ec5ff), juce::Colour (0xff9b6bff), juce::Colour (0xff2effc4),
+    juce::Colour (0xffff6ad5), juce::Colour (0xffd4ff5a), juce::Colour (0xff6f8dff)
 };
 
 constexpr int editorWidth = 1200, editorHeight = 900;
@@ -970,7 +971,7 @@ RhythmicAcidPanel::~RhythmicAcidPanel()
 }
 
 //==============================================================================
-juce::Rectangle<int> RhythmicAcidPanel::tileBounds (int c) const    { return { 32 + c * 142, 170, 134, 68 }; }
+juce::Rectangle<int> RhythmicAcidPanel::tileBounds (int c) const    { return { 32 + c * 103, 170, 97, 68 }; }
 juce::Rectangle<int> RhythmicAcidPanel::patternBounds (int i) const { return { 470 + i * 42, 84, 38, 30 }; }
 juce::Rectangle<int> RhythmicAcidPanel::stepBounds (int b) const    { return { 36 + juce::roundToInt (b * 45.5), 332, 41, 72 }; }
 juce::Rectangle<int> RhythmicAcidPanel::pageBounds (int p) const    { return { 392 + p * 36, 292, 32, 26 }; }
@@ -983,9 +984,9 @@ void RhythmicAcidPanel::resized()
     for (int c = 0; c < activeChannels; ++c)
     {
         const auto tile = tileBounds (c);
-        channels[(size_t) c].own.setBounds (tile.getX() + 8, tile.getY() + 40, 56, 22);
-        channels[(size_t) c].solo.setBounds (tile.getX() + 68, tile.getY() + 40, 28, 22);
-        channels[(size_t) c].mute.setBounds (tile.getX() + 100, tile.getY() + 40, 28, 22);
+        channels[(size_t) c].own.setBounds (tile.getX() + 6, tile.getY() + 40, 38, 22);
+        channels[(size_t) c].solo.setBounds (tile.getX() + 48, tile.getY() + 40, 22, 22);
+        channels[(size_t) c].mute.setBounds (tile.getX() + 72, tile.getY() + 40, 22, 22);
     }
 
     lengthDown.setBounds (96, 292, 28, 26);
@@ -1020,7 +1021,7 @@ void RhythmicAcidPanel::resized()
     static constexpr int order[2][12] = { { paramTune, paramDecay, paramAttack, paramColor, paramShape, paramAccent, paramGlide, paramDrive,
                                             paramLevel, paramPan, paramDelaySend, paramReverbSend },
                                           { paramCutoff, paramResonance, paramFilterType, paramEnvMod, paramLfo1Rate, paramLfo1Depth, paramLfo1Target,
-                                            paramLfo2Rate, paramLfo2Depth, paramLfo2Target, paramDuck, -1 } };
+                                            paramLfo2Rate, paramLfo2Depth, paramLfo2Target, paramDuck, paramModel } };
     for (int row = 0; row < 2; ++row)
         for (int i = 0; i < 12; ++i)
             if (order[row][i] >= 0)
@@ -1108,6 +1109,8 @@ void RhythmicAcidPanel::attachSound()
         soundKnobs[(size_t) k].setColour (juce::Slider::rotarySliderFillColourId, channelColours[channel]);
         controlParameters[&soundKnobs[(size_t) k]] = RhythmicAcidProcessor::paramId (channel, k);
     }
+    const auto role = roleOf (channel);
+    soundKnobs[(size_t) paramModel].setVisible (role == Role::rave || role == Role::scifi || role == Role::space);
 }
 
 juce::String RhythmicAcidPanel::valueText (int param, double normalised) const
@@ -1963,7 +1966,7 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
         g.drawText (second, 24 + firstWidth, 14, 110, 36, juce::Justification::centredLeft);
         g.setColour (pink);
         g.setFont (font (11.0f, true));
-        g.drawText ("PHASE 7  -  PERFORM", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
+        g.drawText ("PHASE 8  -  RAVE", 24 + firstWidth + 94, 24, 200, 18, juce::Justification::centredLeft);
 
         const bool knownHost = hostName.isNotEmpty() && hostName != "Unknown";
         const auto rate = transport.sampleRate > 0.0 ? juce::String (juce::roundToInt (transport.sampleRate)) + " Hz" : juce::String ("not running");
@@ -2041,8 +2044,8 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
             g.drawRoundedRectangle (tile.toFloat().reduced (0.5f), 8.0f, c == channel ? 2.0f : 1.0f);
             g.setColour (colour);
             g.fillRect (tile.getX() + 6, tile.getY() + 8, 4, 16);
-            g.setFont (font (12.5f, true));
-            g.drawText (channelName (c), tile.getX() + 14, tile.getY() + 5, 90, 20, juce::Justification::centredLeft);
+            g.setFont (font (11.5f, true));
+            g.drawText (channelName (c), tile.getX() + 14, tile.getY() + 5, 64, 20, juce::Justification::centredLeft);
 
             const juce::Point<float> centre ((float) tile.getRight() - 16.0f, (float) tile.getY() + 15.0f);
             g.setColour (colour.withAlpha (0.15f + 0.85f * ch.light));
@@ -2051,7 +2054,7 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
             const bool own = ch.own.getToggleState(), busOn = processor.isChannelBusEnabled (c);
             g.setColour (own && busOn ? colour : dim);
             g.setFont (font (9.5f, true));
-            g.drawText (! own ? "-> MAIN" : (busOn ? "-> OWN OUTPUT" : "-> MAIN (OFF)"), tile.getX() + 14, tile.getY() + 22, 116, 14,
+            g.drawText (! own ? "-> MAIN" : (busOn ? "-> OWN" : "-> MAIN (OFF)"), tile.getX() + 14, tile.getY() + 22, 80, 14,
                         juce::Justification::centredLeft);
         }
     }
@@ -2179,6 +2182,8 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
         drawPanel (g, { 20, 566, 760, 194 }, juce::String ("SOUND  -  ") + channelName (channel), channelColours[channel]);
         for (int k = 0; k < numParams; ++k)
         {
+            if (! soundKnobs[(size_t) k].isVisible())
+                continue;
             const auto r = soundKnobs[(size_t) k].getBounds();
             g.setColour (dim);
             g.setFont (font (9.5f, true));

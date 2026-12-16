@@ -10,8 +10,8 @@ namespace oap
 namespace
 {
 constexpr const char* displayNames[groovebox::maxChannels] = { "Kick", "Snare", "Hats", "Perc", "Acid", "Bass",
-                                                               "Pad", "Sampler", "Channel 9", "Channel 10",
-                                                               "Channel 11", "Channel 12" };
+                                                               "Pad", "Sampler", "Rave", "Sci-Fi",
+                                                               "Space", "Channel 12" };
 juce::String decibelText (float value, int)
 {
     return value <= -59.95f ? juce::String ("-inf") : juce::String (value, 1);
@@ -138,8 +138,9 @@ std::unique_ptr<juce::RangedAudioParameter> soundParameter (const juce::String& 
     {
         juce::StringArray items;
         for (int i = 0; i < count; ++i)
-            items.add (choiceName (param, i));
-        return std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { id, 3 }, name, items, choiceIndex (param, normalisedDefault));
+            items.add (param == paramModel ? modelName (channel, i) : choiceName (param, i));
+        return std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { id, param == paramModel ? 8 : 3 }, name, items,
+                                                             choiceIndex (param, normalisedDefault));
     }
 
     juce::NormalisableRange<float> range;
@@ -209,7 +210,7 @@ juce::String RhythmicAcidProcessor::paramId (int channel, int param)
     static constexpr const char* names[groovebox::numParams] = { "level", "pan", "tune", "decay", "cutoff", "reso", "filter",
                                                                  "envmod", "drive", "attack", "color", "shape", "accent", "glide",
                                                                  "lfo1rate", "lfo1depth", "lfo1to", "lfo2rate", "lfo2depth", "lfo2to",
-                                                                 "delay", "reverb", "duck" };
+                                                                 "delay", "reverb", "duck", "model" };
     return param >= 0 && param < groovebox::numParams ? channelId (channel, names[param]) : juce::String();
 }
 
@@ -770,16 +771,18 @@ void RhythmicAcidProcessor::collectNotes (const juce::MidiBuffer& midi, int numS
         const auto message = metadata.getMessage();
         const int offset = juce::jlimit (0, juce::jmax (0, numSamples - 1), metadata.samplePosition);
 
+        // MIDI channel 1 plays through the key zones; channels 2-12 play that channel directly.
+        const int target = message.getChannel() >= 2 && message.getChannel() <= groovebox::activeChannels ? message.getChannel() - 1 : -1;
         if (message.isNoteOn())
         {
-            add (offset, message.getNoteNumber(), message.getFloatVelocity(), true);
+            add (offset, message.getNoteNumber(), message.getFloatVelocity(), true, target);
             lastNote = message.getNoteNumber();
             lastVelocity = message.getFloatVelocity();
             notesReceived.fetch_add (1);
         }
         else if (message.isNoteOff())
         {
-            add (offset, message.getNoteNumber(), 0.0f, false);
+            add (offset, message.getNoteNumber(), 0.0f, false, target);
         }
         else if (message.isProgramChange() && message.getProgramChangeNumber() < groovebox::numPatterns)
         {

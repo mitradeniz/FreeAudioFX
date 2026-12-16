@@ -153,8 +153,8 @@ void testLayout()
             allThere = allThere && p.getParameters().getParameter (RhythmicAcidProcessor::paramId (c, k)) != nullptr;
     for (const auto* id : RhythmicAcidProcessor::mixIds)
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 354,
-           "342 parameters: 23 sound settings, mute, output and solo for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing");
+    check (allThere && p.getParameters().processor.getParameters().size() == 366,
+           "366 parameters: 24 sound settings, mute, output and solo for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing");
 
     // The mix's defaults reach the engine as its own defaults.
     {
@@ -240,16 +240,17 @@ void testMidi()
         {
             ++ons;
             const int ch = m.first.getChannel();
-            channelsRight = channelsRight && ch >= 1 && ch <= 8 && m.first.getNoteNumber() == oap::groovebox::defaultNote (ch - 1)
-                         && m.second == (std::int64_t) (ch - 1) * 12000;
+            const std::int64_t step = ch <= 8 ? 2 * (ch - 1) : 2 * (ch - 9) + 1;   // the eight on the even steps, then 2, 4, 6
+            channelsRight = channelsRight && ch >= 1 && ch <= oap::groovebox::activeChannels
+                         && m.first.getNoteNumber() == oap::groovebox::defaultNote (ch - 1) && m.second == step * 6000;
         }
         else if (m.first.isNoteOff())
         {
             ++offs;
         }
     }
-    check (ons == 8 && channelsRight, "the MIDI out test sends a note on every step, MIDI channel = channel, on the exact sample");
-    check (offs == 8, "and every note is ended, also across blocks");
+    check (ons == oap::groovebox::activeChannels && channelsRight, "the MIDI out test sends a note on every step, MIDI channel = channel, on the exact sample");
+    check (offs == oap::groovebox::activeChannels, "and every note is ended, also across blocks");
 
     // Computer keyboard
     RhythmicAcidProcessor k;
@@ -370,6 +371,20 @@ void testLive()
         file.deleteFile();
         junk.deleteFile();
     }
+}
+
+void testMidiChannels()
+{
+    section ("Rhythmic Acid plugin: MIDI channels");
+
+    // MIDI channel 9 plays the RAVE channel directly, at the note's own pitch.
+    RhythmicAcidProcessor p;
+    setParameter (p, RhythmicAcidProcessor::outputId (8), 1.0f);
+    Rig rig (p);
+    rig.head.playing = false;
+    rig.midiIn = { { juce::MidiMessage::noteOn (9, 40, (juce::uint8) 100), 0 } };
+    rig.run (0.2);
+    check (rig.peaks[9] > 0.02f && rig.peaks[0] == 0.0f, "MIDI channel 9 plays the RAVE channel, whatever the note's zone");
 }
 
 void testClockAndSidechain()
@@ -797,6 +812,7 @@ void runRhythmicAcidPluginTests()
     testLayout();
     testOutputs();
     testMidi();
+    testMidiChannels();
     testClockAndSidechain();
     testState();
     testSampler();

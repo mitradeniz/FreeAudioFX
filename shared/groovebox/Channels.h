@@ -13,11 +13,11 @@
 namespace oap::groovebox
 {
 constexpr int maxChannels = 12;    // channels the layout is fixed for
-constexpr int activeChannels = 8;  // channels v1 uses
+constexpr int activeChannels = 11; // channels in use (the twelfth is kept for later)
 constexpr int stepsPerBar = 16;
 
-/** What a channel is for. Channels 9-12 are reserved for later machines. */
-enum class Role { kick, snare, hats, perc, acid, bass, pad, sampler, reserved };
+/** What a channel is for. Channel 12 is kept for a later machine. */
+enum class Role { kick, snare, hats, perc, acid, bass, pad, sampler, rave, scifi, space, reserved };
 
 Role roleOf (int channel) noexcept;
 bool isPitched (Role) noexcept;
@@ -55,6 +55,7 @@ enum Param : std::uint8_t
     paramDelaySend = 20,  // how much goes to the delay (channels on the main mix only)
     paramReverbSend = 21, // how much goes to the reverb
     paramDuck = 22,       // how far the kick pushes the channel down (sidechain ducking)
+    paramModel = 23,      // which of a machine's models plays (rave, sci-fi and space channels)
     numParams
 };
 
@@ -63,6 +64,11 @@ int choiceCount (int param) noexcept;                 // 0 for continuous parame
 const char* choiceName (int param, int index) noexcept;
 int choiceIndex (int param, float normalised) noexcept;
 float choiceNormalised (int param, int index) noexcept;
+
+/** The machines with several models have four. */
+constexpr int numModels = 4;
+/** "Hoover", "Stab" ... for a channel's model, or "Model 1" ... where the machine has one. */
+const char* modelName (int channel, int index) noexcept;
 
 /** Generic name ("Color") or, for a channel, the machine's own ("Click" on the kick). */
 const char* paramName (int param) noexcept;

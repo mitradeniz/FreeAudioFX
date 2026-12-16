@@ -229,6 +229,21 @@ void randomRhythm (Track& t, Role role, int root, int scale, std::uint32_t seed)
                     s.length = 255;
                 }
                 break;
+            case Role::rave:
+                if (i % 8 == 4 || (i % 4 == 2 && chance (0.2f)))
+                    setTrig (s, 60 + (inScale (63, root, scale) ? 0 : 2), 100);
+                break;
+            case Role::scifi:
+                if (chance (0.15f))
+                    setTrig (s, 48 + rng.below (24), 90);
+                break;
+            case Role::space:
+                if (i == 0)
+                {
+                    setTrig (s, 57, 80);
+                    s.length = 255;
+                }
+                break;
             case Role::acid:
             case Role::bass:
             case Role::reserved:
@@ -371,8 +386,8 @@ void fillDemoPattern (Pattern& p) noexcept
 void fillChannelTestPattern (Pattern& p) noexcept
 {
     p.clear();
-    for (int c = 0; c < activeChannels; ++c)
-        trig (p.tracks[(size_t) c], 2 * c, defaultNote (c), 102);
+    for (int c = 0; c < activeChannels; ++c)   // the first eight on the even steps, the others on 2, 4 and 6
+        trig (p.tracks[(size_t) c], c < 8 ? 2 * c : 2 * (c - 8) + 1, defaultNote (c), 102);
 }
 
 std::unique_ptr<Bank> makeDefaultBank()

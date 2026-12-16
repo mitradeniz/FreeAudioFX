@@ -246,6 +246,10 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     groovebox.editBank ([] (oap::groovebox::Bank& b) { b.song[0] = { 0, 2 }; b.song[1] = { 15, 1 }; b.songLength = 2; });
     view->showBottom (4);
     save ("rhythmic-acid-perform.png");
+    view->selectChannel (8);
+    groovebox.getParameters().getParameter (oap::RhythmicAcidProcessor::paramId (8, oap::groovebox::paramModel))->setValueNotifyingHost (1.0f / 3.0f);
+    view->showBottom (2);
+    save ("rhythmic-acid-rave.png");
 
     groovebox.editorBeingDeleted (editor.get());
     groovebox.setPlayHead (nullptr);

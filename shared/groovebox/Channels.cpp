@@ -19,26 +19,27 @@ float levelSkew() noexcept
 
 Role roleOf (int channel) noexcept
 {
-    static constexpr Role roles[] = { Role::kick, Role::snare, Role::hats, Role::perc,
-                                      Role::acid, Role::bass, Role::pad, Role::sampler };
+    static constexpr Role roles[] = { Role::kick, Role::snare, Role::hats, Role::perc, Role::acid, Role::bass,
+                                      Role::pad, Role::sampler, Role::rave, Role::scifi, Role::space };
     return channel >= 0 && channel < activeChannels ? roles[channel] : Role::reserved;
 }
 
 bool isPitched (Role role) noexcept
 {
-    return role == Role::acid || role == Role::bass || role == Role::pad || role == Role::sampler;
+    return role == Role::acid || role == Role::bass || role == Role::pad || role == Role::sampler
+        || role == Role::rave || role == Role::scifi || role == Role::space;
 }
 
 const char* channelName (int channel) noexcept
 {
     static constexpr const char* names[maxChannels] = { "KICK", "SNARE", "HATS", "PERC", "ACID", "BASS",
-                                                        "PAD", "SAMPLER", "CH 9", "CH 10", "CH 11", "CH 12" };
+                                                        "PAD", "SAMPLER", "RAVE", "SCI-FI", "SPACE", "CH 12" };
     return channel >= 0 && channel < maxChannels ? names[channel] : "";
 }
 
 int defaultNote (int channel) noexcept
 {
-    static constexpr int notes[maxChannels] = { 36, 38, 42, 45, 57, 45, 64, 69, 60, 60, 60, 60 };
+    static constexpr int notes[maxChannels] = { 36, 38, 42, 45, 57, 45, 64, 69, 60, 48, 57, 60 };
     return channel >= 0 && channel < maxChannels ? notes[channel] : 60;
 }
 
@@ -61,6 +62,7 @@ int choiceCount (int param) noexcept
         case paramLfo2Rate:   return numLfoLengths;
         case paramLfo1Target:
         case paramLfo2Target: return numLfoTargets;
+        case paramModel:      return numModels;
         default:              return 0;
     }
 }
@@ -76,6 +78,7 @@ const char* choiceName (int param, int index) noexcept
         case paramFilterType: return filterNames[index];
         case paramLfo1Rate:
         case paramLfo2Rate:   return lfoNames[index];
+        case paramModel:      return modelName (-1, index);
         default:              return targetNames[index];
     }
 }
@@ -92,12 +95,30 @@ float choiceNormalised (int param, int index) noexcept
     return count > 1 ? (float) std::clamp (index, 0, count - 1) / (float) (count - 1) : 0.0f;
 }
 
+const char* modelName (int channel, int index) noexcept
+{
+    static constexpr const char* rave[numModels] = { "Hoover", "Stab", "Piano", "Organ" };
+    static constexpr const char* scifi[numModels] = { "Ring", "S&H", "Laser", "Metal" };
+    static constexpr const char* space[numModels] = { "Brass", "Strings", "Choir", "Vocoder" };
+    static constexpr const char* generic[numModels] = { "Model 1", "Model 2", "Model 3", "Model 4" };
+    index = std::clamp (index, 0, numModels - 1);
+    switch (roleOf (channel))
+    {
+        case Role::rave:  return rave[index];
+        case Role::scifi: return scifi[index];
+        case Role::space: return space[index];
+        case Role::kick: case Role::snare: case Role::hats: case Role::perc: case Role::acid: case Role::bass:
+        case Role::pad: case Role::sampler: case Role::reserved:
+        default:          return generic[index];
+    }
+}
+
 const char* paramName (int param) noexcept
 {
     static constexpr const char* names[numParams] = { "Level", "Pan", "Tune", "Decay", "Cutoff", "Resonance", "Filter",
                                                       "Env Mod", "Drive", "Attack", "Color", "Shape", "Accent", "Glide",
                                                       "LFO 1 Rate", "LFO 1 Depth", "LFO 1 To", "LFO 2 Rate", "LFO 2 Depth", "LFO 2 To",
-                                                      "Delay", "Reverb", "Duck" };
+                                                      "Delay", "Reverb", "Duck", "Model" };
     return param >= 0 && param < numParams ? names[param] : "";
 }
 
@@ -116,6 +137,9 @@ const char* paramName (int param, int channel) noexcept
             case Role::bass:  return color ? "Sub" : "Detune";
             case Role::pad:   return color ? "Pulse" : "Spread";
             case Role::sampler: return color ? "Start" : "Lo-Fi";
+            case Role::rave:    return color ? "Bright" : "Chord";
+            case Role::scifi:   return color ? "Ratio" : "Motion";
+            case Role::space:   return color ? "Bright" : "Ensemble";
             case Role::reserved:
             default:          break;
         }
@@ -138,7 +162,8 @@ float defaultValue (int param) noexcept
         case paramLfo2Depth:
         case paramDelaySend:
         case paramReverbSend:
-        case paramDuck:       return 0.0f;
+        case paramDuck:
+        case paramModel:      return 0.0f;
         case paramGlide:      return glideNormalised (0.05f);
         case paramLfo1Rate:
         case paramLfo2Rate:   return choiceNormalised (paramLfo1Rate, 7);  // 1 bar
@@ -188,6 +213,25 @@ float defaultValue (int param, int channel) noexcept
             break;
         case Role::sampler:
             if (param == paramColor || param == paramShape) return 0.0f; // from the start, clean
+            break;
+        case Role::rave:
+            if (param == paramCutoff)     return cutoffNormalised (7000.0f);
+            if (param == paramEnvMod)     return 0.25f;
+            if (param == paramLevel)      return levelNormalised (-4.0f);
+            if (param == paramReverbSend) return 0.2f;
+            if (param == paramDelaySend)  return 0.1f;
+            break;
+        case Role::scifi:
+            if (param == paramLevel)      return levelNormalised (-6.0f);
+            if (param == paramDelaySend)  return 0.25f;
+            if (param == paramReverbSend) return 0.15f;
+            break;
+        case Role::space:
+            if (param == paramCutoff)     return cutoffNormalised (5000.0f);
+            if (param == paramAttack)     return attackNormalised (0.25f);
+            if (param == paramLevel)      return levelNormalised (-5.0f);
+            if (param == paramReverbSend) return 0.4f;
+            if (param == paramDuck)       return 0.3f;
             break;
         case Role::snare:
             if (param == paramReverbSend) return 0.12f;

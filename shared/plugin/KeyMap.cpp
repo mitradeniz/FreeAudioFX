@@ -71,8 +71,8 @@ void KeyMap::resetToDefault()
     const std::pair<const char*, int> pads[] = { { "z", 0 }, { "x", 1 }, { "c", 2 }, { "v", 3 }, { "b", 7 } };
     for (const auto& [key, channel] : pads)
         actions[key] = { KeyAction::pad, channel };
-    for (int c = 0; c < groovebox::activeChannels; ++c)
-        actions[juce::String (c + 1)] = { KeyAction::select, c };
+    for (int c = 0; c < 10; ++c)   // 1-9, then 0 for the tenth
+        actions[juce::String ((c + 1) % 10)] = { KeyAction::select, c };
 
     actions["space"] = { KeyAction::play, 0 };
     actions["return"] = { KeyAction::record, 0 };

@@ -13,6 +13,7 @@
 
 #include "groovebox/GrooveboxEngine.h"
 #include "groovebox/Machines.h"
+#include "groovebox/SynthDsp.h"
 
 #include <chrono>
 #include <cmath>
@@ -108,6 +109,20 @@ double frequency (const std::vector<float>& v, size_t from, size_t to)
     return crossings > 1 ? (crossings - 1) * fs / (double) (last - first) : 0.0;
 }
 
+/** Energy at one frequency (Goertzel). */
+double energyAt (const std::vector<float>& v, size_t from, size_t to, double hz)
+{
+    const double w = 2.0 * 3.141592653589793 * hz / fs, k = 2.0 * std::cos (w);
+    double s1 = 0.0, s2 = 0.0;
+    for (size_t i = from; i < to; ++i)
+    {
+        const double s0 = v[i] + k * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    return (s1 * s1 + s2 * s2 - k * s1 * s2) / (double) ((to - from) * (to - from));
+}
+
 /** Brightness: share of the signal's energy in its first difference. */
 double brightness (const std::vector<float>& v, size_t from, size_t to)
 {
@@ -126,7 +141,8 @@ void testEveryMachine()
     section ("Machines: every machine sounds and falls silent");
 
     const std::pair<Role, int> machines[] = { { Role::kick, 36 }, { Role::snare, 38 }, { Role::hats, 42 }, { Role::perc, 45 },
-                                              { Role::acid, 45 }, { Role::bass, 45 }, { Role::pad, 57 }, { Role::sampler, 69 } };
+                                              { Role::acid, 45 }, { Role::bass, 45 }, { Role::pad, 57 }, { Role::sampler, 69 },
+                                              { Role::rave, 60 } };
     for (const auto& [role, number] : machines)
     {
         auto m = makeMachine (role);
@@ -149,8 +165,9 @@ void testEveryMachine()
     double loudest = 0.0;
     for (int trial = 0; trial < 40; ++trial)
     {
-        const auto role = (Role) (trial % 8);
+        const auto role = (Role) (trial % 9);
         MachineControls c;
+        c.model = trial % numModels;
         c.pitch = (u (rng) - 0.5f) * 48.0f;
         c.decayScale = decayScale (u (rng));
         c.attack = attackSeconds (u (rng));
@@ -285,6 +302,47 @@ std::vector<float> renderEngine (const Settings& settings, const Bank& bank, int
     return l;
 }
 
+void testRave()
+{
+    section ("Machines: rave");
+
+    const auto model = [] (int index, float shape = 0.0f)
+    {
+        MachineControls c;
+        c.model = index;
+        c.shape = shape;
+        return c;
+    };
+
+    // Every model sounds; the sustaining ones stop soon after the key, the stab decays by itself.
+    bool sounds = true, stops = true;
+    for (int m = 0; m < numModels; ++m)
+    {
+        const auto r = play (Role::rave, { { 0, note (60) } }, { { 24000, note (60) } }, 96000, model (m));
+        sounds = sounds && peak (r.left, 0, 24000) > 0.05;
+        stops = stops && peak (r.left, 24000 + 24000) == 0.0;
+    }
+    const auto stab = play (Role::rave, { { 0, note (60) } }, {}, 96000, model (1));
+    check (sounds && stops && peak (stab.left, 72000) == 0.0, "hoover, stab, piano and organ sound, and fall silent");
+
+    // Chord memory: Shape at "minor 7" plays C, Eb, G, Bb; not E.
+    const auto chord = play (Role::rave, { { 0, note (60) } }, {}, 12000, model (3, 0.55f));
+    const auto at = [&chord] (int n) { return energyAt (chord.left, 1000, 9000, synth::noteHz ((float) n)); };
+    check (at (63) > 20.0 * at (64) && at (70) > 20.0 * at (69) && at (67) > 20.0 * at (66), "chord memory: a minor 7 chord from one key (organ)");
+
+    // The hoover dives into its note.
+    const auto hoover = play (Role::rave, { { 0, note (48) } }, {}, 24000, model (0, 1.0f));
+    const auto early = energyAt (hoover.left, 0, 1200, synth::noteHz (48.0f + 9.0f)), late = energyAt (hoover.left, 12000, 14400, synth::noteHz (48.0f + 9.0f));
+    const auto settled = energyAt (hoover.left, 12000, 14400, synth::noteHz (48.0f));
+    check (early > 4.0 * late && settled > 4.0 * late, "the hoover starts high and dives onto its note");
+
+    // The piano decays even while held; the organ does not.
+    const auto piano = play (Role::rave, { { 0, note (60) } }, {}, 96000, model (2));
+    const auto organ = play (Role::rave, { { 0, note (60) } }, {}, 96000, model (3));
+    check (rms (piano.left, 72000, 96000) < 0.3 * rms (piano.left, 2400, 12000) && rms (organ.left, 72000, 96000) > 0.8 * rms (organ.left, 2400, 12000),
+           "the piano decays while held, the organ holds");
+}
+
 void testStrips()
 {
     section ("Machines: filter, drive and LFOs on the channel strip");
@@ -368,6 +426,7 @@ void runMachineTests()
     testEveryMachine();
     testAcid();
     testDrumsAndPad();
+    testRave();
     testStrips();
     testCpu();
 }

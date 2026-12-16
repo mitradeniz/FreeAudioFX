@@ -32,6 +32,8 @@ struct MachineControls
     float resonance = 0.1f;
     float envMod = 0.0f;
     double samplesPerBeat = 24000.0;   // the clock's tempo, for anything that follows it
+    int model = 0;                     // for machines with several models (see modelName())
+    const float* sidechain = nullptr;  // the sidechain input for this slice (mono), or nullptr
 };
 
 struct NoteStart

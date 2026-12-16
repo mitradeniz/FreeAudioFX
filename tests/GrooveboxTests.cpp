@@ -36,6 +36,8 @@ struct Rig
     explicit Rig (double sampleRate = 48000.0) : fs (sampleRate)
     {
         engine.prepare (fs);
+        for (int c = 8; c < activeChannels; ++c)   // these tests are about the first eight; the others are checked on their own
+            settings.channels[(size_t) c].mute = true;
         sample = makeDefaultSample (fs);
         settings.sample = sample.get();
         for (auto& v : left) v.clear();
@@ -159,9 +161,10 @@ void testZones()
 {
     section ("Groovebox: channels and default key zones");
 
-    check (roleOf (0) == Role::kick && roleOf (4) == Role::acid && roleOf (7) == Role::sampler && roleOf (8) == Role::reserved,
-           "eight channels have roles, 9-12 are reserved");
-    check (std::string (channelName (5)) == "BASS" && std::string (channelName (11)) == "CH 12", "channel names");
+    check (roleOf (0) == Role::kick && roleOf (4) == Role::acid && roleOf (7) == Role::sampler && roleOf (8) == Role::rave
+               && roleOf (10) == Role::space && roleOf (11) == Role::reserved,
+           "eleven channels have roles, the twelfth is kept for later");
+    check (std::string (channelName (5)) == "BASS" && std::string (channelName (9)) == "SCI-FI" && std::string (channelName (11)) == "CH 12", "channel names");
     check (noteTarget (36, 0.8f).channel == 0 && noteTarget (38, 0.8f).channel == 1
                && noteTarget (42, 0.8f).channel == 2 && noteTarget (45, 0.8f).channel == 3,
            "C1, D1, F#1 and A1 play the drums");
@@ -189,7 +192,7 @@ void testChannelPatternTiming()
            "and the next bar starts on time");
 
     bool countsMatch = true;
-    for (int c = 0; c < activeChannels; ++c)
+    for (int c = 0; c < 8; ++c)
         countsMatch = countsMatch && rig.engine.getTriggerCount (c) == (c == 0 ? 2u : 1u);
     check (countsMatch, "the trigger counters (the editor's lights) count them");
 
@@ -198,6 +201,19 @@ void testChannelPatternTiming()
     for (int c = 0; c < maxChannels; ++c)
         ownSilent = ownSilent && peakOf (rig.left[(size_t) c]) == 0.0;
     check (ownSilent, "and the channels' own outputs stay silent");
+
+    // The rave, sci-fi and space channels play on the second, fourth and sixth steps.
+    {
+        Rig all;
+        for (int c = 8; c < activeChannels; ++c)
+            all.settings.channels[(size_t) c].mute = false;
+        all.run (48000);
+        std::vector<int> late;
+        for (const auto& t : all.triggers)
+            if (t.channel >= 8)
+                late.push_back (t.channel * 100000 + t.sampleOffset);
+        check (late == std::vector<int> ({ 800000 + 6000, 900000 + 18000, 1000000 + 30000 }), "the rave, sci-fi and space channels play on steps 2, 4 and 6");
+    }
 
     // The same at very different block sizes: identical to the sample.
     for (const int block : { 1, 64, 1000, 4096 })

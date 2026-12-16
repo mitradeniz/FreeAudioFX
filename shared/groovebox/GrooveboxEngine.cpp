@@ -189,6 +189,7 @@ void Engine::updateControls (const Settings& settings, int c, double atBeat) noe
     m.resonance = p (paramResonance);
     m.envMod = p (paramEnvMod);
     m.samplesPerBeat = samplesPerBeat;
+    m.model = choiceIndex (paramModel, p (paramModel));
 
     // Funny mode's energy: the louder you play, the more the filters open.
     const bool reacting = roleOf (c) == Role::acid || roleOf (c) == Role::bass || roleOf (c) == Role::pad;

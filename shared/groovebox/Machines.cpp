@@ -783,6 +783,164 @@ private:
     int grainLength = 2064, holdCount = 0;
 };
 
+//==============================================================================
+/** RAVE: four early-nineties models. Hoover: seven detuned saws and a sub that
+    dive into the note; Stab: a chord of saws that decays (house and rave
+    stabs); Piano: a bright, decaying house piano; Organ: drawbars, percussion
+    and key click. Stab, Piano and Organ play the chord Shape chooses (chord
+    memory): single note, octave, minor, minor 7, major 7, sus. */
+class Rave final : public Machine
+{
+public:
+    void prepare (double r) override { fs = r; reset(); }
+
+    void reset() noexcept override
+    {
+        for (auto& v : voices)
+            v = Voice {};
+        active = false;
+    }
+
+    void noteOn (const NoteStart& n, const MachineControls& c) noexcept override
+    {
+        static constexpr int chords[6][4] = { { 0, -1, -1, -1 }, { 0, 12, -1, -1 }, { 0, 3, 7, -1 }, { 0, 3, 7, 10 }, { 0, 4, 7, 11 }, { 0, 5, 7, 14 } };
+        const int model = std::clamp (c.model, 0, 3);
+        const int chord = model == 0 ? 0 : std::min (5, (int) (c.shape * 6.0f));
+        int tones = 0;
+        for (int k = 0; k < 4; ++k)
+            tones += chords[chord][k] >= 0 ? 1 : 0;
+
+        for (int k = 0; k < tones; ++k)
+        {
+            Voice* chosen = &voices[0];
+            for (auto& v : voices)
+            {
+                if (! v.env.isActive()) { chosen = &v; break; }
+                if (v.env.value < chosen->env.value) chosen = &v;
+            }
+            auto& v = *chosen;
+            v = Voice {};
+            v.model = model;
+            v.key = n.note;
+            v.note = n.note + chords[chord][k];
+            v.id = n.id;
+            v.level = accentGain (n, c) * (model == 0 ? 0.16f : model == 1 ? 0.22f : model == 2 ? 0.3f : 0.12f) / std::sqrt ((float) tones);
+            v.pan = tones > 1 ? ((float) k / (float) (tones - 1) - 0.5f) * 0.6f : 0.0f;
+            v.dive = model == 0 ? 7.0f * (0.3f + c.shape) : 0.0f;
+            const double decay = (model == 1 ? 0.35 : model == 2 ? 2.5 : 1.0) * c.decayScale;
+            const float sustain = model == 0 || model == 3 ? 1.0f : 0.0f;
+            v.env.set (std::max (0.001f, c.attack), decay, sustain, model == 3 ? 0.04 : 0.3 * c.decayScale, fs);
+            v.env.gateOn();
+            v.gate = true;
+            for (size_t o = 0; o < v.osc.size(); ++o)
+                v.osc[o].phase = hashedRandom ((std::int64_t) o, n.note) * 0.5 + 0.5;
+        }
+        active = true;
+    }
+
+    void noteOff (std::uint32_t noteId, int noteNumber) noexcept override
+    {
+        for (auto& v : voices)
+            if (v.gate && ((noteId != 0 && noteId == v.id) || (noteId == 0 && v.id == 0 && noteNumber == v.key)))
+            {
+                v.gate = false;
+                v.env.gateOff();
+            }
+    }
+
+    void render (float* l, float* r, int n, const MachineControls& c) noexcept override
+    {
+        clear (l, n);
+        clear (r, n);
+        if (! active)
+            return;
+
+        const float diveCoef = lagFactor (0.06, fs);
+        bool any = false;
+        for (auto& v : voices)
+        {
+            if (! v.env.isActive())
+                continue;
+            any = true;
+            const float gl = std::sqrt (0.5f - 0.5f * v.pan) * 1.41421356f, gr = std::sqrt (0.5f + 0.5f * v.pan) * 1.41421356f;
+            for (int i = 0; i < n; ++i)
+            {
+                if (! v.env.isActive())
+                    break;
+                const double age = v.age++ / fs;
+                float x = 0.0f;
+                switch (v.model)
+                {
+                    case 0:   // hoover
+                    {
+                        v.dive *= diveCoef;
+                        const float vibrato = age > 0.3 ? 0.12f * (float) std::sin (kTwoPi * 5.2 * age) : 0.0f;
+                        const double hz = noteHz ((float) v.note + c.pitch + v.dive + vibrato);
+                        const float spread = 0.04f + 0.14f * c.color;
+                        for (int o = 0; o < 7; ++o)
+                            x += v.osc[(size_t) o].saw (hz * std::exp2 ((o - 3) * spread / 12.0) / fs) * (o % 2 == 0 ? 1.0f : 0.8f);
+                        x = x / 3.5f + 0.6f * v.sub.pulse (hz * 0.5 / fs, 0.5);
+                        break;
+                    }
+                    case 1:   // stab
+                    {
+                        const double hz = noteHz ((float) v.note + c.pitch);
+                        x = 0.5f * (v.osc[0].saw (hz * 1.0035 / fs) + v.osc[1].saw (hz / 1.0035 / fs)) + 0.4f * c.color * v.osc[2].pulse (hz * 2.0 / fs, 0.5);
+                        break;
+                    }
+                    case 2:   // piano
+                    {
+                        const double hz = noteHz ((float) v.note + c.pitch);
+                        v.osc[0].advance (hz / fs);
+                        const double ph = kTwoPi * v.osc[0].phase;
+                        const float bright = 0.4f + 0.8f * c.color;
+                        x = (float) (std::sin (ph) + bright * 0.6 * std::exp (-age / 0.25) * std::sin (2.0 * ph)
+                                     + bright * 0.35 * std::exp (-age / 0.1) * std::sin (3.0 * ph) + bright * 0.2 * std::exp (-age / 0.04) * std::sin (5.0 * ph));
+                        break;
+                    }
+                    default:  // organ
+                    {
+                        const double hz = noteHz ((float) v.note + c.pitch);
+                        v.osc[0].advance (hz * 0.5 / fs);
+                        const double ph = kTwoPi * v.osc[0].phase;   // the 16' drawbar's phase: the others are its harmonics
+                        const float bright = c.color;
+                        x = (float) (0.6 * std::sin (ph) + std::sin (2.0 * ph) + 0.7 * bright * std::sin (4.0 * ph) + 0.5 * bright * std::sin (6.0 * ph)
+                                     + 0.4 * bright * std::sin (8.0 * ph) + 0.5 * std::exp (-age / 0.25) * std::sin (6.0 * ph));
+                        if (age < 0.004)
+                            x += 0.6f * noise.next();
+                        break;
+                    }
+                }
+                const float y = x * v.env.next() * v.level;
+                l[i] += y * gl;
+                r[i] += y * gr;
+            }
+        }
+        active = any;
+    }
+
+    bool isActive() const noexcept override { return active; }
+    bool isStereo() const noexcept override { return true; }
+
+private:
+    struct Voice
+    {
+        std::array<Osc, 7> osc {};
+        Osc sub;
+        Envelope env;
+        int model = 0, key = 60, note = 60;
+        std::uint32_t id = 0;
+        float level = 0.0f, pan = 0.0f, dive = 0.0f;
+        std::int64_t age = 0;
+        bool gate = false;
+    };
+
+    double fs = 48000.0;
+    std::array<Voice, 8> voices {};
+    Noise noise;
+    bool active = false;
+};
+
 class Silent final : public Machine
 {
 public:
@@ -807,6 +965,9 @@ std::unique_ptr<Machine> makeMachine (Role role)
         case Role::bass:     return std::make_unique<Bass>();
         case Role::pad:      return std::make_unique<Pad>();
         case Role::sampler:  return std::make_unique<SamplerMachine>();
+        case Role::rave:     return std::make_unique<Rave>();
+        case Role::scifi:
+        case Role::space:
         case Role::reserved: break;
     }
     return std::make_unique<Silent>();
