@@ -63,6 +63,7 @@ Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driv
 - **A sequencer for live playing:** parameter locks per step, trig conditions and fills, scenes with a crossfader, song mode, stutter and tape stop.
 - **Looping, from the keyboard:** **Return** records what you play into the looping pattern (**R** undoes it), **Q** loops the mix or your guitar in bars, and held keys repeat the last beat, half bar or bar.
 - **Timing help:** notes you play a little early land on the beat, and the screen shows how early or late you were, in ms.
+- **Styles:** techno, acid, rave, sci-fi, deep house, minimal, trance, breakbeat, drum & bass and ambient: one click sets every sound and writes a starter pattern.
 - **Funny mode:** it listens to your guitar and answers: follows your key and tempo, echoes your phrases.
 - **Mix and routing:** delay and reverb sends, sidechain ducking, an insert effect per channel, 13 outputs, MIDI out, MIDI clock and CV/gate.
 

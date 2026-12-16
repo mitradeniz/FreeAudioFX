@@ -349,6 +349,11 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   starts writing into, for UNDO (swapped back and forth). The Freeze insert
   only holds while the clock runs or a key is held on its channel, and fades
   out at once otherwise.
+- **Styles** (`Styles.*`): a style is a function from a channel's machine to
+  its sound settings (starting from the channel's defaults), a mix, a scale,
+  and a starter pattern written per machine with a seeded random source (so
+  two acid channels get different lines). `RhythmicAcidProcessor::applyStyle()`
+  sets the host parameters and writes the pattern into the first empty one.
 - **MIDI learn:** the audio thread passes controller messages through a FIFO;
   the timer binds the next one to the parameter being learned and moves
   bound parameters with `setValueNotifyingHost`. Bindings, the key map
@@ -422,7 +427,7 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   time signature, memory limits, and copying / loading / resizing the loop
   from another thread while audio runs, starts and stops) and the loop
   helpers. `oap_dsp_tests --only looper` runs just these.
-- `GrooveboxTests.cpp`, `SequencerTests.cpp`, `MachineTests.cpp`, `SamplerTests.cpp`, `MixTests.cpp`, `LiveTests.cpp`, `FunnyTests.cpp`, `PerformTests.cpp` and `ExternalTests.cpp`:
+- `GrooveboxTests.cpp`, `SequencerTests.cpp`, `MachineTests.cpp`, `SamplerTests.cpp`, `MixTests.cpp`, `LiveTests.cpp`, `FunnyTests.cpp`, `PerformTests.cpp`, `ExternalTests.cpp` and `StylesTests.cpp`:
   Rhythmic Acid's engine, sequencer and machines (steps on the exact sample at any block size and on half samples,
   odd tempos and sample rates, swing, micro timing, retrigs, probability,
   polymeters and speeds, pattern changes on the bar, transport stops, loops
@@ -447,7 +452,9 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   well as reading format 1; note-ons and note-offs listed for MIDI out with
   matching notes, outside-only channels, CV pitch and gate; the repeat in
   time and letting go; the timing help within and across blocks, its
-  readout, and notes too early or late for it).
+  readout, and notes too early or late for it; the freeze insert letting go
+  when the music stops; every style's sounds in range, its starter pattern
+  in key and playing, and the same seed writing the same line).
   `oap_dsp_tests --only groovebox` runs just these.
 
 `oap_plugin_tests` (`PluginTests.cpp`) tests the plugin layer: it runs the

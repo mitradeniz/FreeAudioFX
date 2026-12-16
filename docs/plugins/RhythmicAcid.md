@@ -38,6 +38,7 @@ mode**).
 - [Funny mode and the tempo lock](#funny-mode-and-the-tempo-lock)
 - [Performing](#performing)
 - [Looping](#looping)
+- [Styles](#styles)
 - [Outside gear](#outside-gear)
 - [Notes and keys](#notes-and-keys)
 - [Testing it in your DAW](#testing-it-in-your-daw)
@@ -225,7 +226,7 @@ strip for playing. Only one page and one strip show at a time.
 | **STEP** | The selected step: trig, accent, slide, condition, note, velocity, length, probability, micro timing, retrigs and their rate, and four **PARAMETER LOCKS** (choose a setting, then its value for this step). |
 | **TRACK** | The track's **LENGTH**, **SPEED** and the pattern's **SWING**, **EVERY TRACK** **16**, **32** or **64** (every channel's track at that length at once; new steps repeat what is there, and the pattern then changes every 2 or 4 bars), and **EUCLID** (pulses, steps, rotation). |
 | **Strip** | **PLAY** (keyboard, recording, timing help), **LOOP** (the looper, repeats), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER**, **MIX**, **FUNNY** and **EXT** (outside gear and the host checks). |
-| **Header** | **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners two pairs of eyes follow the mouse, look at whichever channel just played, blink, widen on the kick and turn pink while recording. |
+| **Header** | **STYLE** (see [Styles](#styles)), **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners two pairs of eyes follow the mouse, look at whichever channel just played, blink, widen on the kick and turn pink while recording. |
 
 ## Playing live
 
@@ -445,6 +446,33 @@ Three ways to loop, all in the **LOOP** strip and on keys:
 
 <p align="center"><img src="../assets/rhythmic-acid-loop.png" width="100%" alt="Rhythmic Acid with a one-bar loop playing: the LOOP strip with the loop switch, stop, undo, clear, to sampler, source, length and level, the three repeat buttons, and the STEP page of the selected step"></p>
 
+## Styles
+
+**STYLE** (top right) gives every channel the sound of a genre, sets the
+mix and the scale, and can write a starter pattern:
+
+| Style | Usual tempo | What you get |
+| --- | --- | --- |
+| **TECHNO** | 130 | a driven kick, clap, off-beat hats, a rolling bass between the kicks, metal blips, a quiet pad |
+| **ACID** | 128 | a screaming acid line (high resonance, accents, slides) over a four-to-the-floor kit, Phrygian |
+| **RAVE** | 138 | minor-chord stabs, a hard kick, off-beat bass, lasers, two bars |
+| **SCI-FI** | 124 | ring-modulated lines, a choir, a half-time kit, tape echo and shimmer, Phrygian dominant |
+| **DEEP HOUSE** | 122 | swung, minor-seventh piano stabs, a warm bass line, congas, Dorian, two bars |
+| **MINIMAL** | 126 | a tight kick, ticking hats, a 13-step perc loop that drifts, a sparse bass |
+| **TRANCE** | 138 | a plucked arpeggio, a rolling octave bass, strings, a hoover at the end of four bars |
+| **BREAKBEAT** | 132 | the break, chopped into 16 slices and fitted to a bar, a wobbling bass, stabs |
+| **DRUM & BASS** | 174 | the chopped break, a reese bass, a pad |
+| **AMBIENT** | 90 | strings, a slow pad, distant blips, no kick, long reverb and tape echo |
+
+Each style has two ways: **Sounds and a starter pattern** writes the
+pattern into the first empty pattern (from the one you edit on) and
+chooses it, so nothing you made is overwritten; **Only the sounds** keeps
+your patterns. The lines are written in the style's scale on the scale
+lock's root (A by default). The style does not change the tempo (the
+menu shows the usual one), and channels the style does not use are turned
+down. Everything it sets is an ordinary knob, so carry on from there; the
+style's name is saved with the project.
+
 ## Notes and keys
 
 MIDI notes play the channels through the default key zones (the same as the
@@ -536,3 +564,4 @@ results decide how the finished panel and routing will work.
 | 11 | External gear: MIDI out and thru, MIDI clock in and out, CV/gate, channels for outside gear only (done; Ableton Link waits for the licence decision) |
 | 12 | Looping: one-key recording into the pattern with undo, an audio looper (mix or input), beat repeat; the timing help; a simpler panel with a screen, pages and eyes (done) |
 | 13 | Fixes and keys: nothing hangs when the music stops, the loop follows the music, every track at 16, 32 or 64 steps at once, key learn for any control, pattern or step (done) |
+| 14 | Styles: techno, acid, rave, sci-fi, deep house, minimal, trance, breakbeat, drum & bass, ambient; their sounds and starter patterns (done) |
