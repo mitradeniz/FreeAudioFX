@@ -326,6 +326,35 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
         layout.add (std::move (funny));
     }
 
+    // Performing (phase 7)
+    {
+        const auto percent = [] (const char* id, const char* name, float lowest, float def)
+        {
+            return std::make_unique<juce::AudioParameterFloat> (
+                juce::ParameterID { id, 7 }, name, juce::NormalisableRange<float> (lowest, 100.0f, 1.0f), def,
+                juce::AudioParameterFloatAttributes().withLabel ("%").withStringFromValueFunction (percentText));
+        };
+        juce::StringArray scenes, divisions;
+        for (int i = 0; i < groovebox::numScenes; ++i)
+            scenes.add (juce::String (i + 1));
+        for (int i = 0; i < groovebox::numStutterDivisions; ++i)
+            divisions.add (groovebox::stutterDivisionName (i));
+        auto perform = std::make_unique<juce::AudioProcessorParameterGroup> ("perform", "Perform", "|");
+        perform->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "fill", 7 }, "Fill", false));
+        perform->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "song_mode", 7 }, "Song Mode", false));
+        perform->addChild (percent ("crossfader", "Crossfader", 0.0f, 0.0f));
+        perform->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "scene_a", 7 }, "Scene A", scenes, 0));
+        perform->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "scene_b", 7 }, "Scene B", scenes, 1));
+        perform->addChild (percent ("perf_filter", "DJ Filter", -100.0f, 0.0f));
+        perform->addChild (percent ("perf_reso", "DJ Filter Resonance", 0.0f, 30.0f));
+        perform->addChild (percent ("perf_throw", "FX Throw", 0.0f, 0.0f));
+        perform->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "stutter", 7 }, "Stutter", false));
+        perform->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "stutter_div", 7 }, "Stutter Length", divisions, 2));
+        perform->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "tape_stop", 7 }, "Tape Stop", false));
+        perform->addChild (percent ("build_up", "Build-Up", 0.0f, 0.0f));
+        layout.add (std::move (perform));
+    }
+
     return layout;
 }
 
@@ -356,6 +385,8 @@ RhythmicAcidProcessor::RhythmicAcidProcessor()
         const char* ids[] = { "funny", "funny_key", "funny_echo", "funny_hits", "funny_energy", "funny_space", "tempo_lock" };
         for (size_t i = 0; i < funnyParameters.size(); ++i)
             funnyParameters[i] = parameters.getRawParameterValue (ids[i]);
+        for (size_t i = 0; i < performParameters.size(); ++i)
+            performParameters[i] = parameters.getRawParameterValue (performIds[i]);
     }
     tempo = parameters.getRawParameterValue ("tempo");
     patternChoice = parameters.getRawParameterValue ("pattern");
@@ -659,6 +690,20 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
     s.funny.space = funnyParameters[5]->load() / 100.0f;
     s.tempoLock = funnyParameters[6]->load() > 0.5f;
 
+    const auto perform = [this] (int i) { return performParameters[(size_t) i]->load(); };
+    s.fill = perform (0) > 0.5f;
+    s.songMode = perform (1) > 0.5f;
+    s.crossfader = perform (2) / 100.0f;
+    s.sceneA = juce::roundToInt (perform (3));
+    s.sceneB = juce::roundToInt (perform (4));
+    s.perform.filter = perform (5) / 100.0f;
+    s.perform.resonance = perform (6) / 100.0f;
+    s.perform.fxThrow = perform (7) / 100.0f;
+    s.perform.stutter = perform (8) > 0.5f;
+    s.perform.stutterDivision = juce::roundToInt (perform (9));
+    s.perform.tapeStop = perform (10) > 0.5f;
+    s.perform.buildUp = perform (11) / 100.0f;
+
     s.master = gainOf (masterLevel->load());
     s.ownClock = ownClock.load();
     s.sample = audioSample;
@@ -913,6 +958,33 @@ void RhythmicAcidProcessor::collectRecordedSteps()
     }
     if (any)
         publishBank();
+}
+
+void RhythmicAcidProcessor::storeScene (int index)
+{
+    groovebox::Scene scene;
+    scene.stored = true;
+    for (int c = 0; c < numChannels; ++c)
+        for (int k = 0; k < groovebox::numParams; ++k)
+            scene.values[(size_t) c][(size_t) k] = groovebox::Lock::encode (channelParameters[(size_t) c].sound[(size_t) k]->getValue());
+    editBank ([index, &scene] (groovebox::Bank& b) { b.scenes[(size_t) juce::jlimit (0, groovebox::numScenes - 1, index)] = scene; });
+}
+
+void RhythmicAcidProcessor::randomizeTrack (int pattern, int channel, std::uint32_t seed)
+{
+    using namespace groovebox;
+    const int root = juce::roundToInt (scaleRoot->load()), scale = juce::roundToInt (scaleChoice->load());
+    editPattern (pattern, [=] (Pattern& p)
+    {
+        auto& track = p.tracks[(size_t) juce::jlimit (0, maxChannels - 1, channel)];
+        const auto role = roleOf (channel);
+        if (role == Role::acid)
+            randomLine (track, root, scale, 45, false, seed);
+        else if (role == Role::bass)
+            randomLine (track, root, scale, 33, true, seed);
+        else
+            randomRhythm (track, role, root, scale, seed);
+    });
 }
 
 void RhythmicAcidProcessor::startMidiLearn (const juce::String& parameterId)

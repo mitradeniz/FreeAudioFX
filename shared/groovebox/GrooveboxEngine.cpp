@@ -71,6 +71,7 @@ void Engine::prepare (double newSampleRate) noexcept
     limiter.prepare (sampleRate);
     analyzer.prepare (sampleRate);
     tempoTracker.prepare (sampleRate);
+    performFx.prepare (sampleRate);
     for (auto& s : strips)
     {
         s.machine->prepare (sampleRate);
@@ -122,6 +123,7 @@ void Engine::reset() noexcept
     transpose = pendingTranspose = 0;
     transposeAt = 0.0;
     spaceLevel = listenLevel = 0.0f;
+    performFx.reset();
 
     numTriggers = 0;
     ownBeat = 0.0;
@@ -140,6 +142,22 @@ float Engine::param (const Settings& settings, int channel, int p) const noexcep
     for (const auto& lock : locks[(size_t) channel])
         if (lock.active() && lock.param == p)
             return lock.normalised();
+
+    // The crossfader moves what differs between scene A and scene B.
+    if (currentBank != nullptr && settings.sceneA != settings.sceneB)
+    {
+        const auto& a = currentBank->scenes[(size_t) std::clamp (settings.sceneA, 0, numScenes - 1)];
+        const auto& b = currentBank->scenes[(size_t) std::clamp (settings.sceneB, 0, numScenes - 1)];
+        if (a.stored && b.stored)
+        {
+            const float va = a.values[(size_t) channel][(size_t) p] / 65535.0f, vb = b.values[(size_t) channel][(size_t) p] / 65535.0f;
+            if (a.values[(size_t) channel][(size_t) p] != b.values[(size_t) channel][(size_t) p])
+            {
+                const float x = std::clamp (settings.crossfader, 0.0f, 1.0f);
+                return choiceCount (p) > 0 ? (x < 0.5f ? va : vb) : va + (vb - va) * x;
+            }
+        }
+    }
     return settings.channels[(size_t) channel].params[(size_t) p];
 }
 
@@ -296,7 +314,8 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
     const auto own = settings.channels[(size_t) c].ownOutput && out.left[(size_t) c] != nullptr && out.right[(size_t) c] != nullptr;
     float* dl = (own ? out.left[(size_t) c] : out.mainLeft) + start;
     float* dr = (own ? out.right[(size_t) c] : out.mainRight) + start;
-    const bool sending = ! own && (s.delaySendTarget > 0.0f || s.delaySend > 0.0f || s.reverbSendTarget > 0.0f || s.reverbSend > 0.0f);
+    const float fxThrow = std::clamp (settings.perform.fxThrow, 0.0f, 1.0f);
+    const bool sending = ! own && (s.delaySendTarget > 0.0f || s.delaySend > 0.0f || s.reverbSendTarget > 0.0f || s.reverbSend > 0.0f || fxThrow > 0.0f);
     const bool ducking = s.duckTarget > 0.0f || s.duck > 0.0f;
     const auto role = roleOf (c);
     const float space = settings.funny.on && (role == Role::acid || role == Role::bass || role == Role::pad) ? settings.funny.space : 0.0f;
@@ -353,10 +372,11 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
         {
             s.delaySend += (s.delaySendTarget - s.delaySend) * smooth;
             s.reverbSend += (s.reverbSendTarget - s.reverbSend) * smooth;
-            delayLeft[i] += l * s.delaySend;
-            delayRight[i] += r * s.delaySend;
-            reverbLeft[i] += l * s.reverbSend;
-            reverbRight[i] += r * s.reverbSend;
+            const float toDelay = std::min (1.0f, s.delaySend + fxThrow), toReverb = std::min (1.0f, s.reverbSend + fxThrow);
+            delayLeft[i] += l * toDelay;
+            delayRight[i] += r * toDelay;
+            reverbLeft[i] += l * toReverb;
+            reverbRight[i] += r * toReverb;
         }
     }
 
@@ -775,8 +795,23 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
     reverbBus.clear (numSamples);
 
     // 4. What the sequencer plays in this block.
+    currentBank = bank;
+    int requested = requestedPattern;
+    if (settings.songMode && bank != nullptr && bank->songLength > 0)
+    {
+        // Ask for the next entry's pattern one change length ahead, so it starts exactly on its boundary.
+        const double change = bank->patterns[(size_t) sequencer.getPlaying()].changeBeats();
+        const int entry = bank->songEntryAt (running ? start + change * (1.0 - 1.0e-6) : start);
+        if (entry >= 0)
+            requested = bank->song[(size_t) entry].pattern;
+        songEntry.store (bank->songEntryAt (start), std::memory_order_relaxed);
+    }
+    else
+    {
+        songEntry.store (-1, std::memory_order_relaxed);
+    }
     const int numEvents = bank != nullptr
-                            ? sequencer.process (*bank, requestedPattern, running, start, bpm, numSamples, events.data(), (int) events.size())
+                            ? sequencer.process (*bank, requested, running, start, bpm, numSamples, events.data(), (int) events.size(), settings.fill)
                             : 0;
 
     // 5. Play the sequencer's, the MIDI and funny mode's notes in time order, rendering the audio in between.
@@ -881,6 +916,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
     mixInput (settings, out, numSamples);
     delayBus.process (settings.mix, bpm, out.mainLeft, out.mainRight, numSamples);
     reverbBus.process (settings.mix, bpm, out.mainLeft, out.mainRight, numSamples);
+    performFx.process (out.mainLeft, out.mainRight, numSamples, settings.perform, samplesPerBeat);
     compressor.process (out.mainLeft, out.mainRight, numSamples, settings.mix.compressor);
     if (settings.mix.limiter)
         limiter.process (out.mainLeft, out.mainRight, numSamples);

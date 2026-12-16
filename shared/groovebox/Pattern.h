@@ -6,8 +6,10 @@
 // holds up to 128 steps and loops on its own length and speed, so tracks of
 // different lengths drift against each other (polymeters). A step with a trig
 // plays a note; it also carries velocity, length, probability, micro timing,
-// retrigs, accent and slide, and up to four parameter locks: sound parameters
-// that apply to that note only.
+// retrigs, accent and slide, a trig condition, and up to four parameter
+// locks: sound parameters that apply to that note only. A bank also holds
+// eight scenes (snapshots of every channel's sound for the crossfader) and a
+// song (a chain of patterns).
 //
 // A bank is large (about 600 KB): keep it on the heap.
 
@@ -53,6 +55,7 @@ struct Step
     std::int8_t micro = 0;           // ticks, -12..+12: early or late
     std::uint8_t retrigs = 0;        // extra hits after the first, 0..7
     std::uint8_t retrigRate = 0;     // index into retrigInterval()
+    std::uint8_t condition = 0;      // index into conditionName(): when the trig plays
     std::array<Lock, maxLocks> locks {};
 
     bool hasTrig() const noexcept   { return (flags & trigFlag) != 0; }
@@ -82,6 +85,12 @@ constexpr int numRetrigRates = 5;
 double retrigInterval (int index) noexcept;
 const char* retrigRateName (int index) noexcept;
 
+/** Trig conditions: always, fill, not fill, first loop, not first, then A:B (loop A of every B). */
+constexpr int numConditions = 22;
+const char* conditionName (int condition) noexcept;
+/** Whether a trig with this condition plays on this loop of its track (counted from 0). */
+bool conditionPasses (int condition, std::int64_t loop, bool fill) noexcept;
+
 struct Track
 {
     std::uint8_t length = 16;            // 1..128 steps
@@ -101,9 +110,32 @@ struct Pattern
     void clear() noexcept;
 };
 
+/** A snapshot of every channel's sound settings (normalised * 65535). */
+constexpr int numScenes = 8;
+struct Scene
+{
+    bool stored = false;
+    std::array<std::array<std::uint16_t, numParams>, maxChannels> values {};
+};
+
+/** A song: patterns one after another, each repeated (its change length times `repeats`). */
+constexpr int maxSongEntries = 64;
+struct SongEntry
+{
+    std::uint8_t pattern = 0, repeats = 1;
+};
+
 struct Bank
 {
     std::array<Pattern, numPatterns> patterns {};
+    std::array<Scene, numScenes> scenes {};
+    std::array<SongEntry, maxSongEntries> song {};
+    std::uint8_t songLength = 0;
+
+    /** The song's length in quarter notes. */
+    double songBeats() const noexcept;
+    /** The entry playing at a moment of the song (it loops); -1 without a song. */
+    int songEntryAt (double beat) const noexcept;
 };
 
 /** "A01" ... "A16". */
@@ -116,6 +148,11 @@ const char* patternName (int index) noexcept;
     rhythm), shifted right by `rotation`; sets the track's length to `steps`.
     Steps that get a trig keep their other settings; the note is set. */
 void euclid (Track&, int pulses, int steps, int rotation, int note) noexcept;
+
+/** A random acid line (or bass line) in a scale: notes, accents, slides, octaves. */
+void randomLine (Track&, int root, int scale, int lowestNote, bool bass, std::uint32_t seed) noexcept;
+/** A random rhythm for a drum channel (or slices for the sampler, chords for the pad). */
+void randomRhythm (Track&, Role, int root, int scale, std::uint32_t seed) noexcept;
 
 /** An acid groove in A minor for the eight channels. */
 void fillDemoPattern (Pattern&) noexcept;

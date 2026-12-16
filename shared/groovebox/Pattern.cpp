@@ -1,5 +1,7 @@
 #include "Pattern.h"
 
+#include "Live.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -58,7 +60,182 @@ bool Step::operator== (const Step& o) const noexcept
 {
     return flags == o.flags && note == o.note && velocity == o.velocity && probability == o.probability
         && length == o.length && micro == o.micro && retrigs == o.retrigs && retrigRate == o.retrigRate
-        && locks == o.locks;
+        && condition == o.condition && locks == o.locks;
+}
+
+//==============================================================================
+namespace
+{
+struct Ratio { int a, b; };
+constexpr Ratio ratios[] = { { 1, 2 }, { 2, 2 }, { 1, 3 }, { 2, 3 }, { 3, 3 }, { 1, 4 }, { 2, 4 }, { 3, 4 }, { 4, 4 },
+                             { 1, 8 }, { 2, 8 }, { 3, 8 }, { 4, 8 }, { 5, 8 }, { 6, 8 }, { 7, 8 }, { 8, 8 } };
+constexpr int firstRatio = 5;
+} // namespace
+
+const char* conditionName (int condition) noexcept
+{
+    static constexpr const char* names[numConditions] = { "Always", "Fill", "Not Fill", "First", "Not First",
+                                                          "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4",
+                                                          "1:8", "2:8", "3:8", "4:8", "5:8", "6:8", "7:8", "8:8" };
+    return names[std::clamp (condition, 0, numConditions - 1)];
+}
+
+bool conditionPasses (int condition, std::int64_t loop, bool fill) noexcept
+{
+    switch (condition)
+    {
+        case 0: return true;
+        case 1: return fill;
+        case 2: return ! fill;
+        case 3: return loop == 0;
+        case 4: return loop != 0;
+        default: break;
+    }
+    if (condition < firstRatio || condition >= numConditions)
+        return true;
+    const auto r = ratios[condition - firstRatio];
+    return loop >= 0 && loop % r.b == r.a - 1;
+}
+
+double Bank::songBeats() const noexcept
+{
+    double total = 0.0;
+    for (int i = 0; i < std::min ((int) songLength, maxSongEntries); ++i)
+        total += std::max (1, (int) song[(size_t) i].repeats) * patterns[(size_t) std::min ((int) song[(size_t) i].pattern, numPatterns - 1)].changeBeats();
+    return total;
+}
+
+int Bank::songEntryAt (double beat) const noexcept
+{
+    const double total = songBeats();
+    if (songLength == 0 || total <= 0.0)
+        return -1;
+    double t = std::fmod (std::max (0.0, beat), total);
+    for (int i = 0; i < std::min ((int) songLength, maxSongEntries); ++i)
+    {
+        const auto& e = song[(size_t) i];
+        const double length = std::max (1, (int) e.repeats) * patterns[(size_t) std::min ((int) e.pattern, numPatterns - 1)].changeBeats();
+        if (t < length)
+            return i;
+        t -= length;
+    }
+    return songLength - 1;
+}
+
+//==============================================================================
+namespace
+{
+/** A small, repeatable random number generator (xorshift). */
+struct Random
+{
+    std::uint32_t state;
+    explicit Random (std::uint32_t seed) : state (seed != 0 ? seed : 0x9e3779b9u) {}
+    std::uint32_t next() noexcept { state ^= state << 13; state ^= state >> 17; state ^= state << 5; return state; }
+    float unit() noexcept { return (float) (next() & 0xffffff) / 16777216.0f; }
+    int below (int n) noexcept { return n > 0 ? (int) (next() % (std::uint32_t) n) : 0; }
+};
+
+void setTrig (Step& s, int note, int velocity) noexcept
+{
+    s = Step {};
+    s.setFlag (Step::trigFlag, true);
+    s.note = (std::uint8_t) std::clamp (note, 0, 127);
+    s.velocity = (std::uint8_t) std::clamp (velocity, 1, 127);
+}
+} // namespace
+
+void randomLine (Track& t, int root, int scale, int lowestNote, bool bass, std::uint32_t seed) noexcept
+{
+    Random rng (seed);
+    std::array<int, 24> notes {};
+    int count = 0;
+    for (int n = lowestNote; n < lowestNote + 24 && count < 24; ++n)
+        if (inScale (n, root, scale))
+            notes[(size_t) count++] = n;
+    // The root most often, the octave and the fifth now and then.
+    int home = lowestNote;
+    while (! inScale (home, root, 0) || (home - root) % 12 != 0)
+        ++home;
+
+    for (int i = 0; i < t.length; ++i)
+    {
+        auto& s = t.steps[(size_t) i];
+        const bool strong = i % 4 == 0;
+        if (rng.unit() > (strong ? 0.9f : (bass ? 0.5f : 0.65f)))
+        {
+            s = Step {};
+            continue;
+        }
+        int note = rng.unit() < 0.35f ? home : notes[(size_t) rng.below (std::max (1, bass ? count / 2 : count))];
+        if (! bass && rng.unit() < 0.12f)
+            note += 12;
+        setTrig (s, note, 90 + rng.below (30));
+        s.setFlag (Step::accentFlag, rng.unit() < (bass ? 0.15f : 0.25f));
+        s.setFlag (Step::slideFlag, rng.unit() < (bass ? 0.1f : 0.22f));
+    }
+    for (int i = t.length; i < maxSteps; ++i)
+        t.steps[(size_t) i] = Step {};
+}
+
+void randomRhythm (Track& t, Role role, int root, int scale, std::uint32_t seed) noexcept
+{
+    Random rng (seed);
+    for (auto& s : t.steps)
+        s = Step {};
+    const int length = t.length;
+    const auto chance = [&rng] (float p) { return rng.unit() < p; };
+    for (int i = 0; i < length; ++i)
+    {
+        auto& s = t.steps[(size_t) i];
+        switch (role)
+        {
+            case Role::kick:
+                if (i % 4 == 0 || (i % 2 == 1 && chance (0.12f)) || (i % 4 == 2 && chance (0.15f)))
+                    setTrig (s, 36, i % 4 == 0 ? 110 : 85);
+                break;
+            case Role::snare:
+                if (i % 8 == 4)
+                    setTrig (s, 38, 110);
+                else if (chance (0.12f))
+                {
+                    setTrig (s, 38, 40 + rng.below (30));
+                    if (chance (0.3f))
+                        s.retrigs = (std::uint8_t) (1 + rng.below (3));
+                }
+                break;
+            case Role::hats:
+                if (i % 2 == 0 || chance (0.55f))
+                {
+                    setTrig (s, 42, i % 4 == 2 ? 110 : 70 + rng.below (30));
+                    if (i % 4 == 2 && chance (0.3f))
+                        s.setLock (paramShape, 0.75f);   // an open hat on the off-beat
+                }
+                break;
+            case Role::perc:
+                if (chance (0.25f))
+                    setTrig (s, 45 + rng.below (3) * 3, 70 + rng.below (40));
+                break;
+            case Role::sampler:
+                if (i % 2 == 0 && chance (0.6f))
+                    setTrig (s, 60 + rng.below (16), 100);
+                break;
+            case Role::pad:
+                if (i % 16 == 0 || (i % 8 == 0 && chance (0.5f)))
+                {
+                    int note = 57 + rng.below (7);
+                    while (! inScale (note, root, scale))
+                        ++note;
+                    setTrig (s, note, 70);
+                    s.length = 255;
+                }
+                break;
+            case Role::acid:
+            case Role::bass:
+            case Role::reserved:
+            default:
+                break;
+        }
+    }
 }
 
 //==============================================================================
@@ -212,7 +389,7 @@ std::unique_ptr<Bank> makeDefaultBank()
 namespace
 {
 constexpr std::uint8_t magic[4] = { 'R', 'A', 'P', 'B' };
-constexpr std::uint8_t formatVersion = 1;
+constexpr std::uint8_t formatVersion = 2;   // 2: trig conditions, scenes and the song
 
 struct Writer
 {
@@ -267,7 +444,7 @@ std::vector<std::uint8_t> serialise (const Bank& bank)
                     continue;
                 w.u8 (i);
                 w.u8 (s.flags); w.u8 (s.note); w.u8 (s.velocity); w.u8 (s.probability); w.u8 (s.length);
-                w.u8 ((std::uint8_t) s.micro); w.u8 (s.retrigs); w.u8 (s.retrigRate);
+                w.u8 ((std::uint8_t) s.micro); w.u8 (s.retrigs); w.u8 (s.retrigRate); w.u8 (s.condition);
                 const auto locks = (int) std::count_if (s.locks.begin(), s.locks.end(), [] (const Lock& l) { return l.active(); });
                 w.u8 (locks);
                 for (const auto& l : s.locks)
@@ -279,6 +456,26 @@ std::vector<std::uint8_t> serialise (const Bank& bank)
             }
         }
     }
+
+    // Scenes (only the stored ones), then the song.
+    w.u8 (numParams);
+    w.u8 ((int) std::count_if (bank.scenes.begin(), bank.scenes.end(), [] (const Scene& sc) { return sc.stored; }));
+    for (int i = 0; i < numScenes; ++i)
+    {
+        const auto& sc = bank.scenes[(size_t) i];
+        if (! sc.stored)
+            continue;
+        w.u8 (i);
+        for (const auto& channel : sc.values)
+            for (const auto v : channel)
+                w.u16 (v);
+    }
+    w.u8 (bank.songLength);
+    for (int i = 0; i < bank.songLength; ++i)
+    {
+        w.u8 (bank.song[(size_t) i].pattern);
+        w.u8 (bank.song[(size_t) i].repeats);
+    }
     return out;
 }
 
@@ -289,7 +486,8 @@ bool deserialise (const std::uint8_t* data, std::size_t size, Bank& out)
 
     Reader r { data, size };
     r.pos = 4;
-    if (r.u8() != formatVersion)
+    const int version = r.u8();
+    if (version < 1 || version > formatVersion)
         return false;
     const int patterns = r.u8(), channels = r.u8();
     if (! r.ok || patterns < 1 || patterns > 64 || channels < 1 || channels > 64)
@@ -325,6 +523,8 @@ bool deserialise (const std::uint8_t* data, std::size_t size, Bank& out)
                 s.micro = (std::int8_t) std::clamp (r.s8(), -maxMicro, maxMicro);
                 s.retrigs = (std::uint8_t) std::clamp (r.u8(), 0, maxRetrigs);
                 s.retrigRate = (std::uint8_t) std::clamp (r.u8(), 0, numRetrigRates - 1);
+                if (version >= 2)
+                    s.condition = (std::uint8_t) std::clamp (r.u8(), 0, numConditions - 1);
                 const int locks = r.u8();
                 for (int li = 0; li < locks && r.ok; ++li)
                 {
@@ -336,6 +536,32 @@ bool deserialise (const std::uint8_t* data, std::size_t size, Bank& out)
                 if (index < maxSteps)
                     t.steps[(size_t) index] = s;
             }
+        }
+    }
+
+    if (version >= 2 && r.ok)
+    {
+        const int params = r.u8(), scenes = r.u8();
+        for (int k = 0; k < scenes && r.ok; ++k)
+        {
+            const int index = r.u8();
+            Scene sc;
+            sc.stored = true;
+            for (int c = 0; c < channels; ++c)
+                for (int p = 0; p < params; ++p)
+                {
+                    const int v = r.u16();
+                    if (c < maxChannels && p < numParams)
+                        sc.values[(size_t) c][(size_t) p] = (std::uint16_t) v;
+                }
+            if (index < numScenes)
+                bank->scenes[(size_t) index] = sc;
+        }
+        bank->songLength = (std::uint8_t) std::min (r.u8(), maxSongEntries);
+        for (int i = 0; i < bank->songLength && r.ok; ++i)
+        {
+            bank->song[(size_t) i].pattern = (std::uint8_t) std::clamp (r.u8(), 0, numPatterns - 1);
+            bank->song[(size_t) i].repeats = (std::uint8_t) std::clamp (r.u8(), 1, 64);
         }
     }
 

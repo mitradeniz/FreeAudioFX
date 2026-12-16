@@ -90,6 +90,13 @@ struct Settings
 
     FunnySettings funny;
     bool tempoLock = false;    // the own clock follows the tempo heard on the sidechain input
+
+    // Performing
+    bool fill = false;         // trigs with a fill condition play (and "not fill" ones rest)
+    bool songMode = false;     // the bank's song chooses the pattern, along the clock's timeline
+    float crossfader = 0.0f;   // 0: scene A .. 1: scene B (only what differs between them moves)
+    int sceneA = 0, sceneB = 1;
+    PerformSettings perform;
 };
 
 /** What the engine hears on the sidechain input (for the panel). */
@@ -207,6 +214,9 @@ public:
 
     /** What the engine hears on the sidechain input (from any thread). */
     Listening getListening() const noexcept;
+    /** The song entry playing (-1: song mode off or no song). */
+    int getSongEntry() const noexcept { return songEntry.load (std::memory_order_relaxed); }
+
     /** The tempo the clock ran at in the last block. */
     double getClockBpm() const noexcept { return clockBpm.load (std::memory_order_relaxed); }
 
@@ -322,6 +332,11 @@ private:
     std::atomic<double> heardTempo { 0.0 }, clockBpm { 120.0 };
     std::array<std::atomic<float>, 12> heardChroma {};
     std::atomic<std::uint32_t> heardOnsets { 0 };
+
+    // Performing
+    PerformFx performFx;
+    const Bank* currentBank = nullptr;
+    std::atomic<int> songEntry { -1 };
 
     std::array<std::atomic<std::uint32_t>, maxChannels> triggerCounts;
     std::atomic<float> sidechainPeak { 0.0f };

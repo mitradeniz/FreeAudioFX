@@ -253,4 +253,187 @@ void Limiter::process (float* left, float* right, int n) noexcept
     }
 }
 
+//==============================================================================
+const char* stutterDivisionName (int i) noexcept
+{
+    static constexpr const char* names[numStutterDivisions] = { "1/4", "1/8", "1/16", "1/32" };
+    return names[std::clamp (i, 0, numStutterDivisions - 1)];
+}
+
+void PerformFx::prepare (double sampleRate)
+{
+    fs = sampleRate;
+    for (auto& h : history)
+        h.assign ((size_t) (4.0 * fs), 0.0f);
+    reset();
+}
+
+void PerformFx::reset() noexcept
+{
+    for (auto& h : history)
+        std::fill (h.begin(), h.end(), 0.0f);
+    write = 0;
+    stuttering = stopping = false;
+    loopPosition = fadeOut = tapeFade = 0;
+    tapeSpeed = 1.0;
+    lowpass = {};
+    highpass = {};
+    filterNow = buildNow = 0.0f;
+}
+
+float PerformFx::read (const std::vector<float>& line, double position) const noexcept
+{
+    const int size = (int) line.size();
+    const double wrapped = std::fmod (position + size, (double) size);
+    const int i = (int) wrapped;
+    const float t = (float) (wrapped - i);
+    return line[(size_t) i] + (line[(size_t) ((i + 1) % size)] - line[(size_t) i]) * t;
+}
+
+void PerformFx::process (float* left, float* right, int n, const PerformSettings& p, double samplesPerBeat) noexcept
+{
+    if (left == nullptr || right == nullptr || history[0].empty())
+        return;
+
+    const int size = (int) history[0].size();
+    const bool filtering = std::abs (p.filter) > 0.001f || p.buildUp > 0.001f || std::abs (filterNow) > 0.001f || buildNow > 0.001f;
+    const bool timeFx = p.stutter || p.tapeStop || stuttering || stopping || fadeOut > 0 || tapeFade > 0;
+    if (! filtering && ! timeFx)
+    {
+        // Keep the history up to date, and nothing else.
+        for (int i = 0; i < n; ++i)
+        {
+            history[0][(size_t) write] = left[i];
+            history[1][(size_t) write] = right[i];
+            write = (write + 1) % size;
+        }
+        lowpass = {};
+        highpass = {};
+        filterNow = buildNow = 0.0f;
+        return;
+    }
+
+    const int fade = std::max (1, (int) (0.003 * fs));
+    const float smooth = 1.0f - (float) std::exp (-1.0 / (0.02 * fs));
+    for (int i = 0; i < n; ++i)
+    {
+        const float inL = left[i], inR = right[i];
+        history[0][(size_t) write] = inL;
+        history[1][(size_t) write] = inR;
+        float l = inL, r = inR;
+
+        // Stutter: the first pass plays (and records) live, then the moment repeats.
+        if (p.stutter && ! stuttering)
+        {
+            stuttering = true;
+            loopStart = write;
+            static constexpr double beats[numStutterDivisions] = { 1.0, 0.5, 0.25, 0.125 };
+            loopLength = std::max (fade * 2, (int) std::lround (beats[std::clamp (p.stutterDivision, 0, numStutterDivisions - 1)] * samplesPerBeat));
+            loopLength = std::min (loopLength, size / 2);
+            loopPosition = 0;
+        }
+        else if (! p.stutter && stuttering)
+        {
+            stuttering = false;
+            fadeOut = fade;
+        }
+        if (stuttering && loopPosition >= loopLength)
+        {
+            const int k = loopPosition % loopLength;
+            float sl = history[0][(size_t) ((loopStart + k) % size)], sr = history[1][(size_t) ((loopStart + k) % size)];
+            if (k < fade)   // a short crossfade from the loop's end into its start
+            {
+                const float g = (float) k / (float) fade;
+                const int tail = (loopStart + loopLength + k) % size;
+                sl = sl * g + history[0][(size_t) tail] * (1.0f - g);
+                sr = sr * g + history[1][(size_t) tail] * (1.0f - g);
+            }
+            l = sl;
+            r = sr;
+        }
+        if (stuttering)
+            ++loopPosition;
+        else if (fadeOut > 0)
+        {
+            const float g = (float) fadeOut / (float) fade;
+            const int k = loopPosition % loopLength;
+            l = l * (1.0f - g) + history[0][(size_t) ((loopStart + k) % size)] * g;
+            r = r * (1.0f - g) + history[1][(size_t) ((loopStart + k) % size)] * g;
+            --fadeOut;
+            ++loopPosition;
+        }
+
+        // Tape stop: a read head that slows to a standstill over a beat.
+        if (p.tapeStop && ! stopping)
+        {
+            stopping = true;
+            tapePosition = write;
+            tapeSpeed = 1.0;
+        }
+        else if (! p.tapeStop && stopping)
+        {
+            stopping = false;
+            tapeFade = fade;
+        }
+        if (stopping)
+        {
+            l = read (history[0], tapePosition) * (float) std::min (1.0, tapeSpeed * 4.0);
+            r = read (history[1], tapePosition) * (float) std::min (1.0, tapeSpeed * 4.0);
+            tapePosition += tapeSpeed;
+            tapeSpeed = std::max (0.0, tapeSpeed - 1.0 / std::max (1.0, samplesPerBeat));
+        }
+        else if (tapeFade > 0)
+        {
+            const float g = 1.0f - (float) tapeFade / (float) fade;
+            l *= g;
+            r *= g;
+            --tapeFade;
+        }
+        write = (write + 1) % size;
+
+        // The DJ filter and the build-up.
+        filterNow += (p.filter - filterNow) * smooth;
+        buildNow += (p.buildUp - buildNow) * smooth;
+        if (filtering)
+        {
+            const float q = 0.6f + 6.0f * p.resonance * p.resonance;
+            const float k = 1.0f / q;
+            const auto stage = [k] (Svf& f, float x, float g, bool high)
+            {
+                const float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+                const float v3 = x - f.ic2;
+                const float v1 = a1 * f.ic1 + a2 * v3;
+                const float v2 = f.ic2 + a2 * f.ic1 + a3 * v3;
+                f.ic1 = 2.0f * v1 - f.ic1;
+                f.ic2 = 2.0f * v2 - f.ic2;
+                return high ? x - k * v1 - v2 : v2;
+            };
+            const auto gainFor = [this] (float hz) { return (float) std::tan (3.141592653589793 * std::min (hz, (float) (0.45 * fs)) / fs); };
+            if (filterNow < -0.001f)
+            {
+                const float g = gainFor (20000.0f * std::pow (0.01f, -filterNow));
+                l = stage (lowpass[0], l, g, false);
+                r = stage (lowpass[1], r, g, false);
+            }
+            const float highHz = std::max (filterNow > 0.001f ? 20.0f * std::pow (200.0f, filterNow) : 0.0f,
+                                           buildNow > 0.001f ? 20.0f * std::pow (100.0f, buildNow) : 0.0f);
+            if (highHz > 0.0f)
+            {
+                const float g = gainFor (highHz);
+                l = stage (highpass[0], l, g, true);
+                r = stage (highpass[1], r, g, true);
+            }
+            if (buildNow > 0.001f)
+            {
+                noise = noise * 1664525u + 1013904223u;
+                const float white = ((float) (noise >> 9) / 4194304.0f - 1.0f) * 0.12f * buildNow * buildNow;
+                l += white;
+                r += white;
+            }
+        }
+        left[i] = l;
+        right[i] = r;
+    }
+}
+
 } // namespace oap::groovebox

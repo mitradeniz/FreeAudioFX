@@ -64,7 +64,7 @@ public:
     /** Loads a sample as dropping the file on the panel would; the message is what the panel shows. */
     bool loadSample (const juce::File&);
     juce::String getSamplerMessage() const { return samplerMessage; }
-    /** Shows the sampler (0), the mix (1), the keyboard and live recording (2) or funny mode (3) in the bottom strip. */
+    /** Shows the sampler (0), the mix (1), the keyboard and live recording (2), funny mode (3), performing (4) or the song (5) in the bottom strip. */
     void showBottom (int tab);
 
 private:
@@ -94,6 +94,7 @@ private:
     class Keyboard;
     class Overlay;
     class KeyPage;
+    class XYPad;
     struct Badge
     {
         juce::Rectangle<int> area;
@@ -122,6 +123,10 @@ private:
     void paintMix (juce::Graphics&);
     void paintPlay (juce::Graphics&);
     void paintFunny (juce::Graphics&);
+    void paintPerform (juce::Graphics&);
+    void paintSong (juce::Graphics&);
+    juce::Rectangle<int> songBounds (int index) const { return { 36 + index * 70, 800, 64, 38 }; }
+    void setParameter (const juce::String& id, float normalised);
     void triggerKey (const juce::String& key, int keyCode, bool down);
     std::vector<Badge> badges() const;
     void showControlMenu (juce::Component&, const juce::String& parameterId);
@@ -196,6 +201,21 @@ private:
     std::vector<std::unique_ptr<ButtonAttachment>> funnyButtonAttachments;
     std::vector<std::unique_ptr<SliderAttachment>> funnySliderAttachments;
     groovebox::Listening listening;
+
+    // Performing
+    juce::TextButton performTab { "PERFORM" }, songTab { "SONG" }, stutterButton { "STUTTER" }, tapeStopButton { "TAPE STOP" },
+                     fillButton { "FILL" }, storeAButton { "STORE A" }, storeBButton { "STORE B" }, songModeButton { "SONG MODE" },
+                     songAddButton { "ADD" }, songDeleteButton { "DELETE" }, songLessButton { "x -" }, songMoreButton { "x +" },
+                     songClearButton { "CLEAR" }, randomButton { "RANDOM" };
+    juce::ComboBox stutterBox, sceneABox, sceneBBox, conditionBox;
+    juce::Slider crossfader, buildUpSlider, resonanceKnob;
+    std::unique_ptr<XYPad> xyPad;
+    std::vector<std::unique_ptr<ButtonAttachment>> performButtonAttachments;
+    std::vector<std::unique_ptr<SliderAttachment>> performSliderAttachments;
+    std::vector<std::unique_ptr<ComboAttachment>> performBoxAttachments;
+    std::array<groovebox::SongEntry, groovebox::maxSongEntries> song {};
+    int songLength = 0, songSelected = -1;
+    std::array<bool, groovebox::numScenes> sceneStored {};
     std::uint32_t lastOnsets = 0;
     float onsetLight = 0.0f;
     juce::String projectMessage;

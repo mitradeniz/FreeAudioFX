@@ -50,7 +50,7 @@ public:
         and returns how many there are. With the clock stopped it ends every
         note and switches to `requestedPattern` straight away. */
     int process (const Bank& bank, int requestedPattern, bool running, double startBeat, double bpm,
-                 int numSamples, SeqEvent* events, int maxEvents) noexcept;
+                 int numSamples, SeqEvent* events, int maxEvents, bool fill = false) noexcept;
 
     /** Where a moment of the clock falls on a track of the playing pattern, in
         steps from the pattern's start (audio thread, while the clock runs). */
@@ -92,7 +92,7 @@ private:
     double sampleRate = 48000.0;
     double lastEnd = 0.0, patternStart = 0.0, lastBpm = 0.0, originBeat = 0.0;
     std::int64_t originSample = 0, nextSample = 0;
-    bool hasLast = false;
+    bool hasLast = false, fillNow = false;
     int playing = 0, queued = -1;
     std::uint32_t nextId = 1;
 

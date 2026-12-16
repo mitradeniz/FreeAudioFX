@@ -146,7 +146,7 @@ void Sequencer::playRange (const Pattern& p, int patternIndex, double from, doub
             if (block.sampleOf (patternStart + (base + s.retrigs * rate) * dur) < fromSample)
                 continue;
 
-            if (! chance (patternIndex, c, n, s.probability))
+            if (! conditionPasses (s.condition, n / length, fillNow) || ! chance (patternIndex, c, n, s.probability))
                 continue;
 
             for (int h = 0; h <= (int) s.retrigs; ++h)
@@ -195,8 +195,9 @@ void Sequencer::playRange (const Pattern& p, int patternIndex, double from, doub
 }
 
 int Sequencer::process (const Bank& bank, int requestedPattern, bool running, double startBeat, double bpm,
-                        int numSamples, SeqEvent* events, int maxEvents) noexcept
+                        int numSamples, SeqEvent* events, int maxEvents, bool fill) noexcept
 {
+    fillNow = fill;
     requestedPattern = std::clamp (requestedPattern, 0, numPatterns - 1);
 
     Block block;

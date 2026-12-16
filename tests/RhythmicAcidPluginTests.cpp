@@ -153,8 +153,8 @@ void testLayout()
             allThere = allThere && p.getParameters().getParameter (RhythmicAcidProcessor::paramId (c, k)) != nullptr;
     for (const auto* id : RhythmicAcidProcessor::mixIds)
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 342,
-           "342 parameters: 23 sound settings, mute, output and solo for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode");
+    check (allThere && p.getParameters().processor.getParameters().size() == 354,
+           "342 parameters: 23 sound settings, mute, output and solo for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing");
 
     // The mix's defaults reach the engine as its own defaults.
     {
@@ -700,6 +700,44 @@ void testFunny()
            "a note on the sidechain is heard (G3) and plays the perc once");
 }
 
+void testPerform()
+{
+    section ("Rhythmic Acid plugin: performing");
+
+    using namespace oap::groovebox;
+    RhythmicAcidProcessor p;
+    setParameter (p, RhythmicAcidProcessor::paramId (4, paramCutoff), 200.0f);
+    p.storeScene (0);
+    setParameter (p, RhythmicAcidProcessor::paramId (4, paramCutoff), 5000.0f);
+    p.storeScene (1);
+    bool stored = false;
+    std::uint16_t a = 0, b = 0;
+    p.readBank ([&] (const Bank& bank)
+    {
+        stored = bank.scenes[0].stored && bank.scenes[1].stored && ! bank.scenes[2].stored;
+        a = bank.scenes[0].values[4][paramCutoff];
+        b = bank.scenes[1].values[4][paramCutoff];
+    });
+    check (stored && a < b, "scenes store every channel's sound as it is");
+
+    p.randomizeTrack (3, 4, 42);
+    Pattern pt;
+    p.copyPattern (3, pt);
+    int trigs = 0;
+    for (int i = 0; i < 16; ++i)
+        trigs += pt.tracks[4].steps[(size_t) i].hasTrig() ? 1 : 0;
+    check (trigs >= 6, "a random acid line lands on the track");
+
+    p.editBank ([] (Bank& bank) { bank.song[0] = { 2, 3 }; bank.songLength = 1; });
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    RhythmicAcidProcessor q;
+    q.setStateInformation (state.getData(), (int) state.getSize());
+    bool back = false;
+    q.readBank ([&back] (const Bank& bank) { back = bank.songLength == 1 && bank.song[0].repeats == 3 && bank.scenes[1].stored; });
+    check (back, "the song and the scenes are saved with the project");
+}
+
 void testEditor()
 {
     section ("Rhythmic Acid plugin: editor");
@@ -765,6 +803,7 @@ void runRhythmicAcidPluginTests()
     testMix();
     testLive();
     testFunny();
+    testPerform();
     testPatterns();
     testPatternState();
     testEditor();

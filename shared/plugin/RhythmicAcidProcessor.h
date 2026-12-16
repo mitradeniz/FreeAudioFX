@@ -61,6 +61,11 @@ public:
         "delay_type", "delay_time", "delay_feedback", "delay_tone", "reverb_type", "reverb_decay", "reverb_tone",
         "duck_release", "compressor", "limiter", "input_level", "input_pan", "input_delay", "input_reverb", "input_duck"
     };
+    /** The performing parameters (phase 7). */
+    static constexpr std::array<const char*, 12> performIds {
+        "fill", "song_mode", "crossfader", "scene_a", "scene_b", "perf_filter", "perf_reso", "perf_throw", "stutter", "stutter_div",
+        "tape_stop", "build_up"
+    };
     /** The parameter behind a sound parameter (groovebox::Param) of a channel:
         ch1_level, ch1_pan, ch1_tune, ch1_decay, ch1_cutoff, ch1_reso ... */
     static juce::String paramId (int channel, int param);
@@ -82,6 +87,32 @@ public:
         }
         publishBank();
     }
+
+    /** Changes the bank as a whole (scenes, the song ...). */
+    template <typename Edit>
+    void editBank (Edit&& edit)
+    {
+        {
+            const juce::ScopedLock sl (bankLock);
+            edit (*bank);
+            bankChanged = true;
+        }
+        publishBank();
+    }
+
+    /** Reads the bank (under its lock). */
+    template <typename Read>
+    void readBank (Read&& read) const
+    {
+        const juce::ScopedLock sl (bankLock);
+        read (static_cast<const groovebox::Bank&> (*bank));
+    }
+
+    /** Stores every channel's sound settings as they are now in a scene (0-7). */
+    void storeScene (int index);
+    /** Fills a channel's track of a pattern with a random line or rhythm (in the scale lock's scale). */
+    void randomizeTrack (int pattern, int channel, std::uint32_t seed);
+    int getSongEntry() const noexcept { return engine.getSongEntry(); }
 
     /** Hands the bank to the audio thread if it has changed. */
     void publishBank();
@@ -319,6 +350,7 @@ private:
     std::atomic<float>* scaleRoot = nullptr;
     std::atomic<float>* scaleChoice = nullptr;
     std::array<std::atomic<float>*, 7> funnyParameters {};   // funny, key, echo, hits, energy, space, tempo lock
+    std::array<std::atomic<float>*, 12> performParameters {}; // fill, song mode, crossfader, scenes, filter ... build-up
 
     std::array<PendingOff, 64> pendingOffs {};
     int numPendingOffs = 0;

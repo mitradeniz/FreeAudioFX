@@ -121,4 +121,48 @@ private:
     float gain = 1.0f, release = 0.0f;
 };
 
+//==============================================================================
+/** Live performance effects on the main mix. */
+struct PerformSettings
+{
+    float filter = 0.0f;       // -1 (low-pass down to 200 Hz) .. 0 (off) .. +1 (high-pass up to 4 kHz)
+    float resonance = 0.3f;    // 0 .. 1
+    float fxThrow = 0.0f;      // every channel on the main mix also sends this much to the delay and the reverb
+    bool stutter = false;      // repeats the last moment while held
+    int stutterDivision = 2;   // 1/4, 1/8, 1/16, 1/32 of a note
+    bool tapeStop = false;     // slows the mix down to a stop over a beat while held
+    float buildUp = 0.0f;      // 0 .. 1: a rising high-pass and noise
+};
+
+constexpr int numStutterDivisions = 4;
+const char* stutterDivisionName (int index) noexcept;
+
+class PerformFx
+{
+public:
+    void prepare (double sampleRate);
+    void reset() noexcept;
+    /** Exactly transparent with everything off. */
+    void process (float* left, float* right, int numSamples, const PerformSettings&, double samplesPerBeat) noexcept;
+
+private:
+    float read (const std::vector<float>& line, double position) const noexcept;
+
+    double fs = 48000.0;
+    std::array<std::vector<float>, 2> history;   // the last few seconds of the mix
+    int write = 0;
+    // Stutter
+    bool stuttering = false;
+    int loopStart = 0, loopLength = 1, loopPosition = 0, fadeOut = 0;
+    // Tape stop
+    bool stopping = false;
+    double tapePosition = 0.0, tapeSpeed = 1.0;
+    int tapeFade = 0;
+    // Filter
+    struct Svf { float ic1 = 0.0f, ic2 = 0.0f; };
+    std::array<Svf, 2> lowpass {}, highpass {};
+    float filterNow = 0.0f, buildNow = 0.0f;
+    std::uint32_t noise = 12345u;
+};
+
 } // namespace oap::groovebox
