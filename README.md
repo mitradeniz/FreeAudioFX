@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hero.svg" width="100%" alt="Open Audio Plugins: free guitar amps and effects for your DAW">
+  <img src="docs/assets/hero.svg" width="100%" alt="Open Audio Plugins: free instruments, guitar amps and effects for your DAW">
 </p>
 
 <p align="center">
@@ -7,15 +7,15 @@
   <img src="https://img.shields.io/badge/formats-VST3%20%7C%20AU%20%7C%20Standalone-19b3a3?style=flat-square" alt="Formats: VST3, AU, Standalone">
   <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-555?style=flat-square" alt="Platforms: macOS, Windows, Linux">
   <img src="https://img.shields.io/badge/built%20with-JUCE%209%20%C2%B7%20C%2B%2B17-555?style=flat-square" alt="Built with JUCE 9 and C++17">
-  <img src="https://img.shields.io/badge/plugins-45-ff5a1f?style=flat-square" alt="45 plugins">
+  <img src="https://img.shields.io/badge/plugins-46-ff5a1f?style=flat-square" alt="46 plugins">
   <img src="https://img.shields.io/badge/price-free-2ea44f?style=flat-square" alt="Price: free">
 </p>
 
 <p align="center">
-  <b>Plug in your guitar, open your DAW, turn some knobs.</b><br>
+  <b>Open your DAW, plug in your guitar or press play, turn some knobs.</b><br>
   Open Audio Plugins is a growing collection of free, open audio plugins: practical tools with clear interfaces,<br>
   reliable performance and no unnecessary restrictions. 🎸<br><br>
-  <b>2 amps · 21 effect amps · 20 pedals · 1 Pedalboard · 1 Looper</b>, every amp with its own artwork<br>
+  <b>1 groovebox · 23 amps · 20 pedals · Pedalboard · Looper</b><br>
   VST3 · Audio Unit · Standalone, on macOS, Windows and Linux
 </p>
 
@@ -41,87 +41,83 @@
 
 | | What | Plugins |
 | --- | --- | --- |
-| 🔥💎 | **[Amps](#amps)** | Drive Amp, Clean Amp |
-| 🌈 | **[Effect amps](#effect-amps)**: an amp and its genre's effects in one plugin | Dream, Dub, Space Delay, Black Metal, Warm Rock, Surf, Shoegaze, Arena, Stereo Jazz, Doom, Crunch, 8-Bit, Knight, Heavy Metal, Synthwave, Western, Funk, Pharaoh, Sakura, Persian, Choir |
-| 🦶 | **[Pedals](#pedals)**: 12 everyday + 8 advanced stompboxes | Compressor, Boost, Overdrive, Distortion, Fuzz, Chorus, Flanger, Phaser, Tremolo, Delay, Reverb, Wah · Shimmer, Tape Echo, Pitch Shifter, Envelope Filter, Rotary, Freeze, Guitar Synth, Lo-Fi |
-| 🧩 | **[Pedalboard](#pedalboard)**: any eight pedals in one plugin | Pedalboard |
-| 🔁 | **[Looper](#looper)**: record a phrase, play over it, layer after layer | Looper |
+| 🎹 | **[Instruments](#instruments)** | Rhythmic Acid, a groovebox (in development) |
+| 🔥 | **[Amps](#amps)** | Drive Amp, Clean Amp and 21 effect amps |
+| 🦶 | **[Pedals](#pedals)** | 20 pedals, and the Pedalboard to chain them |
+| 🔁 | **[Looper](#looper)** | Looper |
 
-Every plugin is separate, so you can mix them freely on a track: pedals into an amp, an effect amp on its own, the Pedalboard into the Drive Amp, the Looper after any of them, or OAP pedals in front of any other amp sim.
+Every plugin is separate, so you can mix them freely: pedals into an amp, the Looper after it, Rhythmic Acid on a MIDI track next to your guitar.
+
+<a id="instruments"></a>
+### 🎹 Instruments
+
+#### OAP Rhythmic Acid: a groovebox for acid, rave and sci-fi
+
+<p align="center">
+  <img src="docs/assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid: patterns, eleven channels, the step sequencer, the step's parameter locks, the sound settings and the bottom strip">
+</p>
+
+Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driven by a step sequencer. Put it on a MIDI track, press play, and start turning knobs.
+
+- **11 channels:** kick, snare, hats, perc, acid, bass, pad, sampler, RAVE (hoover, stabs, piano, organ), SCI-FI (ring mod, lasers) and SPACE (brass, strings, choir, vocoder).
+- **A sequencer for live playing:** parameter locks per step, trig conditions and fills, scenes with a crossfader, song mode, stutter and tape stop.
+- **Funny mode:** it listens to your guitar and answers: follows your key and tempo, echoes your phrases.
+- **Mix and routing:** delay and reverb sends, sidechain ducking, an insert effect per channel, 13 outputs, MIDI out, MIDI clock and CV/gate.
+
+> [!NOTE]
+> Rhythmic Acid is still being tested in DAWs, so things can change. 📖 [Rhythmic Acid manual](docs/plugins/RhythmicAcid.md)
 
 <a id="amps"></a>
-### 🔥 OAP Drive Amp: the high-gain monster
+### 🔥 Amps
 
 <p align="center">
-  <img src="docs/assets/drive-amp-demo.gif" width="100%" alt="OAP Drive Amp: knobs being turned, the boost switched on, and every knob double-clicked back to its default">
+  <img src="docs/assets/drive-amp-demo.gif" width="49%" alt="OAP Drive Amp: knobs being turned, the boost switched on, and every knob double-clicked back to its default">
+  <img src="docs/assets/clean-amp-demo.gif" width="49%" alt="OAP Clean Amp: Bright switched on, Volume, Treble, Reverb and Master turned up, then reset">
 </p>
 
-From chunky crunch to fully saturated, sustaining leads.
+- 🔥 **Drive Amp:** from crunch to saturated leads. Gate, Tight and Boost, a four-stage tube preamp, and power-tube sag.
+- 💎 **Clean Amp:** glassy cleans that break up when you dig in. Bright switch, stereo room reverb, spongy power amp.
 
-| Feature | What it does |
-| --- | --- |
-| 🔇 **Gate** | Kills hiss between riffs, opens instantly on your pick attack. |
-| 🎯 **Tight + Boost** | Trims the low end before the distortion and adds an overdrive-pedal push, for chugs that stay tight. |
-| 🔥 **4-stage tube preamp** | Four cascaded tube-style stages, 8x oversampled so the top end stays smooth, not fizzy. |
-| 🎚️ **Bass / Middle / Treble** | A model of a real passive amp tone stack, so the knobs interact like on a real amp. |
-| 💥 **Presence · Resonance · Master** | Power-amp bite, low-end thump, and power-tube saturation with sag. |
-| 🔈 **Cabinet** | Three built-in cabs (4x12, 2x12, 1x12), or load your own impulse response. |
-
-### 💎 OAP Clean Amp: sparkle, glass and bloom
-
-<p align="center">
-  <img src="docs/assets/clean-amp-demo.gif" width="100%" alt="OAP Clean Amp: Bright switched on, Volume, Treble, Reverb and Master turned up, then reset">
-</p>
-
-Pristine cleans that get warm and hairy when you turn the Volume up and dig in.
-
-| Feature | What it does |
-| --- | --- |
-| ✨ **Bright** | Extra sparkle at low volume. It fades out as you turn up, just like the real circuit. |
-| 🔊 **Volume** | Clean up to about 6, then edge-of-break-up territory. |
-| 🎚️ **Bass / Middle / Treble** | Blackface-style tone stack: big lows, glassy highs. |
-| 🌊 **Reverb** | Stereo room reverb that stays out of the mud. |
-| 🫧 **Master** | Power amp with a soft, spongy sag. |
-| 🔈 **Cabinet** | 2x12 open-back by default, or bring your own impulse response. |
+Both have built-in 4x12, 2x12 and 1x12 cabinets, or load your own impulse response.
 
 <a id="effect-amps"></a>
-### 🌈 Effect amps: one sound, one plugin
+**🌈 Effect amps: one sound, one plugin.** Each is an amp voiced for one genre plus the effects that genre is known for, boiled down to a few knobs, with its own artwork.
 
 <p align="center">
   <img src="docs/assets/effect-amps.gif" width="100%" alt="Every OAP effect amp shown one after another">
 </p>
 
-Each effect amp is a complete rig built around one sound: an amp voiced for the genre, plus the effects it's known for, already dialled in and boiled down to a few knobs. And each one has its own artwork, from a space dream to a horned skull, so you can tell them apart at a glance. Load one and play.
+Dream · Dub · Space Delay · Black Metal · Warm Rock · Surf · Shoegaze · Arena · Stereo Jazz · Doom · Crunch · 8-Bit · Knight · Heavy Metal · Synthwave · Western · Funk · Pharaoh · Sakura · Persian · Choir
 
-| Amp | Sounds like | Built-in effects | Artwork |
-| --- | --- | --- | --- |
-| 🌌 **Dream Amp** | Glassy dream-pop and ambient cleans | wide chorus, ping-pong echo, shimmer reverb | moon, planets and dream clouds |
-| 🌴 **Dub Amp** | Crisp reggae skanks and dub throws | tape echo that runs away, spring | sunburst, palms and a sound system |
-| 🛸 **Space Delay Amp** | Warm crunch for space rock | three-head tape echo, spring | rocket, ringed planet and tape reels |
-| 🖤 **Black Metal Amp** | Cold, trebly buzzsaw | gate, cathedral hall | horned skull, pentagram and a dead forest |
-| 🥃 **Warm Rock Amp** | British crunch and classic-rock leads | analog delay, plate | winged pick, sunset, vinyl and flames |
-| 🏄 **Surf Amp** | Twangy, drippy instrumentals | spring tank, tremolo | a curling wave, palms and surfboards |
-| 🌫️ **Shoegaze Amp** | A wall of fuzz and wash | fuzz, vibrato, huge hall | hazy bokeh and blurred flowers |
-| 🏟️ **Arena Amp** | 80s stadium leads | gate, stereo chorus, ping-pong delay, plate | spotlights and a crowd |
-| 🎷 **Stereo Jazz Amp** | Pristine solid-state cleans | stereo chorus / vibrato, spring | a night skyline and floating notes |
-| 🌋 **Doom Amp** | Fuzz into a cranked amp, low and slow | gate, fuzz, slow phaser, room | volcanoes and a black eclipse |
-| 🍸 **Crunch Amp** | Plexi-style crunch, rock'n'roll, punk | treble booster, room | an art-deco cocktail bar |
-| 👾 **8-Bit Amp** | Chiptune and game music | square-wave synth, bit crusher, echo | pixel hearts, coins and bricks |
-| 🛡️ **Knight Amp** | Heroic power-metal leads | gate, harmony voice, ping-pong echo, hall | a castle and a dragon across the moon |
-| ⚡ **Heavy Metal Amp** | 80s heavy metal | gate, tight boost, delay, plate | a lightning storm |
-| 🌆 **Synthwave Amp** | Neon 80s cleans | wide chorus, flanger, tempo-synced echo, plate | a neon sun over a grid |
-| 🤠 **Western Amp** | Twang and desert themes | slapback, tremolo, spring | mesas, cacti and a sheriff's star |
-| 🪩 **Funk Amp** | Funk, disco and neo-soul | compressor, envelope filter, phaser | a disco ball and 70s stripes |
-| 🏺 **Pharaoh Amp** | Desert crunch with an oud-like bite | tape echo, slow phaser, temple hall | pyramids and a sun with an eye |
-| 🌸 **Sakura Amp** | City pop and J-rock cleans | compressor, chorus, echo, plate | Mt Fuji, cherry blossoms and waves |
-| 🕌 **Persian Amp** | Silky clean with an octave sparkle | octave-up voice, echo, palace hall | tile stars and a golden arch |
-| ⛪ **Choir Amp** | Heavenly swells | choir shimmer, cathedral reverb | a rose window, arches and candles |
-
-Every effect amp also has **Gain, Bass, Middle, Treble, Master, Output** and the **cabinet / IR loader**. 📖 [Effect amp manual](docs/plugins/EffectAmps.md)
+📖 [Drive Amp](docs/plugins/DriveAmp.md) · [Clean Amp](docs/plugins/CleanAmp.md) · [Effect amps](docs/plugins/EffectAmps.md)
 
 <details>
-<summary><b>🖼️ See every amp</b></summary>
+<summary><b>🖼️ Every effect amp: its sound, its effects, its artwork</b></summary>
 <br>
+
+| Amp | Sounds like | Built-in effects |
+| --- | --- | --- |
+| 🌌 **Dream** | Dream-pop and ambient cleans | chorus, ping-pong echo, shimmer |
+| 🌴 **Dub** | Reggae skanks and dub throws | runaway tape echo, spring |
+| 🛸 **Space Delay** | Space-rock crunch | three-head tape echo, spring |
+| 🖤 **Black Metal** | Cold, trebly buzzsaw | gate, cathedral hall |
+| 🥃 **Warm Rock** | British crunch, classic-rock leads | analog delay, plate |
+| 🏄 **Surf** | Twangy, drippy instrumentals | spring, tremolo |
+| 🌫️ **Shoegaze** | A wall of fuzz and wash | fuzz, vibrato, huge hall |
+| 🏟️ **Arena** | 80s stadium leads | gate, chorus, ping-pong delay, plate |
+| 🎷 **Stereo Jazz** | Pristine solid-state cleans | chorus / vibrato, spring |
+| 🌋 **Doom** | Fuzz into a cranked amp | gate, fuzz, slow phaser, room |
+| 🍸 **Crunch** | Plexi crunch, rock'n'roll, punk | treble booster, room |
+| 👾 **8-Bit** | Chiptune and game music | square-wave synth, bit crusher, echo |
+| 🛡️ **Knight** | Heroic power-metal leads | gate, harmony voice, echo, hall |
+| ⚡ **Heavy Metal** | 80s heavy metal | gate, tight boost, delay, plate |
+| 🌆 **Synthwave** | Neon 80s cleans | chorus, flanger, synced echo, plate |
+| 🤠 **Western** | Twang and desert themes | slapback, tremolo, spring |
+| 🪩 **Funk** | Funk, disco, neo-soul | compressor, envelope filter, phaser |
+| 🏺 **Pharaoh** | Desert crunch with an oud-like bite | tape echo, slow phaser, temple hall |
+| 🌸 **Sakura** | City pop and J-rock cleans | compressor, chorus, echo, plate |
+| 🕌 **Persian** | Silky clean with an octave sparkle | octave voice, echo, palace hall |
+| ⛪ **Choir** | Heavenly swells | choir shimmer, cathedral reverb |
 
 <table>
   <tr>
@@ -173,60 +169,40 @@ Every effect amp also has **Gain, Bass, Middle, Treble, Master, Output** and the
 </details>
 
 <a id="pedals"></a>
-### 🦶 Pedals: 12 everyday, 8 advanced
+### 🦶 Pedals
 
 <p align="center">
   <img src="docs/assets/pedals-everyday.png" width="100%" alt="The twelve everyday OAP pedals">
 </p>
 
-**Everyday:** Compressor · Boost · Overdrive · Distortion · Fuzz · Chorus · Flanger · Phaser · Tremolo · Delay (tempo sync, analog, ping-pong) · Reverb (room, hall, plate, spring) · Wah (manual, auto, envelope)
+- **Everyday:** Compressor · Boost · Overdrive · Distortion · Fuzz · Chorus · Flanger · Phaser · Tremolo · Delay · Reverb · Wah
+- **Advanced:** Shimmer · Tape Echo · Pitch Shifter · Envelope Filter · Rotary · Freeze · Guitar Synth · Lo-Fi
+- <a id="pedalboard"></a>**Pedalboard:** any eight pedals in one plugin, in any order, saved with your project.
+
+📖 [Pedal manual](docs/plugins/Pedals.md) · [Pedalboard manual](docs/plugins/Pedalboard.md)
+
+<details>
+<summary><b>🖼️ See the advanced pedals and the Pedalboard</b></summary>
+<br>
 
 <p align="center">
   <img src="docs/assets/pedals-advanced.png" width="70%" alt="The eight advanced OAP pedals">
 </p>
 
-**Advanced:**
-
-| Pedal | What it does |
-| --- | --- |
-| ✨ **Shimmer** | Reverb whose tail climbs into octaves: instant cathedral pads. |
-| 📼 **Tape Echo** | Three heads, wow and flutter, repeats that run away into self-oscillation. |
-| 🎚️ **Pitch Shifter** | Octaves, harmonies and whammy-style bends. |
-| 🦆 **Envelope Filter** | Funky auto-wah that follows your picking. |
-| 🌀 **Rotary** | Rotating speaker that spins up and down. |
-| 🧊 **Freeze** | Holds what you just played as an endless pad. |
-| 🎹 **Guitar Synth** | Single notes become a fat analog synth with a sub octave. |
-| 📻 **Lo-Fi** | Bit crushing, sample-rate reduction and tape wobble. |
-
-Every pedal has a click-free footswitch that your DAW's bypass button controls too. 📖 [Pedal manual](docs/plugins/Pedals.md)
-
-<a id="pedalboard"></a>
-### 🧩 Pedalboard: eight slots, every pedal
-
 <p align="center">
   <img src="docs/assets/pedalboard.png" width="100%" alt="OAP Pedalboard with Compressor, Overdrive, Chorus, Delay and Reverb loaded">
 </p>
 
-Pick any pedal for each of eight slots, reorder them with **<** and **>**, switch them on and off, and save the whole board with your project. Also a standalone app for practising. 📖 [Pedalboard manual](docs/plugins/Pedalboard.md)
+</details>
 
 <a id="looper"></a>
-### 🔁 Looper: record a phrase, play over it
+### 🔁 Looper
 
 <p align="center">
   <img src="docs/assets/looper-overdub.png" width="100%" alt="OAP Looper overdubbing a second layer onto a two-bar loop">
 </p>
 
-Click the big button to record, click again and the phrase repeats, click again to play on top of it. Made for the mouse, with everything a looper needs for real playing:
-
-- **Overdub, undo and redo**, double-click to stop, hold to undo: the big button works like a looper's footswitch.
-- **In time with your project:** start and stop on the bar line while your DAW plays, record exact lengths (*2 beats*, *4 bars*…) that close by themselves, follow tempo changes, auto-start on your first note.
-- **Auto loop, hands free:** one click, a count-in, and the Looper records a fixed length and then up to three more layers one loop cycle each, by itself.
-- **A guide rhythm:** clicks (also 8ths, triplets, 16ths, shuffle, in any time signature) or simple drum grooves (rock, pop, funk, ballad, disco, shuffle, reggae, metal, bossa nova), never recorded into the loop.
-- **Your loop is saved with the project**, and as a WAV file whenever you like. Drop an audio file on the window to loop it.
-- **Half speed, double speed, reverse**, overdub feedback for loops that evolve, three ways to stop, and ×2 to make room for a longer layer.
-- Switch parameters for **foot controllers**. Also a standalone app for practising.
-
-📖 [Looper manual](docs/plugins/Looper.md)
+Click the big button to record, again to loop, again to play on top. Overdub with undo, loops in time with your project, a hands-free auto loop with a guide rhythm, and the loop saved with your project. [More below](#looping). 📖 [Looper manual](docs/plugins/Looper.md)
 
 <details>
 <summary><b>Which plugin should I pick?</b></summary>
@@ -234,6 +210,7 @@ Click the big button to record, click again and the phrase repeats, click again 
 
 | You want… | Pick | Start with |
 | --- | --- | --- |
+| Beats, acid lines, a jam partner | 🎹 Rhythmic Acid on a MIDI track | press play: the demo groove plays |
 | Metal, djent, hard rock | 🔥 Drive Amp | the defaults, then **Boost** on |
 | Classic rock crunch | 🥃 Warm Rock Amp, or 🔥 Drive Amp | the defaults / Drive Amp **Gain** 2-3 |
 | Funk, pop, indie cleans | 💎 Clean Amp | the defaults |
@@ -267,7 +244,7 @@ Click the big button to record, click again and the phrase repeats, click again 
 | --- | --- | --- | --- |
 | **VST3** | ✓ | ✓ | ✓ |
 | **Audio Unit** | ✓ | | |
-| **Standalone** (amps, Pedalboard, Looper) | ✓ | ✓ | ✓ |
+| **Standalone** (amps, Pedalboard, Looper, Rhythmic Acid) | ✓ | ✓ | ✓ |
 
 Any DAW that loads VST3 or Audio Units should work, including:
 
@@ -432,7 +409,7 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
 ✅ It worked if the last line says **`Build files have been written to: …`**
 
-Now build all 45 plugins. Grab a coffee ☕, the first build takes about 5-20 minutes:
+Now build all 46 plugins. Grab a coffee ☕, the first build takes about 5-20 minutes:
 
 ```bash
 cmake --build build
@@ -450,19 +427,20 @@ The build copies the plugins into your Mac's plug-in folders automatically. Chec
 ls ~/Library/Audio/Plug-Ins/VST3 ~/Library/Audio/Plug-Ins/Components
 ```
 
-You should see 45 `OAP … .vst3` plugins and 45 `OAP … .component` plugins, from `OAP 8-Bit Amp` to `OAP Wah`. 🎉
+You should see 46 `OAP … .vst3` plugins and 46 `OAP … .component` plugins, from `OAP 8-Bit Amp` to `OAP Wah`. 🎉
 
 <details>
-<summary>🎧 <b>Optional: try an amp without a DAW first</b></summary>
+<summary>🎧 <b>Optional: try a plugin without a DAW first</b></summary>
 <br>
 
-Every amp, the Pedalboard and the Looper are also built as standalone apps:
+Every amp, the Pedalboard, the Looper and Rhythmic Acid are also built as standalone apps:
 
 ```bash
 open "build/plugins/DriveAmp/DriveAmp_artefacts/Release/Standalone/OAP Drive Amp.app"
 open "build/plugins/effectamps/DreamAmp_artefacts/Release/Standalone/OAP Dream Amp.app"
 open "build/plugins/Pedalboard/Pedalboard_artefacts/Release/Standalone/OAP Pedalboard.app"
 open "build/plugins/Looper/Looper_artefacts/Release/Standalone/OAP Looper.app"
+open "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/Standalone/OAP Rhythmic Acid.app"
 ```
 
 Click **Options → Audio/MIDI Settings**, pick your audio interface, then unmute the input. **Use headphones** to avoid feedback.
@@ -537,6 +515,7 @@ The idea is the same in every DAW. Here's Ableton Live as the example:
 - Drag the bottom-right corner to make the window bigger or smaller.
 - Try the [tone recipes](#tone-recipes) below as starting points.
 - Loop yourself: put the **OAP Looper** last on the track, after the amp, and [build a song in layers](#looping).
+- Make a beat: put **OAP Rhythmic Acid** on a MIDI track and press play ([manual](docs/plugins/RhythmicAcid.md)).
 
 ---
 
@@ -766,7 +745,7 @@ flowchart LR
 - **Low latency:** 6 samples for the amps, up to about 1 ms for the oversampled drive pedals, always reported to your DAW for compensation.
 - **Light on the CPU** (one core at 48 kHz, measured on an x86 machine): amps 1.5-5 %, effect amps 2-8 %, pedals 0.05-3.5 %.
 - **A looper that never makes the audio wait:** the loop's memory is prepared ahead of the recording by another thread, undo copies only what an overdub touches, and saving, loading and resizing the loop talk to the audio thread without locks.
-- **Tested:** about 1,600 automated checks. DSP: stability at 44.1-192 kHz with random automation, silence, aliasing, levels, impulse responses, every effect amp knob. Looper: sample-exact playback, undo, tempo sync, the auto loop and the rhythms, and other threads working on the loop while audio runs (also under thread and memory sanitizers). Plugin layer: the Looper's session state, audio files, host tempo, auto loop and mapped switches. And every plugin passes [pluginval](https://github.com/Tracktion/pluginval) at its strictest level.
+- **Tested:** about 1,900 automated checks. DSP: stability at 44.1-192 kHz with random automation, silence, aliasing, levels, impulse responses, every effect amp knob. Looper: sample-exact playback, undo, tempo sync, the auto loop and the rhythms, and other threads working on the loop while audio runs (also under thread and memory sanitizers). Rhythmic Acid: notes on the exact sample at any buffer size, every machine, the mix, live recording, MIDI and clock. Plugin layer: the Looper's and Rhythmic Acid's session state, audio files, host tempo, MIDI and mapped switches. And every plugin passes [pluginval](https://github.com/Tracktion/pluginval) at its strictest level.
 
 Want to dig deeper? 📚 [Plugin manuals](docs/plugins/) · [Using the plugins in your DAW](docs/DAWS.md) · [Building on every platform](docs/BUILDING.md) · [Developer guide](docs/DEVELOPMENT.md)
 
@@ -779,12 +758,14 @@ FreeAudioFX/
 │   ├── effectamps/           # 21 effect amps, one shared source file
 │   ├── pedals/               # 20 pedals, one shared source file
 │   ├── Pedalboard/
-│   └── Looper/
+│   ├── Looper/
+│   └── RhythmicAcid/         # the groovebox
 ├── shared/
 │   ├── dsp/                  # amp building blocks: tubes, tone stacks, cabinets, gate
 │   ├── fx/                   # the effects library behind every pedal
 │   ├── amps/                 # effect amp models and engine
 │   ├── looper/               # the looper engine
+│   ├── groovebox/            # Rhythmic Acid's engine: sequencer, machines, mix
 │   ├── art/                  # the artwork of every amp (SVG)
 │   ├── plugin/ ui/           # plugin wrappers, knobs, editors
 ├── tests/                    # automated DSP and plugin tests
@@ -811,6 +792,7 @@ Python is used only for side jobs such as generating the README artwork, never i
 - [x] 21 effect amps.
 - [x] Artwork for every amp, with ornaments around the controls.
 - [x] Looper: overdub with undo, tempo sync, and loops saved with the project.
+- [x] Rhythmic Acid, a groovebox: sequencer, 11 sound machines, sampler, mix, live playing, funny mode, MIDI clock and CV (in development, DAW testing next).
 - [ ] Hands-on testing in Ableton Live (incl. Lite), Logic Pro, GarageBand, REAPER, FL Studio, Cubase, Studio One and Bitwig on macOS and Windows, and REAPER/Bitwig/Ardour on Linux.
 - [ ] Presets and an input level meter.
 - [ ] Pro Tools (AAX) and CLAP builds.
@@ -818,7 +800,7 @@ Python is used only for side jobs such as generating the README artwork, never i
 - [ ] Expand the collection:
   - 🎚️ **Mixing effects:** EQ, filters and dynamics
   - 🌀 **Creative sound design:** modulation, experimental effects, workflow utilities
-  - 🎹 **Virtual instruments:** simple synthesizers and other sound generators
+  - 🎹 **More virtual instruments:** synthesizers and other sound generators
   - 📈 **Audio analysis:** meters, visualizers and diagnostic tools
   - 🤖 **Optional AI-assisted tools**, only where they genuinely help
 

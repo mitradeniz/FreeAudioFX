@@ -70,7 +70,7 @@ def hero():
     W, H = 1200, 430
     clean = wave_path(0, 1200 + 160, 0, 26, 80, "clean")
     dirty = wave_path(0, 1200 + 160, 0, 26, 80, "dirty")
-    s = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Open Audio Plugins - free amp simulators and audio effects">
+    s = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Open Audio Plugins - free instruments, amp simulators and audio effects">
 <title>Open Audio Plugins</title>
 <style>
   .knob {{ transform-box: fill-box; transform-origin: center; animation: wiggle 3s ease-in-out infinite alternate; }}
@@ -104,7 +104,7 @@ def hero():
 <!-- title -->
 <text x="64" y="118" font-family="{FONT}" font-weight="800" font-size="70" fill="#f5f5f5">Open Audio</text>
 <text x="64" y="192" font-family="{FONT}" font-weight="800" font-size="70" fill="url(#title)">Plugins</text>
-<text x="66" y="238" font-family="{FONT}" font-size="23" fill="#a9abb2">Free amps, pedals &amp; a looper for your DAW</text>
+<text x="66" y="238" font-family="{FONT}" font-size="23" fill="#a9abb2">Free instruments, amps, pedals &amp; a looper</text>
 
 <!-- chips -->
 <g font-family="{FONT}" font-size="15" font-weight="700">
