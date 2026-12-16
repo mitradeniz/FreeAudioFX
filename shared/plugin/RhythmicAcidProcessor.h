@@ -147,6 +147,33 @@ public:
 
     /** Chooses the pattern to play (through the Pattern parameter, so the host sees it). */
     void selectPattern (int index);
+
+    //==============================================================================
+    // The session grid and the arrangement (message thread)
+
+    /** Launches a clip: the channel plays that pattern's track from the next pattern change (from its
+        start, also when it already plays it); a pattern below 0 stops the channel there. */
+    void launchClip (int channel, int pattern);
+    /** Launches a row: the pattern is chosen and every channel follows it again. */
+    void launchScene (int pattern);
+    void stopAllClips();
+    /** What the grid asked a channel to play: a pattern, clipFollow or clipStop. */
+    int getClip (int channel) const noexcept;
+    /** What a channel plays now (a pattern, -1: nothing) and next (a pattern, clipStop, clipNone: no change). */
+    int getChannelPattern (int channel) const noexcept { return engine.getChannelPattern (channel); }
+    int getChannelQueued (int channel) const noexcept  { return engine.getChannelQueued (channel); }
+    double getBeat() const noexcept                    { return engine.getBeat(); }
+    bool isClockRunning() const noexcept               { return engine.isClockRunning(); }
+    /** Whether the arrangement plays (the Arrangement Mode parameter). */
+    bool isArranging() const noexcept;
+    /** Paints bars of the arrangement (0-based, both included) with a pattern (below 0: empty) on a channel
+        (below 0: every channel); painting past the end makes the arrangement longer. */
+    void setArrangeCells (int channel, int firstBar, int lastBar, int pattern);
+    void setArrangeLength (int bars);
+    /** The song (SONG strip) laid out as the arrangement, every channel playing each entry's pattern. */
+    void arrangeSong();
+    void clearArrangement();
+    groovebox::Arrangement getArrangement() const;
     int getSelectedPattern() const noexcept;
     int getPlayingPattern() const noexcept       { return engine.getPlayingPattern(); }
     int getQueuedPattern() const noexcept        { return engine.getQueuedPattern(); }
@@ -375,6 +402,9 @@ private:
     std::atomic<float>* masterLevel = nullptr;
     std::atomic<float>* tempo = nullptr;
     std::atomic<float>* patternChoice = nullptr;
+    std::atomic<float>* arrangeMode = nullptr;
+    std::array<std::atomic<int>, numChannels> clipSources;            // the session grid's requests (message thread writes)
+    std::array<std::atomic<std::uint32_t>, numChannels> clipSerials;
 
     // The bank: edited on the message thread, copied to the audio thread.
     juce::CriticalSection bankLock;

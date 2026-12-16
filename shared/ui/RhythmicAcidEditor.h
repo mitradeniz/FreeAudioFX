@@ -52,9 +52,12 @@ public:
     bool isKeyOverlayShown() const noexcept;
     /** Opens or closes the full key map page. */
     void showKeyPage (bool);
-    /** Opens or closes the mixer: every channel's sends, pan, fader, meter, mute, solo and output on one page. */
-    void showMixer (bool);
-    bool isMixerShown() const noexcept;
+    /** The page over the panel: 0 none (the panel), 1 the MIXER (every channel's sends, pan, fader, meter, mute,
+        solo and output), 2 the SESSION grid (clips), 3 the ARRANGEment. */
+    void showView (int);
+    int getView() const noexcept { return view; }
+    void showMixer (bool show) { showView (show ? 1 : 0); }
+    bool isMixerShown() const noexcept { return view == 1; }
 
     // For tests: what the panel is editing.
     int getSelectedChannel() const noexcept { return channel; }
@@ -122,6 +125,8 @@ private:
     class Overlay;
     class KeyPage;
     class MixerPage;
+    class SessionPage;
+    class ArrangePage;
     class XYPad;
     struct Badge
     {
@@ -260,7 +265,10 @@ private:
     std::unique_ptr<Overlay> overlay;
     std::unique_ptr<KeyPage> keyPage;
     std::unique_ptr<MixerPage> mixerPage;
-    juce::TextButton mixerButton { "MIXER" };
+    std::unique_ptr<SessionPage> sessionPage;
+    std::unique_ptr<ArrangePage> arrangePage;
+    juce::TextButton mixerButton { "MIXER" }, sessionButton { "SESSION" }, arrangeButton { "ARRANGE" };
+    int view = 0;
     juce::TextButton octaveDown { "OCT -" }, octaveUp { "OCT +" }, recordButton2 { "REC" }, scaleLockButton { "SCALE LOCK" },
                      keyMapButton { "KEY MAP" }, fullMapButton { "FULL MAP" }, saveButton { "SAVE" }, openButton { "OPEN" };
     juce::Slider quantizeKnob;

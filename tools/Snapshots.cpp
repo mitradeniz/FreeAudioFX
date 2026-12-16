@@ -295,6 +295,46 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     save ("rhythmic-acid-mixer.png");
     view->getPanel().showMixer (false);
 
+    // The session grid with a few patterns from the styles, a row playing and a clip of its own on channel 12;
+    // then an arrangement of them.
+    const auto play = [&] (int blocks)
+    {
+        for (int b = 0; b < blocks; ++b)
+        {
+            buffer.clear();
+            juce::MidiBuffer midi;
+            groovebox.processBlock (buffer, midi);
+            head.beat += block / rate * bpm / 60.0;
+            if (b % 3 == 2)
+                view->refresh();
+        }
+    };
+    groovebox.applyStyle (1, true, 3u);   // ACID into A02
+    groovebox.applyStyle (2, true, 4u);   // RAVE into A03
+    groovebox.launchScene (1);
+    play (250);
+    groovebox.launchClip (11, 0);
+    groovebox.launchClip (8, 2);
+    play (250);
+    groovebox.launchClip (6, -1);
+    play (20);
+    view->getPanel().showView (2);
+    play (6);
+    save ("rhythmic-acid-session.png");
+
+    groovebox.setArrangeCells (-1, 0, 3, 1);
+    groovebox.setArrangeCells (-1, 4, 7, 2);
+    groovebox.setArrangeCells (-1, 8, 11, 1);
+    groovebox.setArrangeCells (4, 4, 7, 1);
+    groovebox.setArrangeCells (11, 0, 3, -1);
+    groovebox.setArrangeCells (11, 8, 11, 0);
+    groovebox.setArrangeCells (0, 3, 3, -1);
+    groovebox.getParameters().getParameter ("arrange_mode")->setValueNotifyingHost (1.0f);
+    view->getPanel().showView (3);
+    play (60);
+    save ("rhythmic-acid-arrange.png");
+    view->getPanel().showView (0);
+
     groovebox.editorBeingDeleted (editor.get());
     groovebox.setPlayHead (nullptr);
 }

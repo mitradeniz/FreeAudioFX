@@ -349,6 +349,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
         auto perform = std::make_unique<juce::AudioProcessorParameterGroup> ("perform", "Perform", "|");
         perform->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "fill", 7 }, "Fill", false));
         perform->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "song_mode", 7 }, "Song Mode", false));
+        perform->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "arrange_mode", 17 }, "Arrangement Mode", false));
         perform->addChild (percent ("crossfader", "Crossfader", 0.0f, 0.0f));
         perform->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "scene_a", 7 }, "Scene A", scenes, 0));
         perform->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "scene_b", 7 }, "Scene B", scenes, 1));
@@ -441,6 +442,12 @@ RhythmicAcidProcessor::RhythmicAcidProcessor()
             loopParameters[i] = parameters.getRawParameterValue (loopIds[i]);
     }
     tempo = parameters.getRawParameterValue ("tempo");
+    arrangeMode = parameters.getRawParameterValue ("arrange_mode");
+    for (int c = 0; c < numChannels; ++c)
+    {
+        clipSources[(size_t) c].store (groovebox::clipFollow);
+        clipSerials[(size_t) c].store (0u);
+    }
     patternChoice = parameters.getRawParameterValue ("pattern");
 
     audioBank = new groovebox::Bank (*bank);
@@ -656,6 +663,76 @@ int RhythmicAcidProcessor::getSelectedPattern() const noexcept
     return juce::roundToInt (patternChoice->load());
 }
 
+void RhythmicAcidProcessor::launchClip (int channel, int pattern)
+{
+    channel = juce::jlimit (0, numChannels - 1, channel);
+    clipSerials[(size_t) channel].fetch_add (1u);
+    clipSources[(size_t) channel].store (pattern < 0 ? groovebox::clipStop : juce::jlimit (0, groovebox::numPatterns - 1, pattern));
+}
+
+void RhythmicAcidProcessor::launchScene (int pattern)
+{
+    selectPattern (pattern);
+    for (int c = 0; c < numChannels; ++c)
+    {
+        clipSerials[(size_t) c].fetch_add (1u);
+        clipSources[(size_t) c].store (groovebox::clipFollow);
+    }
+}
+
+void RhythmicAcidProcessor::stopAllClips()
+{
+    for (int c = 0; c < numChannels; ++c)
+        launchClip (c, -1);
+}
+
+int RhythmicAcidProcessor::getClip (int channel) const noexcept
+{
+    return clipSources[(size_t) juce::jlimit (0, numChannels - 1, channel)].load();
+}
+
+bool RhythmicAcidProcessor::isArranging() const noexcept
+{
+    return arrangeMode->load() > 0.5f;
+}
+
+void RhythmicAcidProcessor::setArrangeCells (int channel, int firstBar, int lastBar, int pattern)
+{
+    editBank ([=] (groovebox::Bank& b)
+    {
+        auto& a = b.arrangement;
+        const int from = juce::jlimit (0, groovebox::maxArrangeBars - 1, juce::jmin (firstBar, lastBar));
+        const int to = juce::jlimit (0, groovebox::maxArrangeBars - 1, juce::jmax (firstBar, lastBar));
+        for (int c = channel < 0 ? 0 : channel; c <= (channel < 0 ? numChannels - 1 : juce::jmin (channel, numChannels - 1)); ++c)
+            for (int bar = from; bar <= to; ++bar)
+                a.cells[(size_t) c][(size_t) bar] = (std::int8_t) (pattern < 0 ? -1 : juce::jlimit (0, groovebox::numPatterns - 1, pattern));
+        if (pattern >= 0)
+            a.length = (std::uint8_t) juce::jmax ((int) a.length, to + 1);
+    });
+}
+
+void RhythmicAcidProcessor::setArrangeLength (int bars)
+{
+    editBank ([bars] (groovebox::Bank& b) { b.arrangement.length = (std::uint8_t) juce::jlimit (0, groovebox::maxArrangeBars, bars); });
+}
+
+void RhythmicAcidProcessor::arrangeSong()
+{
+    editBank ([] (groovebox::Bank& b) { b.arrangeSong(); });
+}
+
+void RhythmicAcidProcessor::clearArrangement()
+{
+    editBank ([] (groovebox::Bank& b) { b.arrangement.clear(); });
+}
+
+groovebox::Arrangement RhythmicAcidProcessor::getArrangement() const
+{
+    groovebox::Arrangement a;
+    readBank ([&a] (const groovebox::Bank& b) { a = b.arrangement; });
+    return a;
+}
+
 //==============================================================================
 bool RhythmicAcidProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
@@ -755,6 +832,9 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
     const auto perform = [this] (int i) { return performParameters[(size_t) i]->load(); };
     s.fill = perform (0) > 0.5f;
     s.songMode = perform (1) > 0.5f;
+    s.arrangeMode = arrangeMode->load() > 0.5f;
+    for (int c = 0; c < numChannels; ++c)
+        s.clips[(size_t) c] = { clipSources[(size_t) c].load (std::memory_order_relaxed), clipSerials[(size_t) c].load (std::memory_order_relaxed) };
     s.crossfader = perform (2) / 100.0f;
     s.sceneA = juce::roundToInt (perform (3));
     s.sceneB = juce::roundToInt (perform (4));

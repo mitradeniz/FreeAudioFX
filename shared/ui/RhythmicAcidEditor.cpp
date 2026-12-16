@@ -549,7 +549,7 @@ public:
         panel.controlParameters[&limiterButton] = "limiter";
         addAndMakeVisible (limiterButton);
         styleButton (closeButton, text, false);
-        closeButton.onClick = [this] { panel.showMixer (false); };
+        closeButton.onClick = [this] { panel.showView (0); };
         addAndMakeVisible (closeButton);
         updateColumns();
     }
@@ -792,6 +792,421 @@ private:
     juce::TextButton limiterButton { "LIMITER" }, closeButton { "CLOSE" };
     std::unique_ptr<ButtonAttachment> limiterAttachment;
     Roles shownRoles {};
+};
+
+//==============================================================================
+/** The session grid: a column for each channel, a row for each pattern; every cell is that pattern's
+    track on that channel (a clip). A click launches it on its channel at the next pattern change; the
+    row's button on the right launches the whole row (a scene). */
+class RhythmicAcidPanel::SessionPage : public juce::Component
+{
+public:
+    explicit SessionPage (RhythmicAcidPanel& p) : panel (p)
+    {
+        for (int c = 0; c < maxChannels; ++c)
+        {
+            auto& b = stopButtons[(size_t) c];
+            b.setButtonText ("STOP");
+            styleButton (b, dim, false);
+            b.onClick = [this, c] { panel.processor.launchClip (c, -1); };
+            addAndMakeVisible (b);
+        }
+        styleButton (stopAllButton, pink, false);
+        stopAllButton.onClick = [this] { panel.processor.stopAllClips(); };
+        addAndMakeVisible (stopAllButton);
+        styleButton (closeButton, text, false);
+        closeButton.onClick = [this] { panel.showView (0); };
+        addAndMakeVisible (closeButton);
+    }
+
+    juce::Rectangle<int> cellBounds (int channel, int row) const { return { 26 + channel * 82, 58 + row * 44, 78, 40 }; }
+    juce::Rectangle<int> sceneBounds (int row) const             { return { 26 + maxChannels * 82, 58 + row * 44, 160, 40 }; }
+
+    void resized() override
+    {
+        closeButton.setBounds (getWidth() - 120, 6, 90, 22);
+        for (int c = 0; c < maxChannels; ++c)
+            stopButtons[(size_t) c].setBounds (cellBounds (c, numPatterns).withHeight (26).translated (0, 6));
+        stopAllButton.setBounds (sceneBounds (numPatterns).withHeight (26).translated (0, 6));
+    }
+
+    /** Reads what every clip holds (the panel's timer calls it). */
+    void update()
+    {
+        if (! isVisible())
+            return;
+        panel.processor.readBank ([this] (const Bank& bank)
+        {
+            for (int r = 0; r < numPatterns; ++r)
+                for (int c = 0; c < maxChannels; ++c)
+                {
+                    const auto& track = bank.patterns[(size_t) r].tracks[(size_t) c];
+                    const int length = juce::jlimit (1, maxSteps, (int) track.length);
+                    std::uint32_t bits = 0;
+                    for (int i = 0; i < length; ++i)
+                        if (track.steps[(size_t) i].hasTrig())
+                            bits |= 1u << (i * 16 / length);
+                    previews[(size_t) r][(size_t) c] = bits;
+                    lengths[(size_t) r][(size_t) c] = length;
+                }
+        });
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (background);
+        drawPanel (g, getLocalBounds().reduced (20, 0).withTrimmedBottom (4),
+                   "SESSION  -  click a clip to play it on its channel (from the next pattern change); a row's button plays the whole row", lime);
+
+        const bool running = panel.processor.isClockRunning();
+        const bool blink = (juce::Time::getMillisecondCounter() / 250) % 2 == 0;
+        const int playingPattern = panel.processor.getPlayingPattern(), queuedPattern = panel.processor.getQueuedPattern();
+
+        for (int c = 0; c < maxChannels; ++c)
+        {
+            const bool empty = panel.instrumentOf (c) == Role::reserved;
+            const auto colour = panel.colourOf (c);
+            const auto head = cellBounds (c, 0).withY (32).withHeight (20);
+            g.setColour (colour);
+            g.fillRect (head.getX() + 4, head.getY() + 3, 3, 14);
+            g.setFont (font (11.0f, true));
+            g.drawFittedText (panel.nameOf (c), head.getX() + 10, head.getY(), head.getWidth() - 12, head.getHeight(),
+                              juce::Justification::centredLeft, 1, 0.6f);
+
+            const int now = panel.processor.getChannelPattern (c), next = panel.processor.getChannelQueued (c);
+            const int step = panel.processor.getTrackStep (c);
+            for (int r = 0; r < numPatterns; ++r)
+            {
+                const auto cell = cellBounds (c, r).toFloat();
+                const auto bits = previews[(size_t) r][(size_t) c];
+                const bool hasClip = bits != 0 && ! empty;
+                const bool playing = hasClip && now == r, queued = ! empty && next == r;
+                g.setColour (playing ? colour.withAlpha (0.5f) : hasClip ? colour.withAlpha (0.16f) : juce::Colour (0xff0f1420));
+                g.fillRoundedRectangle (cell, 5.0f);
+                if (queued && blink)
+                {
+                    g.setColour (colour);
+                    g.drawRoundedRectangle (cell.reduced (1.0f), 5.0f, 2.0f);
+                }
+                else if (playing)
+                {
+                    g.setColour (colour);
+                    g.drawRoundedRectangle (cell.reduced (0.5f), 5.0f, 1.5f);
+                }
+                if (! hasClip)
+                {
+                    g.setColour (juce::Colour (0xff1c2434));
+                    g.fillRect (juce::Rectangle<float> (6.0f, 6.0f).withCentre (cell.getCentre()));
+                    continue;
+                }
+
+                // A triangle when it plays, its name, its steps.
+                g.setColour (playing ? text : colour);
+                if (playing && running)
+                {
+                    juce::Path play;
+                    play.addTriangle (cell.getX() + 6.0f, cell.getY() + 6.0f, cell.getX() + 6.0f, cell.getY() + 16.0f, cell.getX() + 14.0f, cell.getY() + 11.0f);
+                    g.fillPath (play);
+                }
+                g.setFont (font (10.0f, true));
+                g.drawText (patternName (r), (int) cell.getX() + (playing && running ? 17 : 6), (int) cell.getY() + 3, 40, 16, juce::Justification::centredLeft);
+                for (int i = 0; i < 16; ++i)
+                    if ((bits >> i) & 1u)
+                        g.fillRect (cell.getX() + 6.0f + i * 4.2f, cell.getBottom() - 14.0f, 3.0f, 7.0f);
+                if (playing && running && step >= 0)
+                {
+                    g.setColour (text);
+                    g.fillRect (cell.getX() + 6.0f, cell.getBottom() - 5.0f, (cell.getWidth() - 12.0f) * (float) (step + 1) / (float) lengths[(size_t) r][(size_t) c], 2.0f);
+                }
+            }
+        }
+
+        // The rows (scenes).
+        g.setColour (dim);
+        g.setFont (font (11.0f, true));
+        g.drawText ("ROWS", sceneBounds (0).withY (32).withHeight (20), juce::Justification::centredLeft);
+        for (int r = 0; r < numPatterns; ++r)
+        {
+            const auto b = sceneBounds (r).toFloat();
+            const bool isPlaying = r == playingPattern, isQueued = r == queuedPattern;
+            g.setColour (isPlaying ? lime.withAlpha (0.3f) : juce::Colour (0xff111724));
+            g.fillRoundedRectangle (b, 5.0f);
+            g.setColour (isQueued && blink ? lime : isPlaying ? lime : juce::Colour (0xff2a3346));
+            g.drawRoundedRectangle (b.reduced (0.5f), 5.0f, isQueued ? 2.0f : 1.0f);
+            juce::Path play;
+            play.addTriangle (b.getX() + 10.0f, b.getCentreY() - 6.0f, b.getX() + 10.0f, b.getCentreY() + 6.0f, b.getX() + 20.0f, b.getCentreY());
+            g.setColour (isPlaying ? lime : dim);
+            g.fillPath (play);
+            g.setColour (isPlaying ? text : dim);
+            g.setFont (font (12.0f, true));
+            g.drawText (juce::String (patternName (r)) + "  ROW", (int) b.getX() + 28, (int) b.getY(), 120, (int) b.getHeight(), juce::Justification::centredLeft);
+        }
+
+        g.setColour (dim);
+        g.setFont (font (10.5f));
+        g.drawText ("Each clip is a pattern's track: edit it in the panel. An empty slot stops its channel. Right-click a clip for more.",
+                    26, 800, 1100, 16, juce::Justification::centredLeft);
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (e.eventComponent != this)
+            return;
+        const auto pos = e.getPosition();
+        for (int r = 0; r < numPatterns; ++r)
+        {
+            if (sceneBounds (r).contains (pos))
+                return panel.processor.launchScene (r);
+            for (int c = 0; c < maxChannels; ++c)
+                if (cellBounds (c, r).contains (pos))
+                {
+                    if (panel.instrumentOf (c) == Role::reserved)
+                        return panel.showInstrumentMenu (c);
+                    const bool hasClip = previews[(size_t) r][(size_t) c] != 0;
+                    if (e.mods.isPopupMenu())
+                        return showClipMenu (c, r, hasClip);
+                    panel.processor.launchClip (c, hasClip ? r : -1);
+                    panel.selectChannel (c);
+                    return;
+                }
+        }
+    }
+
+private:
+    void showClipMenu (int c, int r, bool hasClip)
+    {
+        juce::PopupMenu menu;
+        menu.addSectionHeader (panel.nameOf (c) + "  -  " + patternName (r));
+        menu.addItem (1, "Play it", hasClip);
+        menu.addItem (2, "Stop " + panel.nameOf (c));
+        menu.addItem (3, "Clear this clip", hasClip);
+        juce::Component::SafePointer<SessionPage> safe (this);
+        menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [safe, c, r] (int result)
+        {
+            if (safe == nullptr || result <= 0)
+                return;
+            auto& processor = safe->panel.processor;
+            if (result == 1)
+                processor.launchClip (c, r);
+            else if (result == 2)
+                processor.launchClip (c, -1);
+            else if (result == 3)
+                processor.editPattern (r, [c] (Pattern& pt) { pt.tracks[(size_t) c].clear(); });
+            safe->update();
+        });
+    }
+
+    RhythmicAcidPanel& panel;
+    std::array<juce::TextButton, maxChannels> stopButtons;
+    juce::TextButton stopAllButton { "STOP ALL" }, closeButton { "CLOSE" };
+    std::array<std::array<std::uint32_t, maxChannels>, numPatterns> previews {};
+    std::array<std::array<int, maxChannels>, numPatterns> lengths {};
+};
+
+//==============================================================================
+/** The arrangement: a row for each channel along the bars. Paint a pattern (the brush) into bars by
+    dragging; a run of bars with the same pattern is one clip, played from its start. ARRANGEMENT MODE
+    plays it, from the clock's bar 1. */
+class RhythmicAcidPanel::ArrangePage : public juce::Component
+{
+public:
+    static constexpr int barsShown = 32, barWidth = 32, gridX = 120, gridY = 96, rowHeight = 52;
+
+    explicit ArrangePage (RhythmicAcidPanel& p) : panel (p)
+    {
+        styleButton (modeButton, lime);
+        modeAttachment = std::make_unique<ButtonAttachment> (panel.processor.getParameters(), "arrange_mode", modeButton);
+        panel.controlParameters[&modeButton] = "arrange_mode";
+        for (int i = 0; i < numPatterns; ++i)
+            brushBox.addItem (patternName (i), i + 1);
+        brushBox.setSelectedId (1, juce::dontSendNotification);
+        brushBox.setWantsKeyboardFocus (false);
+        for (auto* b : { &shorter, &longer, &fromSong, &clearAll, &earlier, &later, &closeButton })
+            styleButton (*b, text, false);
+        shorter.onClick = [this] { panel.processor.setArrangeLength (juce::jmax (0, (int) arrangement.length - 1)); update(); };
+        longer.onClick = [this] { panel.processor.setArrangeLength (juce::jmin (maxArrangeBars, (int) arrangement.length + 1)); update(); };
+        fromSong.onClick = [this] { panel.processor.arrangeSong(); update(); };
+        clearAll.onClick = [this] { panel.processor.clearArrangement(); update(); };
+        earlier.onClick = [this] { firstBar = juce::jmax (0, firstBar - barsShown); update(); };
+        later.onClick = [this] { firstBar = juce::jmin (maxArrangeBars - barsShown, firstBar + barsShown); update(); };
+        closeButton.onClick = [this] { panel.showView (0); };
+        for (auto* c : { (juce::Component*) &modeButton, (juce::Component*) &brushBox, (juce::Component*) &shorter, (juce::Component*) &longer,
+                         (juce::Component*) &fromSong, (juce::Component*) &clearAll, (juce::Component*) &earlier, (juce::Component*) &later,
+                         (juce::Component*) &closeButton })
+            addAndMakeVisible (*c);
+    }
+
+    juce::Rectangle<int> cellBounds (int channel, int bar) const
+    {
+        return { gridX + (bar - firstBar) * barWidth, gridY + channel * rowHeight, barWidth, rowHeight - 6 };
+    }
+
+    void resized() override
+    {
+        closeButton.setBounds (getWidth() - 120, 6, 90, 22);
+        modeButton.setBounds (34, 34, 170, 26);
+        brushBox.setBounds (270, 34, 80, 26);
+        shorter.setBounds (430, 34, 30, 26);
+        longer.setBounds (520, 34, 30, 26);
+        fromSong.setBounds (570, 34, 110, 26);
+        clearAll.setBounds (686, 34, 80, 26);
+        earlier.setBounds (1010, 34, 30, 26);
+        later.setBounds (1140, 34, 30, 26);
+    }
+
+    void update()
+    {
+        if (! isVisible())
+            return;
+        arrangement = panel.processor.getArrangement();
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (background);
+        drawPanel (g, getLocalBounds().reduced (20, 0).withTrimmedBottom (4),
+                   "ARRANGE  -  paint each channel's patterns along the bars (drag; right-drag erases, shift-click picks a pattern)", lime);
+        label (g, "BRUSH", 216, 35, 54);
+        label (g, "BARS", 386, 35, 44);
+        g.setColour (text);
+        g.setFont (font (13.0f, true));
+        g.drawText (juce::String (arrangement.length), 462, 35, 56, 24, juce::Justification::centred);
+        g.setColour (dim);
+        g.setFont (font (11.0f, true));
+        g.drawText ("BARS " + juce::String (firstBar + 1) + "-" + juce::String (firstBar + barsShown), 1042, 35, 96, 24, juce::Justification::centred);
+
+        // The bar numbers, and the end of the arrangement.
+        for (int b = firstBar; b < firstBar + barsShown; ++b)
+        {
+            const auto x = gridX + (b - firstBar) * barWidth;
+            g.setColour (b % 4 == 0 ? text : dim);
+            g.setFont (font (b % 4 == 0 ? 10.0f : 8.5f, b % 4 == 0));
+            g.drawText (juce::String (b + 1), x, 74, barWidth, 16, juce::Justification::centred);
+        }
+
+        for (int c = 0; c < maxChannels; ++c)
+        {
+            const auto colour = panel.colourOf (c);
+            const auto rowTop = gridY + c * rowHeight;
+            g.setColour (c == panel.channel ? colour.withAlpha (0.12f) : juce::Colour (0xff0f1420));
+            g.fillRoundedRectangle (26.0f, (float) rowTop, 90.0f, (float) rowHeight - 6.0f, 5.0f);
+            g.setColour (colour);
+            g.fillRect (30, rowTop + 8, 3, 14);
+            g.setFont (font (11.0f, true));
+            g.drawFittedText (panel.nameOf (c), 37, rowTop + 4, 76, 22, juce::Justification::centredLeft, 1, 0.6f);
+
+            for (int b = firstBar; b < firstBar + barsShown; ++b)
+            {
+                const auto cell = cellBounds (c, b).toFloat();
+                const bool inside = b < arrangement.length;
+                g.setColour (inside ? juce::Colour (0xff131a28) : juce::Colour (0xff0b0f18));
+                g.fillRect (cell.reduced (0.5f, 0.0f));
+                const int pattern = arrangement.at (c, b);
+                if (pattern < 0)
+                    continue;
+                const bool starts = b == 0 || arrangement.at (c, b - 1) != pattern || b == firstBar;
+                const bool ends = arrangement.at (c, b + 1) != pattern;
+                auto clip = cell.withTrimmedLeft (starts ? 2.0f : 0.0f).withTrimmedRight (ends ? 2.0f : 0.0f).reduced (0.0f, 4.0f);
+                g.setColour (colour.withAlpha (0.45f));
+                g.fillRect (clip);
+                g.setColour (colour);
+                g.fillRect (clip.withHeight (3.0f));
+                if (starts)
+                {
+                    g.setColour (text);
+                    g.setFont (font (9.5f, true));
+                    g.drawText (patternName (pattern), (int) clip.getX() + 3, (int) clip.getY() + 6, 40, 14, juce::Justification::centredLeft);
+                }
+            }
+        }
+
+        // Bar lines every four bars, and where the arrangement plays.
+        for (int b = firstBar; b <= firstBar + barsShown; b += 4)
+        {
+            g.setColour (juce::Colour (0xff2a3346));
+            g.fillRect (gridX + (b - firstBar) * barWidth, gridY - 4, 1, maxChannels * rowHeight);
+        }
+        if (arrangement.length > 0 && arrangement.length >= firstBar && arrangement.length <= firstBar + barsShown)
+        {
+            g.setColour (pink);
+            g.fillRect (gridX + (arrangement.length - firstBar) * barWidth - 1, gridY - 6, 2, maxChannels * rowHeight + 2);
+        }
+        if (panel.processor.isArranging() && panel.processor.isClockRunning() && arrangement.length > 0)
+        {
+            const double bars = std::fmod (std::max (0.0, panel.processor.getBeat()) / 4.0, (double) arrangement.length);
+            if (bars >= firstBar && bars < firstBar + barsShown)
+            {
+                const float x = (float) gridX + (float) ((bars - firstBar) * barWidth);
+                g.setColour (text);
+                g.fillRect (x, (float) gridY - 8.0f, 2.0f, (float) (maxChannels * rowHeight + 4));
+            }
+        }
+
+        g.setColour (dim);
+        g.setFont (font (10.5f));
+        g.drawText ("A run of bars with the same pattern is one clip: its track plays from its start. The pink line is the end: it loops from there.",
+                    26, 800, 1120, 16, juce::Justification::centredLeft);
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (e.eventComponent != this)
+            return;
+        painting = false;
+        const auto pos = e.getPosition();
+        for (int c = 0; c < maxChannels; ++c)
+        {
+            if (juce::Rectangle<int> (26, gridY + c * rowHeight, 90, rowHeight - 6).contains (pos))
+                return panel.selectChannel (c);
+            for (int b = firstBar; b < firstBar + barsShown; ++b)
+                if (cellBounds (c, b).contains (pos))
+                {
+                    if (e.mods.isShiftDown())
+                    {
+                        if (const int pattern = arrangement.at (c, b); pattern >= 0)
+                            brushBox.setSelectedId (pattern + 1, juce::dontSendNotification);
+                        return;
+                    }
+                    painting = true;
+                    paintRow = c;
+                    paintFrom = b;
+                    erasing = e.mods.isPopupMenu();
+                    paintTo (b);
+                    return;
+                }
+        }
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (! painting || e.eventComponent != this)
+            return;
+        const int b = firstBar + juce::jlimit (0, barsShown - 1, (e.getPosition().x - gridX) / barWidth);
+        if (b != lastPainted)
+            paintTo (b);
+    }
+
+    /** Paints (or erases) a channel's bars from where the drag began to `bar`. */
+    void paintTo (int bar)
+    {
+        lastPainted = bar;
+        panel.processor.setArrangeCells (paintRow, paintFrom, bar, erasing ? -1 : brushBox.getSelectedId() - 1);
+        update();
+    }
+
+    int getBrush() const { return brushBox.getSelectedId() - 1; }
+
+private:
+    RhythmicAcidPanel& panel;
+    juce::TextButton modeButton { "ARRANGEMENT MODE" }, shorter { "-" }, longer { "+" }, fromSong { "FROM SONG" }, clearAll { "CLEAR" },
+                     earlier { "<" }, later { ">" }, closeButton { "CLOSE" };
+    std::unique_ptr<ButtonAttachment> modeAttachment;   // (after its button)
+    juce::ComboBox brushBox;
+    Arrangement arrangement;
+    int firstBar = 0, paintRow = 0, paintFrom = 0, lastPainted = -1;
+    bool painting = false, erasing = false;
 };
 
 RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
@@ -1469,13 +1884,23 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     overlay = std::make_unique<Overlay> (*this);
     keyPage = std::make_unique<KeyPage> (*this);
     mixerPage = std::make_unique<MixerPage> (*this);
+    sessionPage = std::make_unique<SessionPage> (*this);
+    arrangePage = std::make_unique<ArrangePage> (*this);
     addChildComponent (*overlay);
     addChildComponent (*mixerPage);
+    addChildComponent (*sessionPage);
+    addChildComponent (*arrangePage);
     addChildComponent (*keyPage);
-    styleButton (mixerButton, lime);
-    mixerButton.setClickingTogglesState (false);
-    mixerButton.onClick = [this] { showMixer (! isMixerShown()); };
-    addAndMakeVisible (mixerButton);
+    {
+        juce::TextButton* viewButtons[] = { &mixerButton, &sessionButton, &arrangeButton };
+        for (int v = 0; v < 3; ++v)
+        {
+            styleButton (*viewButtons[v], lime);
+            viewButtons[v]->setClickingTogglesState (false);
+            viewButtons[v]->onClick = [this, v] { showView (view == v + 1 ? 0 : v + 1); };
+            addAndMakeVisible (*viewButtons[v]);
+        }
+    }
 
     showBottom (2);
     showMiddle (0, 0);
@@ -1618,8 +2043,11 @@ void RhythmicAcidPanel::resized()
     fullMapButton.setBounds (1024, 18, 80, 24);
     overlay->setBounds (getLocalBounds());
     keyPage->setBounds (getLocalBounds());
-    mixerPage->setBounds (0, 60, getWidth(), getHeight() - 60);
-    mixerButton.setBounds (320, 18, 80, 24);
+    for (auto* viewPage : { (juce::Component*) mixerPage.get(), (juce::Component*) sessionPage.get(), (juce::Component*) arrangePage.get() })
+        viewPage->setBounds (0, 60, getWidth(), getHeight() - 60);
+    mixerButton.setBounds (320, 18, 74, 24);
+    sessionButton.setBounds (398, 18, 80, 24);
+    arrangeButton.setBounds (482, 18, 84, 24);
 
     loadButton.setBounds (672, 800, 64, 26);
     recordButton.setBounds (742, 800, 78, 26);
@@ -2049,6 +2477,10 @@ void RhythmicAcidPanel::refresh()
         updateInstruments();
     if (mixerPage != nullptr)
         mixerPage->update();
+    if (sessionPage != nullptr)
+        sessionPage->update();
+    if (arrangePage != nullptr)
+        arrangePage->update();
     for (int c = 0; c < maxChannels; ++c)
     {
         auto& ch = channels[(size_t) c];
@@ -2587,25 +3019,29 @@ void RhythmicAcidPanel::showKeyPage (bool show)
     repaint();
 }
 
-void RhythmicAcidPanel::showMixer (bool show)
+void RhythmicAcidPanel::showView (int newView)
 {
-    if (mixerPage == nullptr)
+    if (mixerPage == nullptr || sessionPage == nullptr || arrangePage == nullptr)
         return;
-    mixerPage->setVisible (show);
-    mixerButton.setToggleState (show, juce::dontSendNotification);
-    if (show)
+    view = juce::jlimit (0, 3, newView);
+    juce::Component* pages[] = { mixerPage.get(), sessionPage.get(), arrangePage.get() };
+    juce::TextButton* buttons[] = { &mixerButton, &sessionButton, &arrangeButton };
+    for (int v = 0; v < 3; ++v)
     {
-        mixerPage->updateColumns();
-        mixerPage->toFront (false);
+        pages[v]->setVisible (view == v + 1);
+        buttons[v]->setToggleState (view == v + 1, juce::dontSendNotification);
+    }
+    if (view > 0)
+    {
+        pages[view - 1]->toFront (false);
         if (keyPage != nullptr && keyPage->isVisible())
             keyPage->toFront (false);
     }
+    if (view == 1)
+        mixerPage->updateColumns();
+    sessionPage->update();
+    arrangePage->update();
     repaint();
-}
-
-bool RhythmicAcidPanel::isMixerShown() const noexcept
-{
-    return mixerPage != nullptr && mixerPage->isVisible();
 }
 
 void RhythmicAcidPanel::mouseUp (const juce::MouseEvent&) {}
@@ -2775,9 +3211,9 @@ bool RhythmicAcidPanel::keyPressed (const juce::KeyPress& key)
         repaint();
         return true;
     }
-    if (key == juce::KeyPress::escapeKey && isMixerShown())
+    if (key == juce::KeyPress::escapeKey && view != 0)
     {
-        showMixer (false);
+        showView (0);
         return true;
     }
 
@@ -3646,18 +4082,18 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
         paintLoop (g);
 
     // MIDI learn, or what happened to the project.
-    g.setFont (font (11.5f, true));
+    g.setFont (font (10.5f, true));
     if (const auto target = processor.getMidiLearnTarget(); target.isNotEmpty())
     {
         auto* parameter = processor.getParameters().getParameter (target);
         g.setColour (pink);
         g.drawFittedText ("MIDI LEARN: move a control for " + (parameter != nullptr ? parameter->getName (40) : target)
-                        + "  (Esc cancels)", 412, 12, 236, 36, juce::Justification::centredLeft, 2);
+                        + "  (Esc cancels)", 320, 44, 560, 15, juce::Justification::centredLeft, 1);
     }
     else if (projectMessage.isNotEmpty())
     {
         g.setColour (dim);
-        g.drawFittedText (projectMessage, 412, 12, 236, 36, juce::Justification::centredLeft, 2);
+        g.drawFittedText (projectMessage, 320, 44, 560, 15, juce::Justification::centredLeft, 1);
     }
 }
 

@@ -155,8 +155,8 @@ void testLayout()
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
     for (const auto* id : RhythmicAcidProcessor::loopIds)
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 427,
-           "427 parameters: 26 sound settings, mute, output, solo, outside-only and instrument for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing, 6 for outside gear, 7 for looping");
+    check (allThere && p.getParameters().processor.getParameters().size() == 428,
+           "428 parameters: 26 sound settings, mute, output, solo, outside-only and instrument for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 13 for performing, 6 for outside gear, 7 for looping");
 
     // The mix's defaults reach the engine as its own defaults.
     {
@@ -1004,6 +1004,76 @@ void testPerform()
     check (back, "the song and the scenes are saved with the project");
 }
 
+void testSession()
+{
+    section ("Rhythmic Acid plugin: the session grid and the arrangement");
+    using namespace oap::groovebox;
+
+    RhythmicAcidProcessor p;
+    p.editPattern (1, [] (Pattern& pt)
+    {
+        pt.clear();
+        auto& st = pt.tracks[4].steps[2];
+        st.setFlag (Step::trigFlag, true);
+        st.note = 69;
+    });
+    Rig rig (p);
+    rig.run (0.5);
+    p.launchClip (4, 1);
+    rig.run (0.1);
+    const int queued = p.getChannelQueued (4);
+    rig.run (2.0);   // past the bar line (2 s at 120 BPM)
+    check (queued == 1 && p.getChannelPattern (4) == 1 && p.getChannelPattern (0) == 0 && p.getClip (4) == 1,
+           "a launched clip waits for the bar, then the ACID channel plays A02's track while the others go on with A01");
+    p.launchScene (2);
+    rig.run (2.2);
+    check (p.getSelectedPattern() == 2 && p.getChannelPattern (4) == 2 && p.getChannelPattern (0) == 2 && p.getClip (4) == clipFollow,
+           "a row (scene) chooses its pattern and every channel follows it");
+    p.stopAllClips();
+    rig.run (2.2);
+    check (p.getChannelPattern (4) == -1 && p.getChannelPattern (0) == -1, "STOP ALL stops every channel on the next bar");
+
+    // The arrangement: every channel plays A01 for two bars, the ACID channel A02 in the second.
+    p.setArrangeCells (-1, 0, 1, 0);
+    p.setArrangeCells (4, 1, 1, 1);
+    const auto a = p.getArrangement();
+    check (a.length == 2 && a.at (0, 1) == 0 && a.at (4, 1) == 1 && a.at (4, 0) == 0, "painting the arrangement");
+    setParameter (p, "arrange_mode", 1.0f);
+    rig.head.beat = 0.0;
+    rig.run (0.5);
+    const int firstBar = p.getChannelPattern (4);
+    rig.run (2.0);
+    check (p.isArranging() && firstBar == 0 && p.getChannelPattern (4) == 1 && p.getChannelPattern (0) == 0,
+           "ARRANGEMENT MODE plays it bar by bar (over the stopped clips)");
+
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    RhythmicAcidProcessor q;
+    q.setStateInformation (state.getData(), (int) state.getSize());
+    check (q.getArrangement() == a && parameterValue (q, "arrange_mode") > 0.5f, "the arrangement is saved with the project");
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor (q.createEditorAndMakeActive());
+    if (auto* view = dynamic_cast<oap::ui::RhythmicAcidEditor*> (editor.get()))
+    {
+        auto& panel = view->getPanel();
+        panel.showView (2);
+        panel.refresh();
+        const auto session = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        const bool sessionShown = panel.getView() == 2 && session.getWidth() > 0;
+        panel.showView (3);
+        panel.refresh();
+        const auto arrange = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        const bool arrangeShown = panel.getView() == 3 && ! panel.isMixerShown() && arrange.getWidth() > 0;
+        panel.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+        check (sessionShown && arrangeShown && panel.getView() == 0, "the SESSION and ARRANGE pages open over the panel, one at a time; Esc closes them");
+        q.editorBeingDeleted (editor.get());
+    }
+    else
+    {
+        check (false, "the editor opens");
+    }
+}
+
 void testInstruments()
 {
     section ("Rhythmic Acid plugin: instruments on the channels");
@@ -1203,5 +1273,6 @@ void runRhythmicAcidPluginTests()
     testPatterns();
     testPatternState();
     testInstruments();
+    testSession();
     testEditor();
 }
