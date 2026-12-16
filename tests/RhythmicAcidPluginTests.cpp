@@ -155,8 +155,8 @@ void testLayout()
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
     for (const auto* id : RhythmicAcidProcessor::loopIds)
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 414,
-           "414 parameters: 26 sound settings, mute, output, solo and outside-only for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing, 6 for outside gear, 6 for looping");
+    check (allThere && p.getParameters().processor.getParameters().size() == 415,
+           "415 parameters: 26 sound settings, mute, output, solo and outside-only for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing, 6 for outside gear, 7 for looping");
 
     // The mix's defaults reach the engine as its own defaults.
     {
@@ -531,6 +531,35 @@ void testLoops()
                "with LOOP SOURCE on Input the sidechain is looped and heard (its input channel is off)");
     }
 
+    // The loop follows the music: it stops with the clock and starts again with it, on the bar line.
+    {
+        RhythmicAcidProcessor p;
+        setParameter (p, "loop_length", 1.0f);
+        Rig rig (p);
+        p.sendLoopSwitch (Switch::down);
+        p.sendLoopSwitch (Switch::up);
+        rig.run (4.5);
+        const auto playing = p.getLoopStatus().state;
+        const auto kick = p.getTriggerCount (0);
+        rig.run (1.0);
+        const bool patternRests = p.getTriggerCount (0) == kick;
+        rig.head.playing = false;
+        rig.run (0.2);
+        const auto stopped = p.getLoopStatus().state;
+        rig.head.playing = true;
+        rig.head.beat = 16.0;
+        rig.run (0.2);
+        const auto again = p.getLoopStatus();
+        check (playing == State::Playing && stopped == State::Stopped && again.state == State::Playing && again.positionSeconds < 0.25,
+               "the loop stops when the music stops, and starts again from its beginning when it plays");
+        check (patternRests, "while a loop of the mix plays, the pattern rests (REPLACES PATTERN)");
+
+        setParameter (p, "loop_replaces", 0.0f);
+        const auto before = p.getTriggerCount (0);
+        rig.run (1.0);
+        check (p.getTriggerCount (0) > before, "switched off, the pattern plays along with the loop");
+    }
+
     // REC with nothing keeping time starts the own clock; UNDO takes the take back, and puts it back.
     {
         using namespace oap::groovebox;
@@ -551,6 +580,24 @@ void testLoops()
         p.copyPattern (0, redone);
         check (recorded.tracks[5].steps[2].hasTrig() && undo && ! undone.tracks[5].steps[2].hasTrig() && redone.tracks[5].steps[2].hasTrig(),
                "UNDO takes the last take back, again puts it back");
+    }
+
+    // Every track at 32 steps at once: the new steps repeat what was there, the pattern changes every two bars.
+    {
+        using namespace oap::groovebox;
+        RhythmicAcidProcessor p;
+        Pattern before, after;
+        p.copyPattern (0, before);
+        p.setAllLengths (0, 32);
+        p.copyPattern (0, after);
+        bool all = after.changeLength == 32;
+        for (int c = 0; c < activeChannels; ++c)
+        {
+            all = all && after.tracks[(size_t) c].length == 32;
+            for (int i = 0; i < 16; ++i)
+                all = all && after.tracks[(size_t) c].steps[(size_t) i + 16].hasTrig() == before.tracks[(size_t) c].steps[(size_t) i].hasTrig();
+        }
+        check (all, "EVERY TRACK 32: all channels at 32 steps, the second half repeats the first");
     }
 
     // The timing help is on by default: a note 25 ms early waits for its step (shown in the readout).
@@ -969,6 +1016,35 @@ void testEditor()
     check (view->keyPressed (juce::KeyPress ('q', juce::ModifierKeys(), 'q')), "Q is the loop switch");
     rig.run (0.2);
     check (p.getLoopStatus().state == oap::looper::State::Recording, "and starts recording a loop (no clock: at once)");
+
+    // Key learn: a key for FILL (held), for a pattern and for a knob (to the top while held).
+    using oap::KeyAction;
+    view->getPanel().learnKey ({ KeyAction::parameter, 0, "fill" }, "Fill");
+    view->keyPressed (juce::KeyPress ('[', juce::ModifierKeys(), '['));
+    const bool learned = ! view->getPanel().isLearningKey() && p.keyMap.find ("[") == KeyAction { KeyAction::parameter, 0, "fill" };
+    view->keyPressed (juce::KeyPress ('[', juce::ModifierKeys(), '['));
+    const bool fillOn = parameterValue (p, "fill") > 0.5f;
+    view->getPanel().keyStateChanged (false);
+    check (learned && fillOn && parameterValue (p, "fill") < 0.5f, "key learn: the key holds FILL while it is down");
+    view->getPanel().learnKey ({ KeyAction::pattern, 4 }, "pattern A05");
+    view->keyPressed (juce::KeyPress (']', juce::ModifierKeys(), ']'));
+    view->keyPressed (juce::KeyPress (']', juce::ModifierKeys(), ']'));
+    view->getPanel().keyStateChanged (false);
+    check (p.getSelectedPattern() == 4, "a key for a pattern chooses it");
+    const auto throwId = juce::String ("perf_throw");
+    view->getPanel().learnKey ({ KeyAction::parameter, 0, throwId }, "FX throw");
+    view->keyPressed (juce::KeyPress ('\\', juce::ModifierKeys(), '\\'));
+    view->keyPressed (juce::KeyPress ('\\', juce::ModifierKeys(), '\\'));
+    const float thrown = parameterValue (p, throwId);
+    view->getPanel().keyStateChanged (false);
+    check (thrown > 99.0f && parameterValue (p, throwId) < 0.5f, "a key for a knob takes it to the top while held, then back");
+    {
+        const auto xml = p.keyMap.toXml();
+        oap::KeyMap loaded;
+        loaded.fromXml (xml.get());
+        check (loaded.find ("[") == KeyAction { KeyAction::parameter, 0, "fill" } && loaded.find ("]") == KeyAction { KeyAction::pattern, 4 },
+               "learned keys are saved with the project");
+    }
 
     const bool clockBefore = p.getOwnClockRunning();
     view->keyPressed (juce::KeyPress (juce::KeyPress::spaceKey));

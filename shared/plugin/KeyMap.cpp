@@ -1,6 +1,7 @@
 #include "KeyMap.h"
 
 #include "groovebox/Channels.h"
+#include "groovebox/Pattern.h"
 
 namespace oap
 {
@@ -19,6 +20,9 @@ juce::String KeyAction::describe() const
         case undo:       return "UNDO";
         case loop:       return "LOOP";
         case repeat:     return value <= 1 ? "REPEAT BEAT" : value == 2 ? "REPEAT 1/2" : "REPEAT BAR";
+        case pattern:    return groovebox::patternName (value);
+        case step:       return "STEP " + juce::String (value + 1);
+        case parameter:  return target.toUpperCase();
         case none:
         default:         return {};
     }
@@ -102,6 +106,8 @@ std::unique_ptr<juce::XmlElement> KeyMap::toXml() const
         k->setAttribute ("name", key);
         k->setAttribute ("type", (int) action.type);
         k->setAttribute ("value", action.value);
+        if (action.target.isNotEmpty())
+            k->setAttribute ("target", action.target);
     }
     return xml;
 }
@@ -117,8 +123,8 @@ void KeyMap::fromXml (const juce::XmlElement* xml)
     for (const auto* k : xml->getChildWithTagNameIterator ("Key"))
     {
         const int type = k->getIntAttribute ("type");
-        if (type > KeyAction::none && type <= KeyAction::repeat)
-            set (k->getStringAttribute ("name"), { (KeyAction::Type) type, k->getIntAttribute ("value") });
+        if (type > KeyAction::none && type <= KeyAction::parameter)
+            set (k->getStringAttribute ("name"), { (KeyAction::Type) type, k->getIntAttribute ("value"), k->getStringAttribute ("target") });
     }
 }
 

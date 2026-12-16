@@ -360,6 +360,9 @@ private:
             case KeyAction::undo:       return pink;
             case KeyAction::loop:       return cyan;
             case KeyAction::repeat:     return pink;
+            case KeyAction::pattern:    return lime;
+            case KeyAction::step:       return juce::Colour (0xffffd23f);
+            case KeyAction::parameter:  return cyan;
             case KeyAction::none:
             default:                    return dim;
         }
@@ -367,7 +370,7 @@ private:
 
     void showMenu (const juce::String& key)
     {
-        juce::PopupMenu menu, notes, pads, selects;
+        juce::PopupMenu menu, notes, pads, selects, patterns, steps;
         const auto current = panel.processor.keyMap.find (key);
         for (int v = 0; v < Keyboard::numKeys; ++v)
             notes.addItem (100 + v, KeyAction { KeyAction::note, v }.describe(), true, current == KeyAction { KeyAction::note, v });
@@ -381,6 +384,12 @@ private:
         menu.addSubMenu ("Note", notes);
         menu.addSubMenu ("Pad (plays a channel)", pads);
         menu.addSubMenu ("Select channel", selects);
+        for (int i = 0; i < numPatterns; ++i)
+            patterns.addItem (400 + i, patternName (i), true, current == KeyAction { KeyAction::pattern, i });
+        for (int i = 0; i < 16; ++i)
+            steps.addItem (500 + i, "Step " + juce::String (i + 1), true, current == KeyAction { KeyAction::step, i });
+        menu.addSubMenu ("Pattern", patterns);
+        menu.addSubMenu ("Step (sets or clears it, on the page shown)", steps);
         menu.addItem (2, "Play / stop the own clock", true, current.type == KeyAction::play);
         menu.addItem (3, "Record on / off", true, current.type == KeyAction::record);
         menu.addItem (4, "Octave down", true, current.type == KeyAction::octaveDown);
@@ -404,6 +413,8 @@ private:
             else if (result == 6)   a = { KeyAction::undo, 0 };
             else if (result == 7)   a = { KeyAction::loop, 0 };
             else if (result >= 8 && result <= 10) a = { KeyAction::repeat, result - 7 };
+            else if (result >= 500) a = { KeyAction::step, result - 500 };
+            else if (result >= 400) a = { KeyAction::pattern, result - 400 };
             else if (result >= 300) a = { KeyAction::select, result - 300 };
             else if (result >= 200) a = { KeyAction::pad, result - 200 };
             else if (result >= 100) a = { KeyAction::note, result - 100 };
@@ -1075,6 +1086,24 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
             addChildComponent (*c);
     }
 
+    styleButton (loopReplacesButton, cyan);
+    loopReplacesAttachment = std::make_unique<ButtonAttachment> (state, "loop_replaces", loopReplacesButton);
+    controlParameters[&loopReplacesButton] = "loop_replaces";
+    addChildComponent (loopReplacesButton);
+    for (int i = 0; i < 3; ++i)
+    {
+        const int steps = 16 << i;
+        allLengths[i].setButtonText (juce::String (steps));
+        styleButton (allLengths[i], cyan, false);
+        allLengths[i].onClick = [this, steps]
+        {
+            processor.setAllLengths (editing, steps);
+            flash ("EVERY TRACK: " + juce::String (steps) + " STEPS");
+            refresh();
+        };
+        addChildComponent (allLengths[i]);
+    }
+
     // The middle's step and track controls start hidden (SOUND shows first).
     for (juce::Component* c : { (juce::Component*) &trigButton, (juce::Component*) &accentButton, (juce::Component*) &slideButton,
                                 (juce::Component*) &noteSlider, (juce::Component*) &velocitySlider, (juce::Component*) &lengthSlider,
@@ -1255,6 +1284,7 @@ void RhythmicAcidPanel::resized()
     loopSourceBox.setBounds (404, 800, 100, 26);
     loopLengthBox.setBounds (404, 846, 100, 26);
     loopLevelKnob.setBounds (512, 794, 64, 74);
+    loopReplacesButton.setBounds (590, 852, 160, 24);
     for (int i = 0; i < 3; ++i)
         repeatButtons[(size_t) i].setBounds (820 + i * 117, 800, 110, 76);
 
@@ -1329,6 +1359,8 @@ void RhythmicAcidPanel::layoutMiddle()
     stepsSlider.setBounds (590, 592, 220, 26);
     rotationSlider.setBounds (590, 628, 220, 26);
     euclidButton.setBounds (830, 556, 120, 98);
+    for (int i = 0; i < 3; ++i)
+        allLengths[i].setBounds (150 + i * 66, 650, 60, 26);
 }
 
 void RhythmicAcidPanel::attachSound()
@@ -1390,7 +1422,8 @@ void RhythmicAcidPanel::showMiddle (int tab, int newSoundPage)
     }
     for (juce::Component* c : { (juce::Component*) &lengthDown, (juce::Component*) &lengthUp, (juce::Component*) &speedDown,
                                 (juce::Component*) &speedUp, (juce::Component*) &swingSlider, (juce::Component*) &pulsesSlider,
-                                (juce::Component*) &stepsSlider, (juce::Component*) &rotationSlider, (juce::Component*) &euclidButton })
+                                (juce::Component*) &stepsSlider, (juce::Component*) &rotationSlider, (juce::Component*) &euclidButton,
+                                (juce::Component*) &allLengths[0], (juce::Component*) &allLengths[1], (juce::Component*) &allLengths[2] })
         c->setVisible (trackShown);
     repaint();
 }
@@ -1488,12 +1521,46 @@ void RhythmicAcidPanel::mouseDown (const juce::MouseEvent& e)
 
     for (int i = 0; i < numPatterns; ++i)
         if (patternBounds (i).contains (pos))
-            return processor.selectPattern (i);
+        {
+            if (! e.mods.isPopupMenu())
+                return processor.selectPattern (i);
+            juce::PopupMenu menu;
+            menu.addSectionHeader (patternName (i));
+            menu.addItem (1, "Assign a computer key");
+            juce::Component::SafePointer<RhythmicAcidPanel> safe (this);
+            menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [safe, i] (int result)
+            {
+                if (safe != nullptr && result == 1)
+                    safe->learnKey ({ KeyAction::pattern, i }, "pattern " + juce::String (patternName (i)));
+            });
+            return;
+        }
 
     for (int b = 0; b < 16; ++b)
         if (stepBounds (b).contains (pos))
         {
-            const bool selectOnly = e.mods.isShiftDown() || e.mods.isPopupMenu();
+            if (e.mods.isPopupMenu())
+            {
+                juce::PopupMenu menu;
+                menu.addSectionHeader ("STEP " + juce::String (page * 16 + b + 1));
+                menu.addItem (1, "Edit it in STEP");
+                menu.addItem (2, "Assign a computer key (sets or clears this step of the page shown)");
+                juce::Component::SafePointer<RhythmicAcidPanel> safe (this);
+                menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [safe, b] (int result)
+                {
+                    if (safe == nullptr)
+                        return;
+                    if (result == 1)
+                    {
+                        safe->clickStep (b, true);
+                        safe->showMiddle (1);
+                    }
+                    if (result == 2)
+                        safe->learnKey ({ KeyAction::step, b }, "step " + juce::String (b + 1));
+                });
+                return;
+            }
+            const bool selectOnly = e.mods.isShiftDown();
             clickStep (b, selectOnly);
             if (selectOnly)
                 showMiddle (1);
@@ -1683,7 +1750,7 @@ void RhythmicAcidPanel::showBottom (int tab)
     for (juce::Component* c : { (juce::Component*) &loopMain, (juce::Component*) &loopStop, (juce::Component*) &loopUndo,
                                 (juce::Component*) &loopClear, (juce::Component*) &loopToSampler, (juce::Component*) &loopSourceBox,
                                 (juce::Component*) &loopLengthBox, (juce::Component*) &loopLevelKnob, (juce::Component*) &repeatButtons[0],
-                                (juce::Component*) &repeatButtons[1], (juce::Component*) &repeatButtons[2] })
+                                (juce::Component*) &repeatButtons[1], (juce::Component*) &repeatButtons[2], (juce::Component*) &loopReplacesButton })
         c->setVisible (loopShown);
     externalTab.setToggleState (bottomTab == 6, juce::dontSendNotification);
     for (juce::Component* c : { (juce::Component*) &midiOutBox, (juce::Component*) &thruButton, (juce::Component*) &clockOutButton,
@@ -1984,6 +2051,29 @@ std::vector<RhythmicAcidPanel::Badge> RhythmicAcidPanel::badges() const
                 if (! onComponent (const_cast<juce::TextButton&> (repeatButtons[(size_t) juce::jlimit (0, 2, action.value - 1)]), name, juce::Colours::white))
                     elsewhere.add (name + " " + action.describe());
                 break;
+            case KeyAction::pattern:
+            {
+                const auto r = patternBounds (juce::jlimit (0, numPatterns - 1, action.value));
+                on ({ r.getRight() - 28, r.getY() - 8, 26, 16 }, name, juce::Colours::white);
+                break;
+            }
+            case KeyAction::step:
+            {
+                const auto r = stepBounds (juce::jlimit (0, 15, action.value));
+                on ({ r.getCentreX() - 13, r.getBottom() - 20, 26, 16 }, name, juce::Colours::white);
+                break;
+            }
+            case KeyAction::parameter:
+            {
+                bool shown = false;
+                for (const auto& [component, id] : controlParameters)
+                    if (id == action.target && ! shown)
+                        shown = onComponent (*component, name, juce::Colours::white);
+                if (! shown)
+                    if (auto* param = processor.getParameters().getParameter (action.target))
+                        elsewhere.add (name + " " + param->getName (20).toUpperCase());
+                break;
+            }
             case KeyAction::octaveDown:
                 if (! onComponent (const_cast<juce::TextButton&> (octaveDown), name, juce::Colours::white))
                     elsewhere.add (name + " OCT -");
@@ -2020,15 +2110,26 @@ void RhythmicAcidPanel::showControlMenu (juce::Component& target, const juce::St
         menu.addItem (2, "Forget " + mapping);
     if (processor.getMidiLearnTarget().isNotEmpty())
         menu.addItem (3, "Cancel MIDI learn");
+    menu.addSeparator();
+    menu.addItem (4, "Assign a computer key");
+    juce::String key;
+    for (const auto& [name, action] : processor.keyMap.all())
+        if (action.type == KeyAction::parameter && action.target == id)
+            key = name;
+    if (key.isNotEmpty())
+        menu.addItem (5, "Forget key " + key.toUpperCase());
 
     juce::Component::SafePointer<RhythmicAcidPanel> safe (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target), [safe, id] (int result)
+    const auto name = parameter != nullptr ? parameter->getName (40) : id;
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target), [safe, id, key, name] (int result)
     {
         if (safe == nullptr)
             return;
         if (result == 1) safe->processor.startMidiLearn (id);
         if (result == 2) safe->processor.forgetMidi (id);
         if (result == 3) safe->processor.cancelMidiLearn();
+        if (result == 4) safe->learnKey ({ KeyAction::parameter, 0, id }, name);
+        if (result == 5) safe->processor.keyMap.set (key, {});
         safe->repaint();
     });
 }
@@ -2200,8 +2301,34 @@ int RhythmicAcidPanel::noteFor (int c, int offset) const noexcept
     return juce::jlimit (0, 127, 60 + offset + octave);
 }
 
+void RhythmicAcidPanel::learnKey (const KeyAction& action, const juce::String& what)
+{
+    keyLearnAction = action;
+    keyLearnWhat = what;
+    learningKey = true;
+    grabKeyboardFocus();
+    repaint();
+}
+
 bool RhythmicAcidPanel::keyPressed (const juce::KeyPress& key)
 {
+    if (learningKey)
+    {
+        if (key == juce::KeyPress::escapeKey)
+        {
+            learningKey = false;
+            flash ("NO KEY ASSIGNED");
+            return true;
+        }
+        const auto name = KeyMap::keyName (key);
+        if (name.isEmpty() || name == "tab")
+            return true;
+        processor.keyMap.set (name, keyLearnAction);
+        learningKey = false;
+        flash (name.toUpperCase() + "  ->  " + keyLearnWhat.toUpperCase());
+        return true;
+    }
+
     if (key == juce::KeyPress::escapeKey && processor.getMidiLearnTarget().isNotEmpty())
     {
         processor.cancelMidiLearn();
@@ -2238,7 +2365,9 @@ void RhythmicAcidPanel::triggerKey (const juce::String& name, int keyCode, bool 
         return;
 
     const auto action = processor.keyMap.find (name);
-    HeldKey held { keyCode, -1, -1 };
+    HeldKey held;
+    held.keyCode = keyCode;
+    held.note = -1;
     juce::String what;
     switch (action.type)
     {
@@ -2278,6 +2407,43 @@ void RhythmicAcidPanel::triggerKey (const juce::String& name, int keyCode, bool 
             setParameter ("repeat", juce::jlimit (0.0f, 1.0f, (float) juce::jlimit (1, 3, action.value) / (float) (numRepeatLengths - 1)));
             held.release = 2;
             what = action.describe().toLowerCase();
+            break;
+        case KeyAction::pattern:
+            processor.selectPattern (juce::jlimit (0, numPatterns - 1, action.value));
+            what = "pattern " + juce::String (patternName (juce::jlimit (0, numPatterns - 1, action.value)));
+            break;
+        case KeyAction::step:
+            clickStep (juce::jlimit (0, 15, action.value));
+            what = "step " + juce::String (page * 16 + juce::jlimit (0, 15, action.value) + 1);
+            break;
+        case KeyAction::parameter:
+            if (auto* param = processor.getParameters().getParameter (action.target))
+            {
+                // Held buttons are held; a switch toggles; a menu steps on; a knob goes to the top while held.
+                static const juce::StringArray heldIds { "stutter", "tape_stop", "fill" };
+                if (heldIds.contains (action.target))
+                {
+                    param->setValueNotifyingHost (1.0f);
+                    held.release = 3;
+                }
+                else if (dynamic_cast<juce::AudioParameterBool*> (param) != nullptr)
+                {
+                    param->setValueNotifyingHost (param->getValue() > 0.5f ? 0.0f : 1.0f);
+                }
+                else if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (param))
+                {
+                    const int count = choice->choices.size();
+                    param->setValueNotifyingHost (param->convertTo0to1 ((float) ((choice->getIndex() + 1) % juce::jmax (1, count))));
+                }
+                else
+                {
+                    held.restore = param->getValue();
+                    param->setValueNotifyingHost (1.0f);
+                    held.release = 4;
+                }
+                held.target = action.target;
+                what = param->getName (30).toLowerCase();
+            }
             break;
         case KeyAction::octaveDown:
         case KeyAction::octaveUp:
@@ -2320,6 +2486,9 @@ void RhythmicAcidPanel::releaseKeys()
                 processor.sendLoopSwitch (RhythmicAcidProcessor::LoopSwitch::up);
             else if (it->release == 2)
                 setParameter ("repeat", 0.0f);
+            else if (it->release == 3 || it->release == 4)
+                if (auto* param = processor.getParameters().getParameter (it->target))
+                    param->setValueNotifyingHost (it->release == 3 ? 0.0f : it->restore);
             it = heldKeys.erase (it);
         }
         else
@@ -2415,11 +2584,13 @@ void RhythmicAcidPanel::paintMiddle (juce::Graphics& g)
         label (g, "PULSES", 500, 557, 80);
         label (g, "STEPS", 500, 593, 80);
         label (g, "ROTATE", 500, 629, 80);
+        label (g, "EVERY TRACK", 40, 651, 110);
         g.setColour (dim);
         g.setFont (font (11.0f));
-        g.drawFittedText ("EUCLID spreads PULSES hits as evenly as it can over STEPS, turned by ROTATE, and writes them into the track. "
+        g.drawFittedText ("EVERY TRACK sets the length of all the channels' tracks at once (new steps repeat what is there). "
+                          "EUCLID spreads PULSES hits as evenly as it can over STEPS, turned by ROTATE, and writes them into the track. "
                           "RANDOM (in the sequencer) writes a new line or rhythm in the scale lock's scale.",
-                          40, 680, 900, 40, juce::Justification::topLeft, 2);
+                          40, 690, 900, 44, juce::Justification::topLeft, 3);
     }
 }
 
@@ -2596,17 +2767,18 @@ void RhythmicAcidPanel::paintScreen (juce::Graphics& g, juce::Rectangle<int> are
         g.fillRect (progress.withWidth (progress.getWidth() * fraction));
     }
 
-    // A word about what just happened
-    if (flashText.isNotEmpty() && now < flashUntil)
+    // A word about what just happened (or, while learning a key, what to do)
+    const juce::String word = learningKey ? "PRESS A KEY FOR " + keyLearnWhat.toUpperCase() : flashText;
+    if (word.isNotEmpty() && (learningKey || now < flashUntil))
     {
-        g.setFont (screenFont (20.0f));
-        const int width = juce::jmin ((int) screen.getWidth() - 40, juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), flashText) + 40);
+        g.setFont (screenFont (learningKey ? 15.0f : 20.0f));
+        const int width = juce::jmin ((int) screen.getWidth() - 40, juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), word) + 40);
         const auto box = juce::Rectangle<int> (width, 40).withCentre (screen.getCentre().toInt());
         g.setColour (juce::Colour (0xf002070b));
         g.fillRoundedRectangle (box.toFloat(), 6.0f);
         g.setColour (ink);
         g.drawRoundedRectangle (box.toFloat(), 6.0f, 1.5f);
-        g.drawFittedText (flashText, box.reduced (8, 0), juce::Justification::centred, 1);
+        g.drawFittedText (word, box.reduced (8, 0), juce::Justification::centred, 1);
     }
 }
 
@@ -2637,8 +2809,8 @@ void RhythmicAcidPanel::paintLoop (juce::Graphics& g)
     g.setColour (dim);
     g.setFont (font (10.5f));
     g.drawFittedText ("LOOP: record, play, overdub. Twice quickly: stop. Hold: undo (when stopped: clear). "
-                      "With the clock running it starts and ends on the bars.",
-                      590, 824, 222, 56, juce::Justification::topLeft, 4);
+                      "It starts and stops with the music.",
+                      590, 822, 222, 28, juce::Justification::topLeft, 2);
     if (loopMessage.isNotEmpty())
     {
         g.setColour (cyan);

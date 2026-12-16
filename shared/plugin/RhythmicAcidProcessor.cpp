@@ -392,6 +392,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
         loop->addChild (std::make_unique<juce::AudioParameterFloat> (
             juce::ParameterID { "loop_level", 12 }, "Loop Level", levelRange(), 0.0f,
             juce::AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction (decibelText)));
+        loop->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "loop_replaces", 13 }, "Loop Replaces Pattern", true));
         layout.add (std::move (loop));
     }
 
@@ -689,6 +690,7 @@ void RhythmicAcidProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     loopLimiter.prepare (sampleRate);
     loopLimiter.reset();
     numLoopWaiting = 0;
+    loopClockWasRunning = loopStoppedByClock = loopReplacing = false;
     preparedRate = sampleRate;
     preparedBlock = samplesPerBlock;
     thru.ensureSize (65536);
@@ -757,6 +759,7 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
     s.perform.tapeStop = perform (10) > 0.5f;
     s.perform.buildUp = perform (11) / 100.0f;
     s.perform.repeat = juce::roundToInt (loopParameters[0]->load());
+    s.patternSilent = loopReplacing;
     s.timingWindow = loopParameters[1]->load() > 0.5f ? loopParameters[2]->load() / 1000.0f : 0.0f;
 
     s.cvChannel = juce::roundToInt (externalParameters[4]->load()) - 1;
@@ -1035,6 +1038,39 @@ void RhythmicAcidProcessor::runLooper (const groovebox::Outputs& out, int numSam
     lt.hostBarStart = std::floor (lt.hostBeat / 4.0 + 1.0e-9) * 4.0;
     looper.beginBlock (ls, lt);
 
+    // The loop follows the music: it stops when the clock stops, and starts again from its beginning
+    // with the clock (on the bar line), so it never runs on beside the groove out of time.
+    {
+        const auto status = looper.getStatus();
+        const bool running = lt.hostPlaying;
+        const auto push = [this] (LoopSwitch type)
+        {
+            if (numLoopWaiting < (int) loopWaiting.size())
+                loopWaiting[(size_t) numLoopWaiting++] = type;
+        };
+        if (loopClockWasRunning && ! running && (status.state == looper::State::Playing || status.state == looper::State::Overdubbing))
+        {
+            push (LoopSwitch::stopDown);
+            push (LoopSwitch::stopUp);
+            loopStoppedByClock = true;
+        }
+        else if (! loopClockWasRunning && running)
+        {
+            if (status.state == looper::State::Playing)   // (it ran on its own: start it again in time)
+            {
+                push (LoopSwitch::stopDown);
+                push (LoopSwitch::stopUp);
+            }
+            if (status.state == looper::State::Playing || (loopStoppedByClock && status.state == looper::State::Stopped))
+            {
+                push (LoopSwitch::down);
+                push (LoopSwitch::up);
+            }
+            loopStoppedByClock = false;
+        }
+        loopClockWasRunning = running;
+    }
+
     if (numLoopWaiting > 0)
     {
         if (looper.acceptsEvents())
@@ -1078,8 +1114,13 @@ void RhythmicAcidProcessor::runLooper (const groovebox::Outputs& out, int numSam
     const auto status = looper.getStatus();
     if (status.state != looper::State::Empty && mixParameters[mixLimiter]->load() > 0.5f)
         loopLimiter.process (out.mainLeft, out.mainRight, numSamples);
+    loopReplacing = ! loopsInput && loopParameters[6]->load() > 0.5f
+                    && (status.state == looper::State::Playing || status.state == looper::State::Overdubbing);
     if (status.state == looper::State::Empty && ! status.scheduled && numLoopWaiting == 0)
+    {
         loopEngaged = false;
+        loopReplacing = false;
+    }
 }
 
 void RhythmicAcidProcessor::sendLoopSwitch (LoopSwitch type) noexcept
@@ -1259,6 +1300,27 @@ void RhythmicAcidProcessor::storeScene (int index)
         for (int k = 0; k < groovebox::numParams; ++k)
             scene.values[(size_t) c][(size_t) k] = groovebox::Lock::encode (channelParameters[(size_t) c].sound[(size_t) k]->getValue());
     editBank ([index, &scene] (groovebox::Bank& b) { b.scenes[(size_t) juce::jlimit (0, groovebox::numScenes - 1, index)] = scene; });
+}
+
+void RhythmicAcidProcessor::setAllLengths (int pattern, int steps)
+{
+    steps = juce::jlimit (1, groovebox::maxSteps, steps);
+    editPattern (pattern, [steps] (groovebox::Pattern& p)
+    {
+        for (int c = 0; c < groovebox::activeChannels; ++c)
+        {
+            auto& t = p.tracks[(size_t) c];
+            const int old = juce::jlimit (1, groovebox::maxSteps, (int) t.length);
+            bool empty = true;
+            for (int i = old; i < steps; ++i)
+                empty = empty && ! t.steps[(size_t) i].hasTrig();
+            if (empty)
+                for (int i = old; i < steps; ++i)
+                    t.steps[(size_t) i] = t.steps[(size_t) (i % old)];
+            t.length = (std::uint8_t) steps;
+        }
+        p.changeLength = (std::uint16_t) juce::jmax (16, steps);
+    });
 }
 
 void RhythmicAcidProcessor::randomizeTrack (int pattern, int channel, std::uint32_t seed)

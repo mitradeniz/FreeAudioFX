@@ -66,8 +66,9 @@ public:
     /** The outside gear's parameters (phase 11). */
     static constexpr std::array<const char*, 6> externalIds { "midi_out", "midi_thru", "clock_out", "clock_in", "cv_channel", "cv_scale" };
 
-    /** Looping and the timing help: repeat, timing_help, timing_window, loop_source, loop_length, loop_level. */
-    static constexpr std::array<const char*, 6> loopIds { "repeat", "timing_help", "timing_window", "loop_source", "loop_length", "loop_level" };
+    /** Looping and the timing help: repeat, timing_help, timing_window, loop_source, loop_length, loop_level, loop_replaces. */
+    static constexpr std::array<const char*, 7> loopIds { "repeat", "timing_help", "timing_window", "loop_source", "loop_length", "loop_level",
+                                                          "loop_replaces" };
 
     /** The performing parameters (phase 7). */
     static constexpr std::array<const char*, 12> performIds {
@@ -118,6 +119,9 @@ public:
 
     /** Stores every channel's sound settings as they are now in a scene (0-7). */
     void storeScene (int index);
+    /** Sets every channel's track of a pattern to this many steps (16, 32, 64 ...) and the pattern's change
+        length with it. Steps that come into use are filled by repeating the track, if they were empty. */
+    void setAllLengths (int pattern, int steps);
     /** Fills a channel's track of a pattern with a random line or rhythm (in the scale lock's scale). */
     void randomizeTrack (int pattern, int channel, std::uint32_t seed);
     int getSongEntry() const noexcept { return engine.getSongEntry(); }
@@ -388,7 +392,7 @@ private:
     std::atomic<float>* scaleChoice = nullptr;
     std::array<std::atomic<float>*, 7> funnyParameters {};   // funny, key, echo, hits, energy, space, tempo lock
     std::array<std::atomic<float>*, 12> performParameters {}; // fill, song mode, crossfader, scenes, filter ... build-up
-    std::array<std::atomic<float>*, 6> loopParameters {};     // see loopIds
+    std::array<std::atomic<float>*, 7> loopParameters {};     // see loopIds
 
     // Recording: what the pattern was before the last take wrote into it (message thread)
     std::unique_ptr<groovebox::Pattern> takeUndo;
@@ -402,6 +406,8 @@ private:
     std::array<LoopSwitch, 96> loopWaiting {};   // (audio thread) held back while another thread reads the loop
     int numLoopWaiting = 0;
     bool loopEngaged = false;
+    bool loopClockWasRunning = false, loopStoppedByClock = false;   // the loop follows the music: stops and starts with it
+    bool loopReplacing = false;                                     // a loop of the mix plays: the pattern rests (next block)
     juce::AudioBuffer<float> loopInput;           // the sidechain, copied before the engine writes the outputs
     groovebox::Limiter loopLimiter;
     int loops = 0;

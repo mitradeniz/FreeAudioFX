@@ -67,6 +67,9 @@ public:
     void showBottom (int tab);
     /** Shows the selected channel's SOUND (0, with one of its pages: 0 synth, 1 filter, 2 LFOs, 3 FX), STEP (1) or TRACK (2). */
     void showMiddle (int tab, int soundPage = -1);
+    /** Key learn: the next key pressed does this (a parameter, a pattern, a step ...); `what` names it on the screen. */
+    void learnKey (const KeyAction& action, const juce::String& what);
+    bool isLearningKey() const noexcept { return learningKey; }
 
 private:
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -90,7 +93,10 @@ private:
     struct HeldKey
     {
         int keyCode = 0, note = 0, channel = -1;
-        int release = 0;   // what letting go does besides the note: 1 the loop switch comes up, 2 the repeat ends
+        int release = 0;   // what letting go does besides the note: 1 the loop switch comes up, 2 the repeat ends,
+                           // 3 the parameter `target` goes off, 4 it goes back to `restore`
+        juce::String target;
+        float restore = 0.0f;
     };
 
     /** A pair of eyes in a corner: where they look, blinking, the pupils on the kick. */
@@ -180,6 +186,13 @@ private:
     groovebox::TimingReport timing;
     juce::String loopMessage, flashText;
     juce::uint32 flashUntil = 0;
+    juce::TextButton loopReplacesButton { "REPLACES PATTERN" }, allLengths[3];
+    std::unique_ptr<ButtonAttachment> loopReplacesAttachment;   // (after its button: destroyed before it)
+
+    // Key learn
+    KeyAction keyLearnAction;
+    juce::String keyLearnWhat;
+    bool learningKey = false;
 
     // The eyes in the top corners
     std::array<Eyes, 2> eyes;
