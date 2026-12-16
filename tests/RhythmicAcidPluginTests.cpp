@@ -600,6 +600,29 @@ void testLoops()
         check (all, "EVERY TRACK 32: all channels at 32 steps, the second half repeats the first");
     }
 
+    // A style: every channel's sound, the mix, and a starter pattern in the first empty pattern.
+    {
+        using namespace oap::groovebox;
+        RhythmicAcidProcessor p;
+        const int written = p.applyStyle (0, true, 5u);   // techno
+        Pattern pt;
+        p.copyPattern (1, pt);
+        const float acidLevel = parameterValue (p, RhythmicAcidProcessor::levelId (4));
+        check (written == 1 && p.getSelectedPattern() == 1 && pt.tracks[0].steps[0].hasTrig() && p.getStyle() == 0,
+               "STYLE techno writes its starter pattern into A02 (A01 is not empty) and chooses it");
+        check (std::abs (acidLevel + 9.0f) < 0.2f && std::abs (parameterValue (p, "delay_feedback") - 45.0f) < 0.5f
+                   && juce::roundToInt (parameterValue (p, "scale")) == styleScale (0),
+               "and sets the sounds (the acid line quiet), the mix and the scale");
+        juce::MemoryBlock state;
+        p.getStateInformation (state);
+        RhythmicAcidProcessor q;
+        q.setStateInformation (state.getData(), (int) state.getSize());
+        check (q.getStyle() == 0, "the style is remembered with the project");
+        Pattern before;
+        p.copyPattern (1, before);
+        check (p.applyStyle (4, false, 1u) == -1, "only the sounds: no pattern written");
+    }
+
     // The timing help is on by default: a note 25 ms early waits for its step (shown in the readout).
     for (const bool help : { true, false })
     {

@@ -1302,6 +1302,79 @@ void RhythmicAcidProcessor::storeScene (int index)
     editBank ([index, &scene] (groovebox::Bank& b) { b.scenes[(size_t) juce::jlimit (0, groovebox::numScenes - 1, index)] = scene; });
 }
 
+int RhythmicAcidProcessor::applyStyle (int style, bool withPattern, std::uint32_t seed)
+{
+    style = juce::jlimit (0, groovebox::numStyles - 1, style);
+    const auto set = [this] (const juce::String& id, float value)
+    {
+        if (auto* p = parameters.getParameter (id))
+            p->setValueNotifyingHost (p->convertTo0to1 (value));
+    };
+
+    // The sounds.
+    for (int c = 0; c < groovebox::activeChannels; ++c)
+    {
+        std::array<float, groovebox::numParams> sound {};
+        groovebox::styleSound (style, c, sound);
+        for (int k = 0; k < groovebox::numParams; ++k)
+            if (auto* p = channelParameters[(size_t) c].sound[(size_t) k])
+                p->setValueNotifyingHost (sound[(size_t) k]);
+    }
+
+    // The mix and the scale.
+    groovebox::MixSettings m;
+    groovebox::styleMix (style, m);
+    set ("delay_type", (float) m.delayType);
+    set ("delay_time", (float) m.delayTime);
+    set ("delay_feedback", 100.0f * m.delayFeedback);
+    set ("delay_tone", 100.0f * m.delayTone);
+    set ("reverb_type", (float) m.reverbType);
+    set ("reverb_decay", 100.0f * m.reverbDecay);
+    set ("reverb_tone", 100.0f * m.reverbTone);
+    set ("duck_release", 1000.0f * m.duckRelease);
+    set ("compressor", 100.0f * m.compressor);
+    set ("limiter", m.limiter ? 1.0f : 0.0f);
+    set ("scale", (float) groovebox::styleScale (style));
+
+    int slices = 16, stretch = 0;
+    groovebox::styleSampler (style, slices, stretch);
+    if (stretch > 0)
+    {
+        auto sampler = getSamplerSettings();
+        sampler.slices = slices;
+        sampler.stretchBars = stretch;
+        setSamplerSettings (sampler);
+    }
+    currentStyle = style;
+
+    if (! withPattern)
+        return -1;
+
+    // The starter pattern goes into the first empty pattern, from the one being edited on.
+    const int from = getSelectedPattern();
+    int target = -1;
+    readBank ([from, &target] (const groovebox::Bank& b)
+    {
+        for (int k = 0; k < groovebox::numPatterns && target < 0; ++k)
+        {
+            const int i = (from + k) % groovebox::numPatterns;
+            bool empty = true;
+            for (const auto& t : b.patterns[(size_t) i].tracks)
+                for (const auto& st : t.steps)
+                    empty = empty && ! st.hasTrig();
+            if (empty)
+                target = i;
+        }
+    });
+    if (target < 0)
+        return -1;
+
+    const int root = juce::roundToInt (scaleRoot->load());
+    editPattern (target, [style, root, seed] (groovebox::Pattern& p) { groovebox::styleStarter (style, p, root, seed); });
+    selectPattern (target);
+    return target;
+}
+
 void RhythmicAcidProcessor::setAllLengths (int pattern, int steps)
 {
     steps = juce::jlimit (1, groovebox::maxSteps, steps);
@@ -1460,6 +1533,7 @@ void RhythmicAcidProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto* play = root.createNewChildElement ("Play");
     play->setAttribute ("octave", keyOctave);
     play->setAttribute ("uiScale", (double) uiScale);
+    play->setAttribute ("style", currentStyle);
     auto* learned = root.createNewChildElement ("MidiMap");
     for (const auto& b : midiBindings)
     {
@@ -1534,6 +1608,7 @@ void RhythmicAcidProcessor::setStateInformation (const void* data, int sizeInByt
     {
         keyOctave = juce::jlimit (-3, 3, play->getIntAttribute ("octave"));
         uiScale = (float) play->getDoubleAttribute ("uiScale", uiScale);
+        currentStyle = juce::jlimit (-1, groovebox::numStyles - 1, play->getIntAttribute ("style", -1));
     }
     midiBindings.clear();
     if (const auto* learned = xml->getChildByName ("MidiMap"))

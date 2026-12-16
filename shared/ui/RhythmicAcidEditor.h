@@ -149,6 +149,7 @@ private:
     void updateEyes();
     void flash (const juce::String& message);
     void layoutMiddle();
+    void showStyleMenu();
     juce::Rectangle<int> songBounds (int index) const { return { 36 + index * 70, 800, 64, 38 }; }
     void setParameter (const juce::String& id, float normalised);
     void triggerKey (const juce::String& key, int keyCode, bool down);
@@ -186,7 +187,7 @@ private:
     groovebox::TimingReport timing;
     juce::String loopMessage, flashText;
     juce::uint32 flashUntil = 0;
-    juce::TextButton loopReplacesButton { "REPLACES PATTERN" }, allLengths[3];
+    juce::TextButton loopReplacesButton { "REPLACES PATTERN" }, allLengths[3], styleMenuButton { "STYLE" };
     std::unique_ptr<ButtonAttachment> loopReplacesAttachment;   // (after its button: destroyed before it)
 
     // Key learn

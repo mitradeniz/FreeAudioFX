@@ -1086,6 +1086,11 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
             addChildComponent (*c);
     }
 
+    // STYLE: a genre's sounds, and a starter pattern
+    styleButton (styleMenuButton, lime, false);
+    styleMenuButton.onClick = [this] { showStyleMenu(); };
+    addAndMakeVisible (styleMenuButton);
+
     styleButton (loopReplacesButton, cyan);
     loopReplacesAttachment = std::make_unique<ButtonAttachment> (state, "loop_replaces", loopReplacesButton);
     controlParameters[&loopReplacesButton] = "loop_replaces";
@@ -1289,6 +1294,7 @@ void RhythmicAcidPanel::resized()
         repeatButtons[(size_t) i].setBounds (820 + i * 117, 800, 110, 76);
 
     // The header
+    styleMenuButton.setBounds (650, 18, 156, 24);
     saveButton.setBounds (812, 18, 60, 24);
     openButton.setBounds (876, 18, 60, 24);
     keyMapButton.setBounds (940, 18, 80, 24);
@@ -1645,6 +1651,7 @@ void RhythmicAcidPanel::refresh()
     recButton.setColour (juce::TextButton::buttonColourId, recording ? pink.withAlpha (0.35f) : juce::Colour (0xff111724));
     recordButton2.setColour (juce::TextButton::buttonColourId, recording ? pink.withAlpha (0.35f) : juce::Colour (0xff111724));
     recButton.setButtonText (recording ? "REC ON" : "REC");
+    styleMenuButton.setButtonText (processor.getStyle() >= 0 ? "STYLE: " + juce::String (styleName (processor.getStyle())) : juce::String ("STYLE"));
     undoRecButton.setEnabled (processor.canUndoRecording());
 
     loopStatus = processor.getLoopStatus();
@@ -2506,6 +2513,36 @@ void RhythmicAcidPanel::flash (const juce::String& message)
     repaint();
 }
 
+void RhythmicAcidPanel::showStyleMenu()
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("STYLE  -  the sounds of every channel, the mix and the scale");
+    for (int i = 0; i < numStyles; ++i)
+    {
+        juce::PopupMenu sub;
+        sub.addItem (100 + i, "Sounds and a starter pattern (into the first empty pattern)");
+        sub.addItem (200 + i, "Only the sounds (the patterns stay)");
+        menu.addSubMenu (juce::String (styleName (i)) + "   (" + juce::String (juce::roundToInt (styleTempo (i))) + " BPM)", sub, true, nullptr,
+                         i == processor.getStyle());
+    }
+    juce::Component::SafePointer<RhythmicAcidPanel> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&styleMenuButton), [safe] (int result)
+    {
+        if (safe == nullptr || result < 100)
+            return;
+        const int style = result % 100;
+        const bool withPattern = result < 200;
+        const int written = safe->processor.applyStyle (style, withPattern, juce::Time::getMillisecondCounter());
+        juce::String message = styleName (style);
+        if (written >= 0)
+            message << "  ->  " << patternName (written);
+        else if (withPattern)
+            message << "  (no empty pattern: sounds only)";
+        safe->flash (message);
+        safe->refresh();
+    });
+}
+
 void RhythmicAcidPanel::paintMiddle (juce::Graphics& g)
 {
     const auto colour = channelColours[channel];
@@ -3143,12 +3180,12 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
         auto* parameter = processor.getParameters().getParameter (target);
         g.setColour (pink);
         g.drawText ("MIDI LEARN: move a control for " + (parameter != nullptr ? parameter->getName (40) : target)
-                        + "  (Esc cancels)", 360, 20, 440, 16, juce::Justification::centredLeft);
+                        + "  (Esc cancels)", 300, 20, 340, 16, juce::Justification::centredLeft);
     }
     else if (projectMessage.isNotEmpty())
     {
         g.setColour (dim);
-        g.drawText (projectMessage, 360, 20, 440, 16, juce::Justification::centredLeft);
+        g.drawText (projectMessage, 300, 20, 340, 16, juce::Justification::centredLeft);
     }
 }
 

@@ -4,6 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "groovebox/GrooveboxEngine.h"
+#include "groovebox/Styles.h"
 #include "looper/LooperEngine.h"
 #include "plugin/KeyMap.h"
 
@@ -122,6 +123,12 @@ public:
     /** Sets every channel's track of a pattern to this many steps (16, 32, 64 ...) and the pattern's change
         length with it. Steps that come into use are filled by repeating the track, if they were empty. */
     void setAllLengths (int pattern, int steps);
+    /** A style (groovebox::styleName): every channel's sound, the mix and the scale; with `withPattern`
+        also its starter pattern, written into the first empty pattern from the one being edited on, which
+        is then chosen. Returns that pattern, or -1 (no pattern written, or none empty). */
+    int applyStyle (int style, bool withPattern, std::uint32_t seed);
+    /** The style chosen last (-1: none), saved with the project. */
+    int getStyle() const noexcept { return currentStyle; }
     /** Fills a channel's track of a pattern with a random line or rhythm (in the scale lock's scale). */
     void randomizeTrack (int pattern, int channel, std::uint32_t seed);
     int getSongEntry() const noexcept { return engine.getSongEntry(); }
@@ -393,6 +400,8 @@ private:
     std::array<std::atomic<float>*, 7> funnyParameters {};   // funny, key, echo, hits, energy, space, tempo lock
     std::array<std::atomic<float>*, 12> performParameters {}; // fill, song mode, crossfader, scenes, filter ... build-up
     std::array<std::atomic<float>*, 7> loopParameters {};     // see loopIds
+
+    int currentStyle = -1;   // (message thread)
 
     // Recording: what the pattern was before the last take wrote into it (message thread)
     std::unique_ptr<groovebox::Pattern> takeUndo;
