@@ -50,7 +50,7 @@ std::unique_ptr<SampleData> makeDefaultSample (double sampleRate)
             {
                 const int step = pos / stepLength;
                 NoteStart n;
-                n.note = defaultNote ((int) role);
+                n.note = defaultNote (role);
                 n.velocity = 0.0f;
                 if (role == Role::hats)
                     n.velocity = step % 2 == 0 ? 0.7f : 0.35f;

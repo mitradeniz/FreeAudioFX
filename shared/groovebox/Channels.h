@@ -8,24 +8,37 @@
 // agree. Parameter numbers are stored in patterns: never renumber them, only
 // append.
 
+#include <array>
 #include <cstdint>
 
 namespace oap::groovebox
 {
 constexpr int maxChannels = 12;    // channels the layout is fixed for
-constexpr int activeChannels = 11; // channels in use (the twelfth is kept for later)
+constexpr int activeChannels = 11; // channels that start with an instrument (the twelfth starts empty)
 constexpr int stepsPerBar = 16;
 
-/** What a channel is for. Channel 12 is kept for a later machine. */
+/** The instrument (machine) a channel plays. Any channel can play any of them, and several channels the
+    same one; `reserved` is an empty channel. Stored by number in projects: only append. */
 enum class Role { kick, snare, hats, perc, acid, bass, pad, sampler, rave, scifi, space, reserved };
+constexpr int numRoles = 12; // the eleven instruments, then "empty"
 
+/** The instrument a channel starts with: KICK ... SPACE, the twelfth empty. */
 Role roleOf (int channel) noexcept;
-bool isPitched (Role) noexcept;
 
-/** Short upper-case name of a channel: "KICK" ... "SAMPLER", then "CH 9" ... "CH 12". */
+/** Every channel's instrument. */
+using Roles = std::array<Role, maxChannels>;
+Roles defaultRoles() noexcept;   // what the channels start with (roleOf)
+bool isPitched (Role) noexcept;
+bool hasModels (Role) noexcept; // rave, sci-fi and space have four models each
+
+/** "KICK" ... "SPACE", then "EMPTY". */
+const char* instrumentName (Role) noexcept;
+
+/** Short upper-case name a channel starts with: "KICK" ... "SPACE", "CH 12". */
 const char* channelName (int channel) noexcept;
 
-/** The note a channel plays when it has no other (also its MIDI out note in tests). */
+/** The note an instrument (or a channel's first one) plays when it has no other. */
+int defaultNote (Role) noexcept;
 int defaultNote (int channel) noexcept;
 
 //==============================================================================
@@ -71,14 +84,17 @@ float choiceNormalised (int param, int index) noexcept;
 constexpr int numModels = 4;
 /** "Hoover", "Stab" ... for a channel's model, or "Model 1" ... where the machine has one. */
 const char* modelName (int channel, int index) noexcept;
+const char* modelName (Role, int index) noexcept;
 
 /** Generic name ("Color") or, for a channel, the machine's own ("Click" on the kick). */
 const char* paramName (int param) noexcept;
 const char* paramName (int param, int channel) noexcept;
+const char* paramName (int param, Role) noexcept;
 
-/** Normalised value a parameter starts at (on a given channel). */
+/** Normalised value a parameter starts at (for an instrument, or a channel's first instrument). */
 float defaultValue (int param) noexcept;
 float defaultValue (int param, int channel) noexcept;
+float defaultValue (int param, Role) noexcept;
 
 float levelDb (float normalised) noexcept;         // -60 means off
 float levelNormalised (float db) noexcept;

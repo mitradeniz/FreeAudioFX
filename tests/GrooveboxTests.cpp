@@ -438,6 +438,94 @@ void testSidechainAndSilence()
         exactSilence = exactSilence && l[i] == 0.0f;
     check (exactSilence, "after the last sound has faded the output is exactly silent");
 }
+
+void testInstruments()
+{
+    section ("Groovebox: any instrument on any channel");
+
+    check (std::string (instrumentName (Role::acid)) == "ACID" && std::string (instrumentName (Role::reserved)) == "EMPTY"
+               && defaultNote (Role::kick) == 36 && defaultNote (Role::acid) == 57,
+           "instruments have names and notes of their own");
+    check (std::string (paramName (paramColor, Role::acid)) == "Wave" && std::string (modelName (Role::rave, 0)) == "Hoover"
+               && hasModels (Role::space) && ! hasModels (Role::acid)
+               && std::abs (defaultValue (paramColor, Role::kick) - defaultValue (paramColor, 0)) < 1.0e-6f,
+           "names, models and defaults go by the instrument");
+
+    // The key zones play the first channel with the zone's instrument.
+    auto roles = defaultRoles();
+    roles[4] = Role::reserved;
+    roles[11] = Role::acid;
+    roles[3] = Role::kick;
+    check (noteTarget (64, 0.5f, roles).channel == 11 && noteTarget (36, 0.8f, roles).channel == 0
+               && noteTarget (45, 0.8f, roles).channel == -1 && noteTarget (64, 1.0f, roles).layer == 6,
+           "key zones follow the instruments (the acid moved to channel 12, no perc left)");
+    roles[6] = Role::acid;
+    check (noteTarget (64, 1.0f, roles).channel == 6 && noteTarget (64, 1.0f, roles).layer == -1, "a zone never plays one channel twice");
+
+    // A second acid on channel 12, next to the first: both play their own steps.
+    const auto twoAcids = [] (Rig& rig)
+    {
+        rig.settings.channels[11].role = Role::acid;
+        for (int c = 0; c < maxChannels; ++c)
+            rig.settings.channels[(size_t) c].params = [c, &rig]
+            {
+                std::array<float, numParams> params {};
+                for (int k = 0; k < numParams; ++k)
+                    params[(size_t) k] = defaultValue (k, rig.settings.channels[(size_t) c].role);
+                return params;
+            }();
+        auto& p = rig.bank->patterns[0];
+        p.clear();
+        for (const auto [channel, step, note] : { std::array<int, 3> { 4, 0, 57 }, std::array<int, 3> { 11, 8, 69 } })
+        {
+            auto& st = p.tracks[(size_t) channel].steps[(size_t) step];
+            st.setFlag (Step::trigFlag, true);
+            st.note = (std::uint8_t) note;
+            st.length = 48;
+        }
+        rig.pattern = 0;
+    };
+
+    Rig rig;
+    twoAcids (rig);
+    rig.settings.channels[11].ownOutput = true;
+    rig.run (48000 + 24000);
+    bool first = false, second = false;
+    for (const auto& t : rig.triggers)
+    {
+        first = first || (t.channel == 4 && t.note == 57 && t.sampleOffset == 0);
+        second = second || (t.channel == 11 && t.note == 69 && t.sampleOffset == 48000);
+    }
+    check (first && second, "two acid channels both play their steps");
+    const double hz = frequencyOf (rig.left[11], 49000, 60000, 48000.0);
+    check (peakOf (rig.left[11], 0, 48000) == 0.0 && peakOf (rig.left[11], 48000) > 0.05 && std::abs (hz - 440.0) < 3.0,
+           "the second one is an acid of its own, on its own output (" + std::to_string (hz) + " Hz)");
+
+    Rig cv;
+    twoAcids (cv);
+    cv.settings.channels[4].mute = true;
+    cv.settings.channels[11].ownOutput = true;
+    cv.settings.cvChannel = 0;
+    cv.run (48000 + 12000);
+    check (peakOf (cv.mainLeft, 48000) > 0.05, "while CV uses channel 12's output, channel 12 plays on the main mix");
+
+    // Switching while a note sounds: the old instrument stops, and the acid zone goes quiet when no acid is left.
+    Rig live;
+    live.playing = false;
+    live.settings.channels[4].ownOutput = true;   // (dry: the delay's echoes of the note go on, as they should)
+    live.pendingNotes = { { 0, 69, 0.6f, true }, { 14400, 69, 0.6f, true } };
+    live.run (4800);
+    const bool sounded = peakOf (live.left[4]) > 0.05;
+    live.settings.channels[4].role = Role::reserved;
+    live.run (19200);
+    check (sounded && peakOf (live.left[4], 4800) == 0.0 && live.triggers.size() == 1,
+           "an emptied channel stops at once, and its zone plays nothing");
+    live.settings.channels[4].role = Role::bass;
+    live.pendingNotes = { { 24000, 50, 0.8f, true } };
+    live.run (12000);
+    check (live.triggers.size() == 2 && live.triggers[1].channel == 4 && peakOf (live.left[4], 24000) > 0.01,
+           "a channel switched to bass plays, and leads the bass zone (it comes before the old bass)");
+}
 } // namespace
 
 //==============================================================================
@@ -449,4 +537,5 @@ void runGrooveboxTests()
     testRouting();
     testNotes();
     testSidechainAndSilence();
+    testInstruments();
 }

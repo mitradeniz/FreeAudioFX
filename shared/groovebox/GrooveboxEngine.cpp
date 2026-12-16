@@ -51,6 +51,25 @@ Target noteTarget (int note, float velocity) noexcept
     return t;
 }
 
+Target noteTarget (int note, float velocity, const Roles& roles) noexcept
+{
+    const auto firstWith = [&roles] (int channel)
+    {
+        if (channel < 0)
+            return -1;
+        for (int c = 0; c < maxChannels; ++c)
+            if (roles[(size_t) c] == roleOf (channel))
+                return c;
+        return -1;
+    };
+    auto t = noteTarget (note, velocity);
+    t.channel = firstWith (t.channel);
+    t.layer = firstWith (t.layer);
+    if (t.layer == t.channel)
+        t.layer = -1;
+    return t;
+}
+
 //==============================================================================
 Engine::Engine()
 {
@@ -60,10 +79,12 @@ Engine::Engine()
     for (int c = 0; c < maxChannels; ++c)
     {
         auto& s = strips[(size_t) c];
-        s.machine = makeMachine (roleOf (c));
-        if (c < activeChannels)
-            for (int t = 1; t < numInsertTypes; ++t)
-                s.inserts[(size_t) t] = fx::createEffect (insertIds[t]);
+        for (int r = 0; r < numRoles; ++r)
+            s.machines[(size_t) r] = makeMachine ((Role) r);
+        s.role = roleOf (c);
+        s.machine = s.machines[(size_t) s.role].get();
+        for (int t = 1; t < numInsertTypes; ++t)
+            s.inserts[(size_t) t] = fx::createEffect (insertIds[t]);
     }
 }
 
@@ -92,7 +113,8 @@ void Engine::prepare (double newSampleRate) noexcept
     performFx.prepare (sampleRate);
     for (auto& s : strips)
     {
-        s.machine->prepare (sampleRate);
+        for (auto& machine : s.machines)
+            machine->prepare (sampleRate);
         for (auto& dc : s.dcBlock)
             dc.set (8.0f, sampleRate);
         for (auto& insert : s.inserts)
@@ -110,6 +132,34 @@ void Engine::resetStrip (Strip& s) noexcept
     for (auto& dc : s.dcBlock)
         dc.reset();
     s.filterEnv = 0.0f;
+}
+
+void Engine::switchInstrument (int c, Role role) noexcept
+{
+    // The old instrument stops where it is; the new one starts from rest.
+    auto& s = strips[(size_t) c];
+    s.machine->reset();
+    s.role = role;
+    s.machine = s.machines[(size_t) role].get();
+    s.machine->reset();
+    resetStrip (s);
+    s.idle = true;
+    s.idleSamples = 0;
+    roles[(size_t) c] = role;
+    locks[(size_t) c].fill (Lock {});
+    slideNext[(size_t) c] = false;
+    heldLive[(size_t) c] = 0;
+    for (auto& slot : sounding[(size_t) c])
+        slot.id = 0;
+    livePitchShift[(size_t) c].fill (0);
+}
+
+int Engine::firstWith (Role role) const noexcept
+{
+    for (int c = 0; c < maxChannels; ++c)
+        if (roles[(size_t) c] == role)
+            return c;
+    return -1;
 }
 
 void Engine::reset() noexcept
@@ -220,7 +270,7 @@ void Engine::updateControls (const Settings& settings, int c, double atBeat) noe
     m.model = choiceIndex (paramModel, p (paramModel));
 
     // Funny mode's energy: the louder you play, the more the filters open.
-    const bool reacting = roleOf (c) == Role::acid || roleOf (c) == Role::bass || roleOf (c) == Role::pad;
+    const bool reacting = isLine (roles[(size_t) c]);
     if (settings.funny.on && settings.funny.energy > 0.0f && reacting)
         m.cutoff = std::clamp (m.cutoff * std::exp2 (3.0f * settings.funny.energy * listenLevel), 20.0f, 20000.0f);
 
@@ -267,7 +317,7 @@ void Engine::startNote (const Settings& settings, int c, const NoteStart& note, 
         s.idle = false;
     }
     s.sinceNote = 0;
-    if (roleOf (c) == Role::kick && isHeard (settings, c))
+    if (roles[(size_t) c] == Role::kick && isHeard (settings, c))
         ducker.trigger();
     s.idleSamples = 0;
     s.filterEnv = 1.0f;
@@ -351,14 +401,15 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
     const bool driving = s.drive > 0.001f;
     const float driveGain = 1.0f + 24.0f * s.drive * s.drive;
     const float driveNorm = 1.0f / std::sqrt (driveGain);
-    const auto own = settings.channels[(size_t) c].ownOutput && out.left[(size_t) c] != nullptr && out.right[(size_t) c] != nullptr;
+    // (Channel 12's own output carries the CV and gate while CV is on: the channel then plays on the main mix.)
+    const auto own = settings.channels[(size_t) c].ownOutput && out.left[(size_t) c] != nullptr && out.right[(size_t) c] != nullptr
+                     && ! (c == maxChannels - 1 && settings.cvChannel >= 0);
     float* dl = (own ? out.left[(size_t) c] : out.mainLeft) + start;
     float* dr = (own ? out.right[(size_t) c] : out.mainRight) + start;
     const float fxThrow = std::clamp (settings.perform.fxThrow, 0.0f, 1.0f);
     const bool sending = ! own && (s.delaySendTarget > 0.0f || s.delaySend > 0.0f || s.reverbSendTarget > 0.0f || s.reverbSend > 0.0f || fxThrow > 0.0f);
     const bool ducking = s.duckTarget > 0.0f || s.duck > 0.0f;
-    const auto role = roleOf (c);
-    const float space = settings.funny.on && (role == Role::acid || role == Role::bass || role == Role::pad) ? settings.funny.space : 0.0f;
+    const float space = settings.funny.on && isLine (roles[(size_t) c]) ? settings.funny.space : 0.0f;
     const float* spaceEnv = spaceEnvelope.data() + start;
     float* delayLeft = delayBus.input (0) + start;
     float* delayRight = delayBus.input (1) + start;
@@ -482,12 +533,12 @@ void Engine::render (const Settings& settings, const Outputs& out, int start, in
         const auto absolute = sampleCount + position;
         const int intoTick = (int) (absolute % controlInterval);
         if (intoTick == 0)
-            for (int c = 0; c < activeChannels; ++c)
+            for (int c = 0; c < maxChannels; ++c)
                 if (! strips[(size_t) c].idle)
                     updateControls (settings, c, beatAt (position));
 
         const int sliceEnd = std::min (end, position + controlInterval - intoTick);
-        for (int c = 0; c < activeChannels; ++c)
+        for (int c = 0; c < maxChannels; ++c)
             if (! strips[(size_t) c].idle)
                 renderStrip (c, settings, out, position, sliceEnd);
         position = sliceEnd;
@@ -577,8 +628,11 @@ void Engine::listen (const Settings& settings, int n, bool running, bool own, do
         {
             const double at = (std::floor (heardAt * 4.0 + 1.0e-6) + 1.0) / 4.0;
             const float velocity = std::clamp (funny.hits * (0.5f + 0.5f * analyzer.getLevel()), 0.05f, 1.0f);
-            schedule ({ at, 3, defaultNote (3), velocity, true });
-            schedule ({ at + 0.125, 3, defaultNote (3), 0.0f, false });
+            if (const int perc = firstWith (Role::perc); perc >= 0)
+            {
+                schedule ({ at, perc, defaultNote (Role::perc), velocity, true });
+                schedule ({ at + 0.125, perc, defaultNote (Role::perc), 0.0f, false });
+            }
         }
     }
     heardOnsets.fetch_add ((std::uint32_t) analyzer.getNumOnsets(), std::memory_order_relaxed);
@@ -599,8 +653,11 @@ void Engine::listen (const Settings& settings, int n, bool running, bool own, do
                 if (at >= bar + 8.0)
                     break;
                 const int note = std::clamp (phrase[(size_t) i].note + shift, 24, 96);
-                schedule ({ at, 4, note, 0.8f, true });
-                schedule ({ at + 0.2, 4, note, 0.0f, false });
+                if (const int acid = firstWith (Role::acid); acid >= 0)
+                {
+                    schedule ({ at, acid, note, 0.8f, true });
+                    schedule ({ at + 0.2, acid, note, 0.0f, false });
+                }
                 answerUntil = at + 0.25;
             }
             phraseLength = 0;
@@ -768,7 +825,7 @@ bool Engine::helpTiming (const Settings& settings, const Bank* bank, const Note&
         return false;
 
     // Recorded where it was played (the quantizer learns from that), heard on its step.
-    const bool lockable = roleOf (c) == Role::acid || roleOf (c) == Role::bass || roleOf (c) == Role::pad;
+    const bool lockable = isLine (roles[(size_t) c]);
     const int pitch = settings.scaleLock && lockable ? snapToScale (target.pitch, settings.scaleRoot, settings.scale) : target.pitch;
     recordNoteOn (settings, bank, c, key, pitch, n.velocity, beatAt (offset));
     moved = (float) waitBeats;
@@ -843,8 +900,12 @@ void Engine::process (const Settings& settings, const Timing& timing, const Bank
     numTriggers = 0;
     numReleases = 0;
     anySolo = false;
-    for (int c = 0; c < activeChannels; ++c)
+    for (int c = 0; c < maxChannels; ++c)
+    {
         anySolo = anySolo || settings.channels[(size_t) c].solo;
+        if (settings.channels[(size_t) c].role != strips[(size_t) c].role)
+            switchInstrument (c, settings.channels[(size_t) c].role);
+    }
 
     // In pieces of at most maxChunk samples (what the mix's buffers hold).
     const double hostBeatsPerSample = std::clamp (timing.bpm, 20.0, 999.0) / (60.0 * sampleRate);
@@ -1033,7 +1094,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
         {
             const auto& e = events[(size_t) ei++];
             const int c = e.channel;
-            if (roleOf (c) == Role::reserved || (e.on && settings.patternSilent))
+            if (roles[(size_t) c] == Role::reserved || (e.on && settings.patternSilent))
                 continue;
 
             if (e.on)
@@ -1042,7 +1103,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
                 if (beatAt (offset) >= transposeAt - 1.0e-9)
                     transpose = pendingTranspose;
                 const bool follows = settings.funny.on && settings.funny.followKey
-                                     && (roleOf (c) == Role::acid || roleOf (c) == Role::bass || roleOf (c) == Role::pad);
+                                     && isLine (roles[(size_t) c]);
                 NoteStart note;
                 note.note = std::clamp (e.note + (follows ? transpose : 0), 0, 127);
                 note.velocity = e.velocity;
@@ -1060,7 +1121,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
                         if (candidate.id == 0) { slot = &candidate; break; }
                     *slot = { e.id, note.note };
                     if (c == settings.cvChannel && numCvChanges < (int) cvChanges.size())
-                        cvChanges[(size_t) numCvChanges++] = { offset, (float) (note.note - 60) / 12.0f * settings.cvPerOctave, true, ! isPitched (roleOf (c)) };
+                        cvChanges[(size_t) numCvChanges++] = { offset, (float) (note.note - 60) / 12.0f * settings.cvPerOctave, true, ! isPitched (roles[(size_t) c]) };
                 }
             }
             else
@@ -1080,18 +1141,18 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
         else
         {
             const auto n = merged[(size_t) ni++];
-            auto target = noteTarget (n.number, n.velocity);
-            if (n.channel >= 0 && n.channel < activeChannels)
+            auto target = noteTarget (n.number, n.velocity, roles);
+            if (n.channel >= 0 && n.channel < maxChannels)
                 target = { n.channel, n.number, -1 };
             if (running && helpTiming (settings, bank, n, target, offset, bpm, numMerged, numSamples))
                 continue;   // it plays a little later, on its step
 
             for (const int c : { target.channel, target.layer })
             {
-                if (c < 0)
+                if (c < 0 || roles[(size_t) c] == Role::reserved)
                     continue;
 
-                const bool lockable = roleOf (c) == Role::acid || roleOf (c) == Role::bass || roleOf (c) == Role::pad;
+                const bool lockable = isLine (roles[(size_t) c]);
                 const int key = std::clamp (n.number, 0, 127);
                 auto& shift = livePitchShift[(size_t) c][(size_t) key];
                 if (n.on && n.velocity > 0.0f)
@@ -1109,7 +1170,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
                     {
                         addTrigger (offset, c, n.number, n.velocity, false);
                         if (c == settings.cvChannel && numCvChanges < (int) cvChanges.size())
-                            cvChanges[(size_t) numCvChanges++] = { offset, (float) (pitch - 60) / 12.0f * settings.cvPerOctave, true, ! isPitched (roleOf (c)) };
+                            cvChanges[(size_t) numCvChanges++] = { offset, (float) (pitch - 60) / 12.0f * settings.cvPerOctave, true, ! isPitched (roles[(size_t) c]) };
                     }
                     if (c == target.channel && running && ! n.fromFunny)
                         recordNoteOn (settings, bank, c, key, pitch, n.velocity, beatAt (offset));

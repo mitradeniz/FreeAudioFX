@@ -51,6 +51,7 @@ struct ChannelSettings
     bool external = false;                    // plays outside only (MIDI out, CV): its own sound is silent
     bool solo = false;                        // while any channel is soloed, the others are silent
     bool ownOutput = false;                   // false: main mix; true: the channel's own output (dry: no sends)
+    Role role = Role::reserved;               // the instrument it plays (Settings starts each with roleOf)
 
     ChannelSettings() { for (int p = 0; p < numParams; ++p) params[(std::size_t) p] = defaultValue (p); }
 };
@@ -71,8 +72,11 @@ struct Settings
     Settings()
     {
         for (int c = 0; c < maxChannels; ++c)
+        {
+            channels[(std::size_t) c].role = roleOf (c);
             for (int p = 0; p < numParams; ++p)
                 channels[(std::size_t) c].params[(std::size_t) p] = defaultValue (p, c);
+        }
     }
 
     std::array<ChannelSettings, maxChannels> channels {};
@@ -190,6 +194,8 @@ struct Target
 };
 
 Target noteTarget (int note, float velocity) noexcept;
+/** The same with the channels' instruments: a zone plays the first channel with its instrument (none: -1). */
+Target noteTarget (int note, float velocity, const Roles&) noexcept;
 
 //==============================================================================
 class Engine
@@ -263,7 +269,9 @@ private:
     /** One channel: its machine and everything after it. */
     struct Strip
     {
-        std::unique_ptr<Machine> machine;
+        std::array<std::unique_ptr<Machine>, numRoles> machines {};   // one of each, made up front (switching allocates nothing)
+        Machine* machine = nullptr;                                   // the one playing
+        Role role = Role::reserved;
         float delaySendTarget = 0.0f, reverbSendTarget = 0.0f, duckTarget = 0.0f;
         float delaySend = 0.0f, reverbSend = 0.0f, duck = 0.0f;
         std::array<std::unique_ptr<fx::Effect>, numInsertTypes> inserts {};   // [insertOff] stays empty
@@ -285,6 +293,9 @@ private:
     void endNote (int channel, std::uint32_t id, int note) noexcept;
     void addTrigger (int offset, int channel, int note, float velocity, bool fromSequencer) noexcept;
     void resetStrip (Strip&) noexcept;
+    void switchInstrument (int channel, Role) noexcept;
+    int firstWith (Role) const noexcept;   // the first channel playing an instrument, or -1
+    static bool isLine (Role r) noexcept { return r == Role::acid || r == Role::bass || r == Role::pad; }
     static void configureInsert (fx::Effect&, int type) noexcept;
     void render (const Settings&, const Outputs&, int start, int end) noexcept;
     void processChunk (const Settings&, const Timing&, const Bank*, int requestedPattern, const Note* notes, int numNotes,
@@ -296,6 +307,7 @@ private:
 
     double sampleRate = 48000.0;
     std::array<Strip, maxChannels> strips;
+    Roles roles = defaultRoles();                                   // the channels' instruments, as the strips play them
     std::array<std::array<Lock, maxLocks>, maxChannels> locks {};   // locks of the note each channel plays
     std::array<bool, maxChannels> slideNext {};                     // the last sequencer note slides into the next
     std::array<int, maxChannels> heldLive {};                       // live notes held on each channel

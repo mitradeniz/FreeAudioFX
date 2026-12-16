@@ -53,12 +53,26 @@ void hit (Track& t, int step, int note, int velocity = 100, bool accent = false,
     s.length = (std::uint8_t) std::clamp (length, 1, 255);
 }
 
+/** The channels' instruments while a starter pattern is written (set by styleStarter, on its own thread). */
+thread_local const Roles* starterRoles = nullptr;
+
+Role instrumentOf (int c) noexcept
+{
+    return starterRoles != nullptr ? (*starterRoles)[(size_t) c] : roleOf (c);
+}
+
+/** The note a channel's instrument plays when it has no other. */
+int noteFor (int c) noexcept
+{
+    return defaultNote (instrumentOf (c));
+}
+
 /** Calls `f (track, channel)` for every channel playing a machine (in order, so the second acid line differs). */
 template <typename F>
 void each (Pattern& p, Role role, F&& f)
 {
-    for (int c = 0; c < activeChannels; ++c)
-        if (roleOf (c) == role)
+    for (int c = 0; c < maxChannels; ++c)
+        if (instrumentOf (c) == role)
             f (p.tracks[(size_t) c], c);
 }
 
@@ -302,12 +316,12 @@ void soundOf (int style, Role role, Sound& s) noexcept
 
 void fourOnTheFloor (Pattern& p, int length = 16)
 {
-    each (p, Role::kick, [length] (Track& t, int c) { for (int i = 0; i < length; i += 4) hit (t, i, defaultNote (c), 112, i % 16 == 0); });
+    each (p, Role::kick, [length] (Track& t, int c) { for (int i = 0; i < length; i += 4) hit (t, i, noteFor (c), 112, i % 16 == 0); });
 }
 
 void clapOnTwoAndFour (Pattern& p, int length = 16)
 {
-    each (p, Role::snare, [length] (Track& t, int c) { for (int i = 4; i < length; i += 8) hit (t, i, defaultNote (c), 105); });
+    each (p, Role::snare, [length] (Track& t, int c) { for (int i = 4; i < length; i += 8) hit (t, i, noteFor (c), 105); });
 }
 
 void offbeatHats (Pattern& p, int length, bool sixteenths, Rng& rng)
@@ -318,12 +332,12 @@ void offbeatHats (Pattern& p, int length, bool sixteenths, Rng& rng)
         {
             if (i % 4 == 2)
             {
-                hit (t, i, defaultNote (c), 105, true);
+                hit (t, i, noteFor (c), 105, true);
                 if (i % 8 == 6)
                     t.steps[(size_t) i].setLock (paramShape, 0.75f);   // an open one on every other off-beat
             }
             else if (sixteenths && i % 2 == 1)
-                hit (t, i, defaultNote (c), 50 + rng.below (25));
+                hit (t, i, noteFor (c), 50 + rng.below (25));
         }
     });
 }
@@ -357,7 +371,7 @@ void starterOf (int style, Pattern& p, int root, Rng& rng)
             fourOnTheFloor (p);
             clapOnTwoAndFour (p);
             offbeatHats (p, 16, true, rng);
-            each (p, Role::perc, [&rng] (Track& t, int c) { euclid (t, 5, 16, 2 + rng.below (3), defaultNote (c)); });
+            each (p, Role::perc, [&rng] (Track& t, int c) { euclid (t, 5, 16, 2 + rng.below (3), noteFor (c)); });
             each (p, Role::bass, [root, scale] (Track& t, int)
             {
                 for (int i = 0; i < 16; ++i)   // the rolling bass between the kicks
@@ -383,7 +397,7 @@ void starterOf (int style, Pattern& p, int root, Rng& rng)
             fourOnTheFloor (p);
             clapOnTwoAndFour (p);
             offbeatHats (p, 16, false, rng);
-            each (p, Role::perc, [&rng] (Track& t, int c) { euclid (t, 3, 16, rng.below (4), defaultNote (c)); });
+            each (p, Role::perc, [&rng] (Track& t, int c) { euclid (t, 3, 16, rng.below (4), noteFor (c)); });
             each (p, Role::acid, [root, scale, &rng] (Track& t, int c) { randomLine (t, root, scale, 45, false, rng.next() + (std::uint32_t) c); });
             each (p, Role::scifi, [root, scale] (Track& t, int) { hit (t, 11, scaleNote (root, scale, 69, 0), 80); t.steps[11].condition = 9; });
             break;
@@ -417,10 +431,10 @@ void starterOf (int style, Pattern& p, int root, Rng& rng)
 
         case scifiStyle:
         {
-            each (p, Role::kick, [] (Track& t, int c) { hit (t, 0, defaultNote (c), 115, true); hit (t, 10, defaultNote (c), 100); });
-            each (p, Role::snare, [] (Track& t, int c) { hit (t, 8, defaultNote (c), 105); });
-            each (p, Role::hats, [&rng] (Track& t, int c) { euclid (t, 7, 16, rng.below (3), defaultNote (c)); });
-            each (p, Role::perc, [&rng] (Track& t, int c) { euclid (t, 3, 8, rng.below (3), defaultNote (c)); t.speed = 5; });
+            each (p, Role::kick, [] (Track& t, int c) { hit (t, 0, noteFor (c), 115, true); hit (t, 10, noteFor (c), 100); });
+            each (p, Role::snare, [] (Track& t, int c) { hit (t, 8, noteFor (c), 105); });
+            each (p, Role::hats, [&rng] (Track& t, int c) { euclid (t, 7, 16, rng.below (3), noteFor (c)); });
+            each (p, Role::perc, [&rng] (Track& t, int c) { euclid (t, 3, 8, rng.below (3), noteFor (c)); t.speed = 5; });
             each (p, Role::scifi, [root, scale, &rng] (Track& t, int)
             {
                 const int steps[] = { 0, 3, 6, 11, 13 };
@@ -450,7 +464,7 @@ void starterOf (int style, Pattern& p, int root, Rng& rng)
             {
                 const int congas[] = { 3, 7, 10, 13 };
                 for (int s : congas)
-                    hit (t, s, defaultNote (c) + (rng.chance (0.5f) ? 5 : 0), 80 + rng.below (25));
+                    hit (t, s, noteFor (c) + (rng.chance (0.5f) ? 5 : 0), 80 + rng.below (25));
             });
             each (p, Role::rave, [root, scale] (Track& t, int)
             {
@@ -475,9 +489,9 @@ void starterOf (int style, Pattern& p, int root, Rng& rng)
         case minimal:
         {
             fourOnTheFloor (p);
-            each (p, Role::snare, [] (Track& t, int c) { hit (t, 12, defaultNote (c), 80); t.steps[12].condition = 5; });
-            each (p, Role::hats, [&rng] (Track& t, int c) { euclid (t, 9, 16, rng.below (4), defaultNote (c)); });
-            each (p, Role::perc, [&rng] (Track& t, int c) { euclid (t, 4, 13, rng.below (6), defaultNote (c)); });   // a 13-step loop drifts
+            each (p, Role::snare, [] (Track& t, int c) { hit (t, 12, noteFor (c), 80); t.steps[12].condition = 5; });
+            each (p, Role::hats, [&rng] (Track& t, int c) { euclid (t, 9, 16, rng.below (4), noteFor (c)); });
+            each (p, Role::perc, [&rng] (Track& t, int c) { euclid (t, 4, 13, rng.below (6), noteFor (c)); });   // a 13-step loop drifts
             each (p, Role::bass, [root, scale] (Track& t, int) { hit (t, 3, scaleNote (root, scale, 33, 0), 100, false, 8); hit (t, 11, scaleNote (root, scale, 33, 0), 80, false, 6); });
             each (p, Role::scifi, [root, scale] (Track& t, int) { hit (t, 7, scaleNote (root, scale, 69, 2), 70); t.steps[7].condition = 6; });
             break;
@@ -518,9 +532,9 @@ void starterOf (int style, Pattern& p, int root, Rng& rng)
                     if (! (dnb && i % 8 == 7 && rng.chance (0.5f)))
                         hit (t, i, 60 + order[i], 100, i % 4 == 0, 12);
             });
-            each (p, Role::kick, [dnb] (Track& t, int c) { hit (t, 0, defaultNote (c), 115); hit (t, dnb ? 10 : 7, defaultNote (c), 100); });
-            each (p, Role::snare, [] (Track& t, int c) { hit (t, 4, defaultNote (c), 110); hit (t, 12, defaultNote (c), 110); });
-            each (p, Role::hats, [&rng] (Track& t, int c) { for (int i = 2; i < 16; i += 4) hit (t, i, defaultNote (c), 70 + rng.below (30)); });
+            each (p, Role::kick, [dnb] (Track& t, int c) { hit (t, 0, noteFor (c), 115); hit (t, dnb ? 10 : 7, noteFor (c), 100); });
+            each (p, Role::snare, [] (Track& t, int c) { hit (t, 4, noteFor (c), 110); hit (t, 12, noteFor (c), 110); });
+            each (p, Role::hats, [&rng] (Track& t, int c) { for (int i = 2; i < 16; i += 4) hit (t, i, noteFor (c), 70 + rng.below (30)); });
             each (p, Role::bass, [root, scale, dnb] (Track& t, int)
             {
                 t.length = 32;
@@ -560,8 +574,8 @@ void starterOf (int style, Pattern& p, int root, Rng& rng)
                 const int steps[] = { 5, 13, 20 };
                 lineOn (t, steps, 3, root, scale, 69, rng, false, 24);
             });
-            each (p, Role::perc, [&rng] (Track& t, int c) { euclid (t, 3, 11, rng.below (5), defaultNote (c)); t.speed = 2; });
-            each (p, Role::hats, [] (Track& t, int c) { for (int i = 2; i < 16; i += 4) hit (t, i, defaultNote (c), 50); });
+            each (p, Role::perc, [&rng] (Track& t, int c) { euclid (t, 3, 11, rng.below (5), noteFor (c)); t.speed = 2; });
+            each (p, Role::hats, [] (Track& t, int c) { for (int i = 2; i < 16; i += 4) hit (t, i, noteFor (c), 50); });
             each (p, Role::bass, [root, scale] (Track& t, int) { t.length = 64; hit (t, 0, scaleNote (root, scale, 33, 0), 80, false, 255); hit (t, 32, scaleNote (root, scale, 33, 3), 80, false, 255); });
             break;
         }
@@ -574,12 +588,17 @@ const char* styleName (int style) noexcept   { return names[std::clamp (style, 0
 double styleTempo (int style) noexcept       { return tempos[std::clamp (style, 0, numStyles - 1)]; }
 int styleScale (int style) noexcept          { return scales[std::clamp (style, 0, numStyles - 1)]; }
 
-void styleSound (int style, int channel, std::array<float, numParams>& params) noexcept
+void styleSound (int style, Role role, std::array<float, numParams>& params) noexcept
 {
     for (int k = 0; k < numParams; ++k)
-        params[(size_t) k] = defaultValue (k, channel);
+        params[(size_t) k] = defaultValue (k, role);
     Sound s { params };
-    soundOf (std::clamp (style, 0, numStyles - 1), roleOf (channel), s);
+    soundOf (std::clamp (style, 0, numStyles - 1), role, s);
+}
+
+void styleSound (int style, int channel, std::array<float, numParams>& params) noexcept
+{
+    styleSound (style, roleOf (channel), params);
 }
 
 void styleMix (int style, MixSettings& m) noexcept
@@ -607,12 +626,14 @@ void styleMix (int style, MixSettings& m) noexcept
     }
 }
 
-void styleStarter (int style, Pattern& p, int root, std::uint32_t seed) noexcept
+void styleStarter (int style, Pattern& p, int root, std::uint32_t seed, const Roles& roles) noexcept
 {
+    starterRoles = &roles;
     Rng rng { seed * 2654435761u + 0x9e3779b9u + (std::uint32_t) style * 977u };
     if (rng.s == 0)
         rng.s = 1;
     starterOf (std::clamp (style, 0, numStyles - 1), p, ((root % 12) + 12) % 12, rng);
+    starterRoles = nullptr;
 }
 
 void styleSampler (int style, int& slices, int& stretchBars) noexcept

@@ -24,6 +24,32 @@ Role roleOf (int channel) noexcept
     return channel >= 0 && channel < activeChannels ? roles[channel] : Role::reserved;
 }
 
+Roles defaultRoles() noexcept
+{
+    Roles roles {};
+    for (int c = 0; c < maxChannels; ++c)
+        roles[(std::size_t) c] = roleOf (c);
+    return roles;
+}
+
+bool hasModels (Role role) noexcept
+{
+    return role == Role::rave || role == Role::scifi || role == Role::space;
+}
+
+const char* instrumentName (Role role) noexcept
+{
+    static constexpr const char* names[numRoles] = { "KICK", "SNARE", "HATS", "PERC", "ACID", "BASS",
+                                                     "PAD", "SAMPLER", "RAVE", "SCI-FI", "SPACE", "EMPTY" };
+    return names[std::clamp ((int) role, 0, numRoles - 1)];
+}
+
+int defaultNote (Role role) noexcept
+{
+    static constexpr int notes[numRoles] = { 36, 38, 42, 45, 57, 45, 64, 69, 60, 48, 57, 60 };
+    return notes[std::clamp ((int) role, 0, numRoles - 1)];
+}
+
 bool isPitched (Role role) noexcept
 {
     return role == Role::acid || role == Role::bass || role == Role::pad || role == Role::sampler
@@ -39,8 +65,7 @@ const char* channelName (int channel) noexcept
 
 int defaultNote (int channel) noexcept
 {
-    static constexpr int notes[maxChannels] = { 36, 38, 42, 45, 57, 45, 64, 69, 60, 48, 57, 60 };
-    return channel >= 0 && channel < maxChannels ? notes[channel] : 60;
+    return channel >= 0 && channel < maxChannels ? defaultNote (roleOf (channel)) : 60;
 }
 
 //==============================================================================
@@ -100,12 +125,17 @@ float choiceNormalised (int param, int index) noexcept
 
 const char* modelName (int channel, int index) noexcept
 {
+    return modelName (roleOf (channel), index);
+}
+
+const char* modelName (Role role, int index) noexcept
+{
     static constexpr const char* rave[numModels] = { "Hoover", "Stab", "Piano", "Organ" };
     static constexpr const char* scifi[numModels] = { "Ring", "S&H", "Laser", "Metal" };
     static constexpr const char* space[numModels] = { "Brass", "Strings", "Choir", "Vocoder" };
     static constexpr const char* generic[numModels] = { "Model 1", "Model 2", "Model 3", "Model 4" };
     index = std::clamp (index, 0, numModels - 1);
-    switch (roleOf (channel))
+    switch (role)
     {
         case Role::rave:  return rave[index];
         case Role::scifi: return scifi[index];
@@ -127,10 +157,15 @@ const char* paramName (int param) noexcept
 
 const char* paramName (int param, int channel) noexcept
 {
+    return paramName (param, roleOf (channel));
+}
+
+const char* paramName (int param, Role role) noexcept
+{
     if (param == paramColor || param == paramShape)
     {
         const bool color = param == paramColor;
-        switch (roleOf (channel))
+        switch (role)
         {
             case Role::kick:  return color ? "Click" : "Punch";
             case Role::snare: return color ? "Noise" : "Snap";
@@ -180,7 +215,11 @@ float defaultValue (int param) noexcept
 
 float defaultValue (int param, int channel) noexcept
 {
-    const auto role = roleOf (channel);
+    return defaultValue (param, roleOf (channel));
+}
+
+float defaultValue (int param, Role role) noexcept
+{
     switch (role)
     {
         case Role::kick:

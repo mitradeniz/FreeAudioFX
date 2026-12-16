@@ -100,6 +100,27 @@ void testStarters()
     }
     check (same && other, "the same seed writes the same acid line, another seed another one");
 
+    // Written for the channels' instruments: a second acid on channel 12 gets a line of its own, an emptied channel none.
+    auto roles = defaultRoles();
+    roles[11] = Role::acid;
+    roles[0] = Role::reserved;
+    Pattern two;
+    styleStarter (1, two, 9, 7u, roles);
+    int firstHits = 0, secondHits = 0, emptyHits = 0;
+    bool differs = false;
+    for (int i = 0; i < maxSteps; ++i)
+    {
+        firstHits += two.tracks[4].steps[(size_t) i].hasTrig() ? 1 : 0;
+        secondHits += two.tracks[11].steps[(size_t) i].hasTrig() ? 1 : 0;
+        emptyHits += two.tracks[0].steps[(size_t) i].hasTrig() ? 1 : 0;
+        differs = differs || two.tracks[4].steps[(size_t) i] != two.tracks[11].steps[(size_t) i];
+    }
+    check (firstHits > 0 && secondHits > 0 && differs && emptyHits == 0, "starters follow the instruments: two acid lines, nothing on an empty channel");
+    std::array<float, numParams> acidOnTwelve {}, acid {};
+    styleSound (1, Role::acid, acidOnTwelve);
+    styleSound (1, 4, acid);
+    check (acidOnTwelve == acid, "and the sounds too: an acid sounds like the style's acid on any channel");
+
     // A deep house starter plays: swung, two bars long, stabs on the rave channel.
     Pattern house;
     styleStarter (4, house, 0, 1u);
