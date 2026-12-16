@@ -25,7 +25,8 @@ mode**).
 > phase 12 **looping** (one-key recording into the pattern, an audio
 > looper, beat repeat), the **timing help** and a simpler panel with a
 > screen, phases 13-14 fixes, key learn and **styles**, phase 15 **any
-> instrument on any channel** (two acid lines on one screen, say).
+> instrument on any channel** (two acid lines on one screen, say), phase 16
+> the **mixer** page.
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
@@ -34,6 +35,7 @@ mode**).
 - [The channel strip](#the-channel-strip)
 - [The sampler](#the-sampler)
 - [The mix](#the-mix)
+- [The mixer page](#the-mixer-page)
 - [The working panel](#the-working-panel)
 - [Playing live](#playing-live)
 - [MIDI learn and projects](#midi-learn-and-projects)
@@ -241,6 +243,30 @@ render the same at any buffer size.
 
 <p align="center"><img src="../assets/rhythmic-acid-mix.png" width="100%" alt="Rhythmic Acid with the pad selected (its Delay, Reverb, Duck and insert knobs in SOUND > FX) and the MIX strip: ping-pong delay at a dotted eighth, hall reverb, duck release, compressor, limiter and the input channel"></p>
 
+## The mixer page
+
+**MIXER** (top left, next to the name) shows the whole mix at once, like a
+DAW's mixer: a strip for each of the 12 channels, then the input and the
+master. **MIXER** again, **CLOSE** or **Esc** goes back to the panel.
+
+- **Each channel:** its name and colour (and its insert, if one is on),
+  **Delay**, **Reverb** and **Duck**, **Pan**, the **fader** with a meter
+  beside it, **M** (mute), **S** (solo) and **OWN OUT** (its own output in
+  the DAW). The meter reads the channel after its fader, on the fader's own
+  scale (-12 dB in the middle); a line holds the last peak for a moment, and
+  the light on top turns pink when the channel reaches full scale.
+- **INPUT:** the sidechain as a channel (its Delay, Reverb, Duck, Pan and
+  Level), with its meter.
+- **MASTER:** the compressor (**COMP**), the **LIMITER**, the duck's
+  release (**DUCK REL**) and the master fader, with the meter of the main
+  output (after the looper and the limiter).
+- These are the same settings as in SOUND > FX and the MIX strip, so
+  everything moves together and can be automated. Double-click a knob or
+  fader to reset it, right-click it for MIDI learn or a computer key. Click
+  a channel's name to select it; an empty channel's strip reads **+ ADD**.
+
+<p align="center"><img src="../assets/rhythmic-acid-mixer.png" width="100%" alt="Rhythmic Acid's MIXER page: twelve channel strips (KICK ... SPACE and a second acid) with delay, reverb, duck and pan knobs, faders with meters, mute, solo and own-output buttons, then INPUT and MASTER with the compressor and the limiter"></p>
+
 ## The working panel
 
 From the top: the transport, the screen and the patterns; the channels; the
@@ -258,7 +284,7 @@ strip for playing. Only one page and one strip show at a time.
 | **STEP** | The selected step: trig, accent, slide, condition, note, velocity, length, probability, micro timing, retrigs and their rate, and four **PARAMETER LOCKS** (choose a setting, then its value for this step). |
 | **TRACK** | The track's **LENGTH**, **SPEED** and the pattern's **SWING**, **EVERY TRACK** **16**, **32** or **64** (every channel's track at that length at once; new steps repeat what is there, and the pattern then changes every 2 or 4 bars), and **EUCLID** (pulses, steps, rotation). |
 | **Strip** | **PLAY** (keyboard, recording, timing help), **LOOP** (the looper, repeats), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER**, **MIX**, **FUNNY** and **EXT** (outside gear and the host checks). |
-| **Header** | **STYLE** (see [Styles](#styles)), **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners two pairs of eyes follow the mouse, look at whichever channel just played, blink, widen on the kick and turn pink while recording. |
+| **Header** | **MIXER** (see [The mixer page](#the-mixer-page)), **STYLE** (see [Styles](#styles)), **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners two pairs of eyes follow the mouse, look at whichever channel just played, blink, widen on the kick and turn pink while recording. |
 
 ## Playing live
 
@@ -601,6 +627,6 @@ results decide how the finished panel and routing will work.
 | 13 | Fixes and keys: nothing hangs when the music stops, the loop follows the music, every track at 16, 32 or 64 steps at once, key learn for any control, pattern or step (done) |
 | 14 | Styles: techno, acid, rave, sci-fi, deep house, minimal, trance, breakbeat, drum & bass, ambient; their sounds and starter patterns (done) |
 | 15 | Any instrument on any channel: change a channel's instrument, add one on the empty channel, two of the same on one screen (done) |
-| 16 | A mixer page: a fader, pan, sends, mute, solo and a meter for every channel |
+| 16 | A mixer page: a fader, pan, sends, mute, solo and a meter for every channel, the input and the master (done) |
 | 17 | Clips and an arrangement: launch each channel's patterns as clips (session), and a timeline of bars per channel |
 | 18 | Funny mode 2: follows your chords, builds the song on your energy, always in key and in time |

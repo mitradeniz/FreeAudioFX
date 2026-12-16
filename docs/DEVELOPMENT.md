@@ -370,6 +370,13 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   PERC and ACID). `setInstrument()` resets the channel's sound settings
   from Tune on to the instrument's (or the last style's), keeping level and
   pan.
+- **Meters:** `renderStrip` keeps the peak of what it adds to the output
+  (after fader, pan, ducking) and raises `channelPeaks[c]` once per call;
+  the panel takes it (`takeChannelPeak`, an exchange with 0). The processor
+  measures the main output after the looper (`takeMainPeak`). The mixer page
+  (`RhythmicAcidPanel::MixerPage`) is a set of ordinary attachments to the
+  channel, input and mix parameters, so it needs nothing of its own in the
+  state.
 - **MIDI learn:** the audio thread passes controller messages through a FIFO;
   the timer binds the next one to the parameter being learned and moves
   bound parameters with `setValueNotifyingHost`. Bindings, the key map

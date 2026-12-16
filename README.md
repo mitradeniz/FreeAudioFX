@@ -65,7 +65,7 @@ Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driv
 - **Timing help:** notes you play a little early land on the beat, and the screen shows how early or late you were, in ms.
 - **Styles:** techno, acid, rave, sci-fi, deep house, minimal, trance, breakbeat, drum & bass and ambient: one click sets every sound and writes a starter pattern.
 - **Funny mode:** it listens to your guitar and answers: follows your key and tempo, echoes your phrases.
-- **Mix and routing:** delay and reverb sends, sidechain ducking, an insert effect per channel, 13 outputs, MIDI out, MIDI clock and CV/gate.
+- **Mix and routing:** a mixer page with faders and meters, delay and reverb sends, sidechain ducking, an insert effect per channel, 13 outputs, MIDI out, MIDI clock and CV/gate.
 
 > [!NOTE]
 > Rhythmic Acid is still being tested in DAWs, so things can change. 📖 [Rhythmic Acid manual](docs/plugins/RhythmicAcid.md)
