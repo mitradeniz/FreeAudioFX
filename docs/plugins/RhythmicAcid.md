@@ -20,7 +20,8 @@ mode**).
 > random lines), phase 8 the **RAVE** channel (hoover, stab, piano, organ
 > with chord memory), phase 9 the **SCI-FI** channel (ring modulator, sample
 > and hold, laser, metal), phase 10 the **SPACE** channel (brass, strings,
-> choir, vocoder) and an **insert effect** on every channel.
+> choir, vocoder) and an **insert effect** on every channel, phase 11
+> **outside gear** (MIDI out and thru, MIDI clock in and out, CV and gate).
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
@@ -33,6 +34,7 @@ mode**).
 - [MIDI learn and projects](#midi-learn-and-projects)
 - [Funny mode and the tempo lock](#funny-mode-and-the-tempo-lock)
 - [Performing](#performing)
+- [Outside gear](#outside-gear)
 - [Notes and keys](#notes-and-keys)
 - [Testing it in your DAW](#testing-it-in-your-daw)
 - [What comes next](#what-comes-next)
@@ -44,17 +46,17 @@ routing, automation and patterns:
 
 - **12 channels.** Eleven are in use: KICK, SNARE, HATS, PERC, ACID, BASS,
   PAD, SAMPLER, then RAVE, SCI-FI and SPACE. Channel 12 is kept for a later
-  machine.
+  machine; until then its output can carry CV and gate.
 - **13 stereo outputs:** *Main*, then one per channel (*Kick* ... *Space*, *Channel 12*).
   A channel plays on the main mix unless its **Output** is set to *Own Output*
   and your DAW has that output switched on.
 - **One sidechain input** (stereo or mono): the input funny mode will listen to.
-- **MIDI in and MIDI out.**
+- **MIDI in and MIDI out** (notes, and MIDI clock both ways).
 - **Parameters:** for each of the 12 channels its 26 sound settings (below),
-  Mute, Output and Solo; then Master Level, Tempo (the tempo of the own clock
+  Mute, Output, Solo and Outside Only; then Master Level, Tempo (the tempo of the own clock
   when the DAW gives none), **Pattern**, the mix's 15 settings, Record,
-  Quantize, Scale Lock, Scale Root and Scale, funny mode's 7, and the 12 of
-  performing. Every one
+  Quantize, Scale Lock, Scale Root and Scale, funny mode's 7, the 12 of
+  performing and the 6 of outside gear. Every one
   can be automated, and every sound setting can also be locked on a step
   (a single snare hit into the reverb, say).
 - **Patterns** are saved with your project, and so is the **sample** (as
@@ -210,9 +212,9 @@ render the same at any buffer size.
 | **Sequencer** | 16 step buttons, and pages 1-8 for longer tracks. Click a step to set or clear it, shift-click to only select it. **LENGTH**, **SPEED**, **CLEAR**, **EUCLID** (pulses, steps, rotation) and **SWING**. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
 | **Step** | The selected step: trig, accent, slide, note, velocity, length, probability, micro timing, retrigs and their rate. Under **PARAMETER LOCKS**, four slots: choose a setting in a slot, then set its value for this step (choose "-" to remove the lock). |
 | **Sound** | All 23 sound settings of the selected channel. |
-| **Bottom strip** | **PLAY** (keyboard, live recording), **FUNNY** (funny mode), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER** (the sample's waveform with its slices, loading, recording) and **MIX** (delay, reverb, duck release, compressor, limiter, input channel). |
+| **Bottom strip** | **PLAY** (keyboard, live recording), **FUNNY** (funny mode), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER** (the sample's waveform with its slices, loading, recording), **MIX** (delay, reverb, duck release, compressor, limiter, input channel) and **EXT** (outside gear). |
 | **Header** | **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP** (see [Playing live](#playing-live)). |
-| **Top line** | The host checks: the sidechain level, the last MIDI note in, how many notes went out, whether keys reach the plugin and the last key. **SEND MIDI** sends what the sequencer plays, on MIDI channels 1-11 (one per channel). |
+| **Top line** | The host checks: the sidechain level, the last MIDI note in, how many notes went out, whether keys reach the plugin and the last key. **SEND MIDI** sends what the sequencer plays, on MIDI channels 1-11 (one per channel): a shortcut for **MIDI OUT** on *Sequencer* (see [Outside gear](#outside-gear)). |
 
 ## Playing live
 
@@ -340,6 +342,43 @@ single note.
 
 <p align="center"><img src="../assets/rhythmic-acid-perform.png" width="100%" alt="Rhythmic Acid's PERFORM strip: the XY pad, stutter, tape stop and fill buttons, the stutter length, build-up, two scenes with STORE buttons, the crossfader and the filter resonance; the step panel shows the trig condition menu"></p>
 
+## Outside gear
+
+The **EXT** strip connects Rhythmic Acid to synths, drum machines and other
+apps. In a DAW, the MIDI goes through the DAW's own MIDI routing (see
+[Testing it in your DAW](#testing-it-in-your-daw)); the standalone app has
+its own MIDI input and output settings.
+
+- **MIDI OUT.** *Sequencer* sends a note for everything the sequencer plays,
+  *Everything* also what you play live, on the keyboard or through MIDI, and
+  what funny mode plays. Each channel uses its own MIDI channel (1 KICK ...
+  11 SPACE), and every note ends exactly when its sound does, with the
+  note it started with, even if you change the pitch in between. Switching
+  it off sends *all notes off*, so nothing hangs.
+- **OUTSIDE ONLY** (one button per channel) keeps a channel's notes going
+  out but switches its own sound off: the channel then only plays your
+  outside synth. Its pattern, locks and conditions work as before.
+- **MIDI THRU** passes on what comes into the plugin, on the same samples.
+- **CLOCK OUT** sends MIDI clock: *Start* (or *Song Position* and *Continue*
+  when the DAW starts in the middle of a song), 24 ticks a beat on the
+  samples they fall on, and *Stop*.
+- **CLOCK IN** lets an outside MIDI clock lead: its tempo and its *Start*,
+  *Stop*, *Continue* and *Song Position* run the sequencer, even when the
+  DAW is stopped. The strip shows the tempo it hears, and the clock panel
+  says *MIDI CLOCK* while it leads. If the clock stops coming for half a
+  second, the DAW (or the own clock) leads again.
+- **CV** puts one channel out as control voltage on the *Channel 12* output:
+  pitch on the left side (0 V at C3, then 1 V per octave at the chosen scale:
+  0.1 for interfaces that reach +-10 V, 0.2 for +-5 V, or 1/12 for one
+  semitone per 0.01), the gate on the right (a drum channel gives a short
+  trigger). This needs an audio interface whose outputs pass DC
+  (DC-coupled); check your modular's level before you connect it.
+
+**Ableton Link** is not in yet: the Link library is GPL licensed, so it
+waits until the project's licence is decided.
+
+<p align="center"><img src="../assets/rhythmic-acid-external.png" width="100%" alt="Rhythmic Acid's EXT strip: the MIDI OUT menu, MIDI THRU, CLOCK OUT and CLOCK IN buttons, the CV channel and scale menus, and an OUTSIDE ONLY button for each of the 11 channels"></p>
+
 ## Notes and keys
 
 MIDI notes play the channels through the default key zones (the same as the
@@ -354,7 +393,7 @@ key map will have):
 
 That is on **MIDI channel 1**. On **MIDI channels 2-12** a note plays that
 channel directly, at its own pitch: channel 2 the SNARE ... 9 RAVE, 10 SCI-FI,
-11 SPACE (the same numbers **SEND MIDI** uses). Note names follow Ableton
+11 SPACE (the same numbers MIDI out uses). Note names follow Ableton
 Live (C3 = MIDI note 60); some DAWs call that note C4.
 
 With the panel clicked, the **computer keyboard** plays the selected channel
@@ -374,6 +413,8 @@ the DAW.
    computer keyboard. The MIDI panel shows them.
 4. **MIDI out.** Switch on **SEND MIDI**, take the MIDI coming out of the
    Rhythmic Acid track on a second MIDI track, and put any instrument there.
+   Then switch on **OUTSIDE ONLY** for ACID in the EXT strip: the acid line
+   should now come only from that instrument.
 5. **Computer keyboard.** Click the panel and press keys. Note which ones your
    DAW keeps for itself (Space usually starts the DAW's transport).
 6. **Standalone.** Open the app and click **PLAY OWN CLOCK**. Here the
@@ -388,6 +429,11 @@ the DAW.
 9. **Funny mode.** Send your guitar to the sidechain, open FUNNY and check
    the note and key it shows. Switch on FUNNY MODE with ECHO, start the
    transport, play a short phrase and stop.
+10. **Outside gear.** Switch on **CLOCK OUT** and let a drum machine or a
+    second app follow it. Then let it send its clock back with **CLOCK IN**
+    (and CLOCK OUT off) and check that the tempo shows. With a DC-coupled
+    interface, choose a channel under **CV** and send the *Channel 12* output
+    to your modular.
 
 | DAW | A track for one output | Sidechain | MIDI out |
 | --- | --- | --- | --- |
@@ -415,4 +461,4 @@ results decide how the finished panel and routing will work.
 | 8 | RAVE: hoover, stab, piano, organ, chord memory; MIDI channels 2-12 play their channel (done) |
 | 9 | SCI-FI: ring modulator, sample and hold, laser, metallic FM (done) |
 | 10 | SPACE: brass, strings, choir, vocoder; an insert effect on every channel (done) |
-| 11 | External gear: MIDI out and thru, MIDI clock, Ableton Link, CV/gate |
+| 11 | External gear: MIDI out and thru, MIDI clock in and out, CV/gate, channels for outside gear only (done; Ableton Link waits for the licence decision) |

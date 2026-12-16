@@ -313,6 +313,19 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   recorded, then it loops with a short crossfade) and tape stop (a read head
   slowing to a standstill), then a DJ filter and the build-up; with all of it
   off it only records, and the mix passes untouched.
+- **Outside gear:** the engine keeps the note each voice id was sent with
+  (`sounding`), so every note-on it plays and every note-off it ends is
+  listed for the block (`getRelease()`), the off naming the same note even
+  when a lock or scale changed the pitch in between; the processor turns
+  those into MIDI out (per sequencer note or for everything). An *outside
+  only* channel triggers as usual but its strip is silent. CV and gate go on
+  channel 12's own stereo pair (`cvChannel`, `cvPerOctave`; drums give a
+  10 ms trigger). MIDI clock out is written from the block's start beat
+  (`getBlockStartBeat()`) on the ticks' own samples; MIDI clock in counts
+  ticks since *Start* / *Song Position*, smooths the tick interval and, while
+  ticks keep coming, overrides the host's tempo and position in
+  `readTiming()`. MIDI thru is copied before the buffer is cleared and added
+  back after the plugin's own MIDI.
 - **MIDI learn:** the audio thread passes controller messages through a FIFO;
   the timer binds the next one to the parameter being learned and moves
   bound parameters with `setValueNotifyingHost`. Bindings, the key map
@@ -383,7 +396,7 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   time signature, memory limits, and copying / loading / resizing the loop
   from another thread while audio runs, starts and stops) and the loop
   helpers. `oap_dsp_tests --only looper` runs just these.
-- `GrooveboxTests.cpp`, `SequencerTests.cpp`, `MachineTests.cpp`, `SamplerTests.cpp`, `MixTests.cpp`, `LiveTests.cpp`, `FunnyTests.cpp` and `PerformTests.cpp`:
+- `GrooveboxTests.cpp`, `SequencerTests.cpp`, `MachineTests.cpp`, `SamplerTests.cpp`, `MixTests.cpp`, `LiveTests.cpp`, `FunnyTests.cpp`, `PerformTests.cpp` and `ExternalTests.cpp`:
   Rhythmic Acid's engine, sequencer and machines (steps on the exact sample at any block size and on half samples,
   odd tempos and sample rates, swing, micro timing, retrigs, probability,
   polymeters and speeds, pattern changes on the bar, transport stops, loops
@@ -405,7 +418,8 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   the kick on outside clicks; trig conditions and fills, the song on its
   boundaries, scenes and the crossfader, stutter repeating exactly, tape
   stop, the DJ filter, build-up, random lines in key, and saving format 2 as
-  well as reading format 1).
+  well as reading format 1; note-ons and note-offs listed for MIDI out with
+  matching notes, outside-only channels, CV pitch and gate).
   `oap_dsp_tests --only groovebox` runs just these.
 
 `oap_plugin_tests` (`PluginTests.cpp`) tests the plugin layer: it runs the
@@ -423,7 +437,9 @@ saving it as FLAC with the project, recording the sidechain on the bar line,
 resampling, slices to steps), the mix (solo, the input channel), the key map
 and keys for a channel, live recording into the bank, MIDI learn, project
 files, funny mode hearing the sidechain, scenes, random tracks and the song
-in the project, and the editor (`oap_plugin_tests --only rhythmicacid`).
+in the project, outside gear (MIDI thru, clock out on its samples, an outside
+clock running the sequencer, CV on channel 12, outside-only channels), and
+the editor (`oap_plugin_tests --only rhythmicacid`).
 
 Run them after every change to the DSP or to a processor. For host-level testing,
 [pluginval](https://github.com/Tracktion/pluginval) is recommended:
