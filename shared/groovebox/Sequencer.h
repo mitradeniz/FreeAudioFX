@@ -12,6 +12,12 @@
 // Pattern changes wait for the next multiple of the playing pattern's change
 // length. Probability is decided by a hash of the step's place on the
 // timeline, so a pattern plays the same way every time it is rendered.
+//
+// Each channel plays the playing pattern's track unless the session grid
+// launched a clip on it (another pattern's track, counted from where it was
+// launched) or stopped it; launches wait for the same boundary as pattern
+// changes. In arrangement mode each channel plays what the bank's
+// arrangement has in the current bar instead.
 
 #include "Pattern.h"
 
@@ -22,6 +28,16 @@
 namespace oap::groovebox
 {
 constexpr int maxEventsPerBlock = 512;
+
+/** What a channel is asked to play: the playing pattern's track (follow), a clip (a pattern's track)
+    or nothing. A new serial launches the same clip again (from its start). */
+constexpr int clipFollow = -1, clipStop = -2, clipNone = -3;
+struct ClipRequest
+{
+    int source = clipFollow;
+    std::uint32_t serial = 0;
+};
+using ClipRequests = std::array<ClipRequest, maxChannels>;
 
 /** A note the sequencer starts or ends in a block. */
 struct SeqEvent
@@ -50,17 +66,24 @@ public:
         and returns how many there are. With the clock stopped it ends every
         note and switches to `requestedPattern` straight away. */
     int process (const Bank& bank, int requestedPattern, bool running, double startBeat, double bpm,
-                 int numSamples, SeqEvent* events, int maxEvents, bool fill = false) noexcept;
+                 int numSamples, SeqEvent* events, int maxEvents, bool fill = false,
+                 const ClipRequests* clips = nullptr, bool arrange = false) noexcept;
 
-    /** Where a moment of the clock falls on a track of the playing pattern, in
-        steps from the pattern's start (audio thread, while the clock runs). */
+    /** Where a moment of the clock falls on the track a channel plays, in
+        steps from its start (audio thread, while the clock runs). */
     double stepsAt (const Bank&, int channel, double beat) const noexcept;
     int getPlaying() const noexcept { return playing; }
+    /** The pattern whose track a channel plays (the playing one when it plays nothing; audio thread). */
+    int patternOf (int channel) const noexcept;
 
     // Safe to call from any thread
     int getPlayingPattern() const noexcept  { return playingNow.load (std::memory_order_relaxed); }
     int getQueuedPattern() const noexcept   { return queuedNow.load (std::memory_order_relaxed); }  // -1: none
     int getTrackStep (int channel) const noexcept;                                                // -1: stopped
+    /** The pattern whose track a channel plays now (-1: nothing), and what it will play next: a pattern,
+        clipStop, or clipNone (no change coming). */
+    int getChannelPattern (int channel) const noexcept;
+    int getChannelQueued (int channel) const noexcept;
 
 private:
     struct PendingOff
@@ -83,8 +106,20 @@ private:
         void add (const SeqEvent&) noexcept;
     };
 
-    void playRange (const Pattern&, int patternIndex, double from, double to,
+    struct Source
+    {
+        int source = clipFollow;   // clipFollow, clipStop or a pattern
+        double origin = 0.0;       // where a clip started (its step 0)
+        std::uint32_t serial = 0;
+    };
+
+    void playRange (const Bank&, double from, double to, std::int64_t fromSample, std::int64_t toSample, Block&) noexcept;
+    void playTrack (const Pattern&, int patternIndex, int channel, double origin, double from, double to,
                     std::int64_t fromSample, std::int64_t toSample, Block&) noexcept;
+    /** The pattern and start of what a channel plays now; false when it plays nothing. */
+    bool sourceOf (int channel, int& pattern, double& origin) const noexcept;
+    void arrangeAt (const Bank&, double beat) noexcept;
+    static bool differs (const Source& s, const ClipRequest& r) noexcept { return s.source != r.source || s.serial != r.serial; }
     void endNotes (std::int64_t toSample, Block&) noexcept;
     void endAllNotes (Block&) noexcept;
     void addOff (int channel, int note, double beat, std::uint32_t id) noexcept;
@@ -95,12 +130,15 @@ private:
     bool hasLast = false, fillNow = false;
     int playing = 0, queued = -1;
     std::uint32_t nextId = 1;
+    std::array<Source, maxChannels> sources {};    // the session's: follow, a clip or stopped
+    std::array<Source, maxChannels> arranged {};   // the arrangement's, in the current bar
+    bool arranging = false;
 
     std::array<PendingOff, 256> offs {};
     int numOffs = 0;
 
     std::atomic<int> playingNow { 0 }, queuedNow { -1 };
-    std::array<std::atomic<int>, maxChannels> trackSteps;
+    std::array<std::atomic<int>, maxChannels> trackSteps, channelPatterns, channelQueued;
 };
 
 } // namespace oap::groovebox

@@ -105,6 +105,44 @@ double Bank::songBeats() const noexcept
     return total;
 }
 
+void Arrangement::clear() noexcept
+{
+    for (auto& row : cells)
+        row.fill (-1);
+    length = 0;
+}
+
+int Arrangement::at (int channel, int bar) const noexcept
+{
+    if (channel < 0 || channel >= maxChannels || bar < 0 || bar >= std::min ((int) length, maxArrangeBars))
+        return -1;
+    return cells[(size_t) channel][(size_t) bar];
+}
+
+int Arrangement::runStart (int channel, int bar) const noexcept
+{
+    const int pattern = at (channel, bar);
+    while (bar > 0 && at (channel, bar - 1) == pattern)
+        --bar;
+    return std::max (0, bar);
+}
+
+void Bank::arrangeSong() noexcept
+{
+    arrangement.clear();
+    int bar = 0;
+    for (int i = 0; i < std::min ((int) songLength, maxSongEntries) && bar < maxArrangeBars; ++i)
+    {
+        const auto& e = song[(size_t) i];
+        const int pattern = std::min ((int) e.pattern, numPatterns - 1);
+        const int bars = (int) std::ceil (std::max (1, (int) e.repeats) * patterns[(size_t) pattern].changeBeats() / 4.0 - 1.0e-9);
+        for (int b = 0; b < bars && bar < maxArrangeBars; ++b, ++bar)
+            for (auto& row : arrangement.cells)
+                row[(size_t) bar] = (std::int8_t) pattern;
+    }
+    arrangement.length = (std::uint8_t) bar;
+}
+
 int Bank::songEntryAt (double beat) const noexcept
 {
     const double total = songBeats();
@@ -404,7 +442,7 @@ std::unique_ptr<Bank> makeDefaultBank()
 namespace
 {
 constexpr std::uint8_t magic[4] = { 'R', 'A', 'P', 'B' };
-constexpr std::uint8_t formatVersion = 2;   // 2: trig conditions, scenes and the song
+constexpr std::uint8_t formatVersion = 3;   // 2: trig conditions, scenes and the song; 3: the arrangement
 
 struct Writer
 {
@@ -491,6 +529,13 @@ std::vector<std::uint8_t> serialise (const Bank& bank)
         w.u8 (bank.song[(size_t) i].pattern);
         w.u8 (bank.song[(size_t) i].repeats);
     }
+
+    // The arrangement: its length, then every channel's bars (pattern + 1, 0 for none).
+    const auto& a = bank.arrangement;
+    w.u8 (a.length);
+    for (const auto& row : a.cells)
+        for (int b = 0; b < a.length; ++b)
+            w.u8 (row[(size_t) b] + 1);
     return out;
 }
 
@@ -578,6 +623,20 @@ bool deserialise (const std::uint8_t* data, std::size_t size, Bank& out)
             bank->song[(size_t) i].pattern = (std::uint8_t) std::clamp (r.u8(), 0, numPatterns - 1);
             bank->song[(size_t) i].repeats = (std::uint8_t) std::clamp (r.u8(), 1, 64);
         }
+    }
+
+    if (version >= 3 && r.ok)
+    {
+        auto& a = bank->arrangement;
+        const int length = r.u8();
+        a.length = (std::uint8_t) std::min (length, maxArrangeBars);
+        for (int c = 0; c < channels && r.ok; ++c)
+            for (int b = 0; b < length; ++b)
+            {
+                const int v = r.u8() - 1;
+                if (c < maxChannels && b < maxArrangeBars)
+                    a.cells[(size_t) c][(size_t) b] = (std::int8_t) (v >= 0 && v < numPatterns ? v : -1);
+            }
     }
 
     if (! r.ok)

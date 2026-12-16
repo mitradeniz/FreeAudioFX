@@ -102,6 +102,8 @@ struct Settings
     bool fill = false;         // trigs with a fill condition play (and "not fill" ones rest)
     bool patternSilent = false;// the sequencer's notes do not start (live notes still play): a loop of the mix replaces it
     bool songMode = false;     // the bank's song chooses the pattern, along the clock's timeline
+    bool arrangeMode = false;  // the bank's arrangement chooses what every channel plays, bar by bar (before the song)
+    ClipRequests clips {};     // the session grid: what each channel plays (follow the pattern, a clip, nothing)
     float crossfader = 0.0f;   // 0: scene A .. 1: scene B (only what differs between them moves)
     int sceneA = 0, sceneB = 1;
     PerformSettings perform;
@@ -246,6 +248,8 @@ public:
     int getPlayingPattern() const noexcept       { return sequencer.getPlayingPattern(); }
     int getQueuedPattern() const noexcept        { return sequencer.getQueuedPattern(); }
     int getTrackStep (int channel) const noexcept { return sequencer.getTrackStep (channel); }
+    int getChannelPattern (int channel) const noexcept { return sequencer.getChannelPattern (channel); }
+    int getChannelQueued (int channel) const noexcept  { return sequencer.getChannelQueued (channel); }
 
     /** Steps recorded from live notes, for the message thread to write into the bank. */
     bool takeRecordedStep (RecordedStep& s) noexcept { return recordQueue.pop (s); }

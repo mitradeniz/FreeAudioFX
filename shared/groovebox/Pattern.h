@@ -125,17 +125,39 @@ struct SongEntry
     std::uint8_t pattern = 0, repeats = 1;
 };
 
+/** The arrangement: for each channel, the pattern whose track it plays in each bar (-1: nothing), laid
+    along the clock from its bar 1 and looping after `length` bars. A run of bars with the same pattern
+    is one clip: its track plays from its start at the run's first bar. */
+constexpr int maxArrangeBars = 128;
+struct Arrangement
+{
+    std::array<std::array<std::int8_t, maxArrangeBars>, maxChannels> cells;
+    std::uint8_t length = 0;   // bars (0: no arrangement)
+
+    Arrangement() noexcept { clear(); }
+    void clear() noexcept;
+    /** The pattern a channel plays in a bar (0-based, within the length), or -1. */
+    int at (int channel, int bar) const noexcept;
+    /** The first bar of the clip playing in a bar (the run of the same pattern that bar is in). */
+    int runStart (int channel, int bar) const noexcept;
+    bool operator== (const Arrangement& o) const noexcept { return cells == o.cells && length == o.length; }
+};
+
 struct Bank
 {
     std::array<Pattern, numPatterns> patterns {};
     std::array<Scene, numScenes> scenes {};
     std::array<SongEntry, maxSongEntries> song {};
     std::uint8_t songLength = 0;
+    Arrangement arrangement;
 
     /** The song's length in quarter notes. */
     double songBeats() const noexcept;
     /** The entry playing at a moment of the song (it loops); -1 without a song. */
     int songEntryAt (double beat) const noexcept;
+    /** Lays the song out as an arrangement: every channel plays each entry's pattern for its length
+        (rounded up to whole bars). */
+    void arrangeSong() noexcept;
 };
 
 /** "A01" ... "A16". */

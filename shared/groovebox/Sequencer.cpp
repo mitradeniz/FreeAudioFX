@@ -37,6 +37,10 @@ Sequencer::Sequencer()
 {
     for (auto& s : trackSteps)
         s.store (-1);
+    for (auto& p : channelPatterns)
+        p.store (0);
+    for (auto& q : channelQueued)
+        q.store (clipNone);
 }
 
 void Sequencer::prepare (double newSampleRate) noexcept
@@ -46,15 +50,74 @@ void Sequencer::prepare (double newSampleRate) noexcept
     numOffs = 0;
 }
 
+bool Sequencer::sourceOf (int channel, int& pattern, double& origin) const noexcept
+{
+    const auto& s = arranging ? arranged[(size_t) channel] : sources[(size_t) channel];
+    if (s.source == clipFollow)
+    {
+        pattern = playing;
+        origin = patternStart;
+        return true;
+    }
+    if (s.source < 0)
+        return false;
+    pattern = std::clamp (s.source, 0, numPatterns - 1);
+    origin = s.origin;
+    return true;
+}
+
+int Sequencer::patternOf (int channel) const noexcept
+{
+    int pattern = playing;
+    double origin = 0.0;
+    sourceOf (std::clamp (channel, 0, maxChannels - 1), pattern, origin);
+    return pattern;
+}
+
 double Sequencer::stepsAt (const Bank& bank, int channel, double beat) const noexcept
 {
-    const auto& track = bank.patterns[(size_t) std::clamp (playing, 0, numPatterns - 1)].tracks[(size_t) std::clamp (channel, 0, maxChannels - 1)];
-    return (beat - patternStart) / (0.25 / speedFactor (track.speed));
+    channel = std::clamp (channel, 0, maxChannels - 1);
+    int pattern = playing;
+    double origin = patternStart;
+    if (! sourceOf (channel, pattern, origin))
+    {
+        pattern = playing;
+        origin = patternStart;
+    }
+    const auto& track = bank.patterns[(size_t) std::clamp (pattern, 0, numPatterns - 1)].tracks[(size_t) channel];
+    return (beat - origin) / (0.25 / speedFactor (track.speed));
 }
 
 int Sequencer::getTrackStep (int channel) const noexcept
 {
     return channel >= 0 && channel < maxChannels ? trackSteps[(size_t) channel].load (std::memory_order_relaxed) : -1;
+}
+
+int Sequencer::getChannelPattern (int channel) const noexcept
+{
+    return channel >= 0 && channel < maxChannels ? channelPatterns[(size_t) channel].load (std::memory_order_relaxed) : -1;
+}
+
+int Sequencer::getChannelQueued (int channel) const noexcept
+{
+    return channel >= 0 && channel < maxChannels ? channelQueued[(size_t) channel].load (std::memory_order_relaxed) : clipNone;
+}
+
+void Sequencer::arrangeAt (const Bank& bank, double beat) noexcept
+{
+    const auto& a = bank.arrangement;
+    const auto bar = (std::int64_t) std::floor (beat / 4.0 + 1.0e-9);
+    for (int c = 0; c < maxChannels; ++c)
+    {
+        auto& s = arranged[(size_t) c];
+        s = { clipStop, 0.0, 0 };
+        if (a.length == 0)
+            continue;
+        const auto length = (std::int64_t) std::min ((int) a.length, maxArrangeBars);
+        const int inLoop = (int) (((bar % length) + length) % length);
+        if (const int pattern = a.at (c, inLoop); pattern >= 0)
+            s = { pattern, (double) (bar - (inLoop - a.runStart (c, inLoop))) * 4.0, 0 };
+    }
 }
 
 std::int64_t Sequencer::Block::sampleOf (double beat) const noexcept
@@ -115,22 +178,32 @@ void Sequencer::endAllNotes (Block& block) noexcept
 }
 
 //==============================================================================
-void Sequencer::playRange (const Pattern& p, int patternIndex, double from, double to,
-                           std::int64_t fromSample, std::int64_t toSample, Block& block) noexcept
+void Sequencer::playRange (const Bank& bank, double from, double to, std::int64_t fromSample, std::int64_t toSample, Block& block) noexcept
 {
     if (toSample <= fromSample)
         return;
 
+    for (int c = 0; c < maxChannels; ++c)
+    {
+        int pattern = playing;
+        double origin = patternStart;
+        if (sourceOf (c, pattern, origin))
+            playTrack (bank.patterns[(size_t) pattern], pattern, c, origin, from, to, fromSample, toSample, block);
+    }
+}
+
+void Sequencer::playTrack (const Pattern& p, int patternIndex, int c, double origin, double from, double to,
+                           std::int64_t fromSample, std::int64_t toSample, Block& block) noexcept
+{
     const double swingDelay = std::clamp ((int) p.swing, 50, 75) / 50.0 - 1.0; // 0 .. 0.5 step
 
-    for (int c = 0; c < maxChannels; ++c)
     {
         const auto& track = p.tracks[(size_t) c];
         const int length = std::clamp ((int) track.length, 1, maxSteps);
         const double dur = 0.25 / speedFactor (track.speed); // quarter notes per step
 
-        const auto first = std::max<std::int64_t> (0, (std::int64_t) std::floor ((from - patternStart) / dur) - kLatestSteps);
-        const auto last = (std::int64_t) std::ceil ((to - patternStart) / dur) + 1;
+        const auto first = std::max<std::int64_t> (0, (std::int64_t) std::floor ((from - origin) / dur) - kLatestSteps);
+        const auto last = (std::int64_t) std::ceil ((to - origin) / dur) + 1;
 
         for (auto n = first; n <= last; ++n)
         {
@@ -139,11 +212,11 @@ void Sequencer::playRange (const Pattern& p, int patternIndex, double from, doub
                 continue;
 
             const double base = stepPosition (n, s, swingDelay);
-            if (block.sampleOf (patternStart + base * dur) >= toSample)
+            if (block.sampleOf (origin + base * dur) >= toSample)
                 continue;
 
             const double rate = retrigInterval (s.retrigRate);
-            if (block.sampleOf (patternStart + (base + s.retrigs * rate) * dur) < fromSample)
+            if (block.sampleOf (origin + (base + s.retrigs * rate) * dur) < fromSample)
                 continue;
 
             if (! conditionPasses (s.condition, n / length, fillNow) || ! chance (patternIndex, c, n, s.probability))
@@ -152,7 +225,7 @@ void Sequencer::playRange (const Pattern& p, int patternIndex, double from, doub
             for (int h = 0; h <= (int) s.retrigs; ++h)
             {
                 const double hitSteps = base + h * rate;
-                const double t = patternStart + hitSteps * dur;
+                const double t = origin + hitSteps * dur;
                 const auto sample = block.sampleOf (t);
                 if (sample < fromSample || sample >= toSample)
                     continue;
@@ -195,9 +268,26 @@ void Sequencer::playRange (const Pattern& p, int patternIndex, double from, doub
 }
 
 int Sequencer::process (const Bank& bank, int requestedPattern, bool running, double startBeat, double bpm,
-                        int numSamples, SeqEvent* events, int maxEvents, bool fill) noexcept
+                        int numSamples, SeqEvent* events, int maxEvents, bool fill, const ClipRequests* clips, bool arrange) noexcept
 {
+    static const ClipRequests following {};
+    const auto& requests = clips != nullptr ? *clips : following;
+    const auto take = [this, &requests] (double origin)   // the launches asked for, from `origin`
+    {
+        for (int c = 0; c < maxChannels; ++c)
+            if (differs (sources[(size_t) c], requests[(size_t) c]))
+                sources[(size_t) c] = { requests[(size_t) c].source, origin, requests[(size_t) c].serial };
+    };
+    const auto pending = [this, &requests]
+    {
+        for (int c = 0; c < maxChannels; ++c)
+            if (differs (sources[(size_t) c], requests[(size_t) c]))
+                return true;
+        return false;
+    };
+
     fillNow = fill;
+    arranging = arrange;
     requestedPattern = std::clamp (requestedPattern, 0, numPatterns - 1);
 
     Block block;
@@ -212,10 +302,19 @@ int Sequencer::process (const Bank& bank, int requestedPattern, bool running, do
         hasLast = false;
         playing = requestedPattern;
         queued = -1;
+        take (0.0);
+        if (arrange)
+            arrangeAt (bank, startBeat);
         playingNow.store (playing, std::memory_order_relaxed);
         queuedNow.store (-1, std::memory_order_relaxed);
-        for (auto& s : trackSteps)
-            s.store (-1, std::memory_order_relaxed);
+        for (int c = 0; c < maxChannels; ++c)
+        {
+            int pattern = -1;
+            double origin = 0.0;
+            trackSteps[(size_t) c].store (-1, std::memory_order_relaxed);
+            channelPatterns[(size_t) c].store (sourceOf (c, pattern, origin) ? pattern : -1, std::memory_order_relaxed);
+            channelQueued[(size_t) c].store (clipNone, std::memory_order_relaxed);
+        }
         return block.count;
     }
 
@@ -238,6 +337,9 @@ int Sequencer::process (const Bank& bank, int requestedPattern, bool running, do
         patternStart = std::floor (start / change) * change;
         originBeat = start;
         originSample = nextSample = 0;
+        take (patternStart);
+        for (auto& s : sources)   // clips start again with the pattern
+            s.origin = patternStart;
     }
     lastBpm = bpm;
 
@@ -248,16 +350,32 @@ int Sequencer::process (const Bank& bank, int requestedPattern, bool running, do
     const double end = start + numSamples / block.samplesPerBeat;
     queued = requestedPattern != playing ? requestedPattern : -1;
 
+    // In pieces: up to the next pattern change or launch (on the change length), or the next bar while
+    // the arrangement plays.
     double from = start;
     std::int64_t fromSample = nextSample;
     for (;;)
     {
+        if (arrange)
+            arrangeAt (bank, from);
+
         const auto& pattern = bank.patterns[(size_t) playing];
         double to = end;
         std::int64_t toSample = endSample;
         bool change = false;
 
-        if (queued >= 0)
+        if (arrange)
+        {
+            const double bar = (std::floor (from / 4.0 + 1.0e-9) + 1.0) * 4.0;
+            const auto barSample = std::max (fromSample, block.sampleOf (bar));
+            if (barSample < endSample)
+            {
+                to = bar;
+                toSample = barSample;
+                change = true;
+            }
+        }
+        else if (queued >= 0 || pending())
         {
             const double length = pattern.changeBeats();
             const double boundary = patternStart + std::ceil ((from - patternStart) / length - 1.0e-9) * length;
@@ -270,15 +388,20 @@ int Sequencer::process (const Bank& bank, int requestedPattern, bool running, do
             }
         }
 
-        playRange (pattern, playing, from, to, fromSample, toSample, block);
+        playRange (bank, from, to, fromSample, toSample, block);
         endNotes (toSample, block);
 
         if (! change)
             break;
 
-        playing = queued;
-        queued = -1;
-        patternStart = to;
+        if (queued >= 0)
+        {
+            playing = queued;
+            queued = -1;
+            patternStart = to;
+        }
+        if (! arrange)
+            take (to);
         from = to;
         fromSample = toSample;
     }
@@ -306,14 +429,32 @@ int Sequencer::process (const Bank& bank, int requestedPattern, bool running, do
         events[j] = e;
     }
 
-    // Where each track is now (for the display).
-    const auto& pattern = bank.patterns[(size_t) playing];
+    // Where each track is now, and what comes next (for the display).
     for (int c = 0; c < maxChannels; ++c)
     {
-        const auto& track = pattern.tracks[(size_t) c];
-        const double dur = 0.25 / speedFactor (track.speed);
-        const auto n = (std::int64_t) std::floor ((end - patternStart) / dur - 1.0e-9);
-        trackSteps[(size_t) c].store (n >= 0 ? (int) (n % std::max (1, (int) track.length)) : -1, std::memory_order_relaxed);
+        int pattern = -1;
+        double origin = 0.0;
+        if (sourceOf (c, pattern, origin))
+        {
+            const auto& track = bank.patterns[(size_t) pattern].tracks[(size_t) c];
+            const double dur = 0.25 / speedFactor (track.speed);
+            const auto n = (std::int64_t) std::floor ((end - origin) / dur - 1.0e-9);
+            trackSteps[(size_t) c].store (n >= 0 ? (int) (n % std::max (1, (int) track.length)) : -1, std::memory_order_relaxed);
+            channelPatterns[(size_t) c].store (pattern, std::memory_order_relaxed);
+        }
+        else
+        {
+            trackSteps[(size_t) c].store (-1, std::memory_order_relaxed);
+            channelPatterns[(size_t) c].store (-1, std::memory_order_relaxed);
+        }
+
+        int next = clipNone;
+        const auto& request = requests[(size_t) c];
+        if (! arrange && differs (sources[(size_t) c], request))
+            next = request.source == clipFollow ? (queued >= 0 ? queued : playing) : request.source;
+        else if (! arrange && sources[(size_t) c].source == clipFollow && queued >= 0)
+            next = queued;
+        channelQueued[(size_t) c].store (next, std::memory_order_relaxed);
     }
     playingNow.store (playing, std::memory_order_relaxed);
     queuedNow.store (queued, std::memory_order_relaxed);

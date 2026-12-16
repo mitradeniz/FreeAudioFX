@@ -565,7 +565,7 @@ void Engine::recordNoteOn (const Settings& settings, const Bank* bank, int c, in
     if (! settings.record || bank == nullptr)
         return;
 
-    const int patternIndex = sequencer.getPlaying();
+    const int patternIndex = sequencer.patternOf (c);   // (a clip's pattern, when the channel plays one)
     const auto& pattern = bank->patterns[(size_t) patternIndex];
     const auto& track = pattern.tracks[(size_t) c];
     const int length = std::clamp ((int) track.length, 1, maxSteps);
@@ -812,7 +812,7 @@ bool Engine::helpTiming (const Settings& settings, const Bank* bank, const Note&
     }
 
     // Where the note fell: steps from the pattern's start, against the steps around it (odd ones swing).
-    const auto& pattern = bank->patterns[(size_t) sequencer.getPlaying()];
+    const auto& pattern = bank->patterns[(size_t) sequencer.patternOf (c)];
     const double stepBeats = 0.25 / speedFactor (pattern.tracks[(size_t) c].speed);
     const double swingDelay = std::clamp ((int) pattern.swing, 50, 75) / 50.0 - 1.0;
     const double position = sequencer.stepsAt (*bank, c, beatAt (offset));
@@ -1064,7 +1064,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
     // 4. What the sequencer plays in this block.
     currentBank = bank;
     int requested = requestedPattern;
-    if (settings.songMode && bank != nullptr && bank->songLength > 0)
+    if (settings.songMode && ! settings.arrangeMode && bank != nullptr && bank->songLength > 0)
     {
         // Ask for the next entry's pattern one change length ahead, so it starts exactly on its boundary.
         const double change = bank->patterns[(size_t) sequencer.getPlaying()].changeBeats();
@@ -1078,7 +1078,8 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
         songEntry.store (-1, std::memory_order_relaxed);
     }
     const int numEvents = bank != nullptr
-                            ? sequencer.process (*bank, requested, running, start, bpm, numSamples, events.data(), (int) events.size(), settings.fill)
+                            ? sequencer.process (*bank, requested, running, start, bpm, numSamples, events.data(), (int) events.size(), settings.fill,
+                                                 &settings.clips, settings.arrangeMode)
                             : 0;
 
     // 5. Play the sequencer's, the MIDI and funny mode's notes in time order, rendering the audio in between.

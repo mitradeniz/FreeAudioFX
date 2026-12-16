@@ -56,7 +56,8 @@ struct SeqRig
     Sequencer seq;
     std::unique_ptr<Bank> bank = emptyBank();
     int requested = 0;
-    bool running = true;
+    bool running = true, arrange = false;
+    ClipRequests clips {};
     double bpm = 120.0, offsetBeats = 0.0;
     std::int64_t now = 0;
     std::vector<SeqEvent> events;   // sampleOffset holds the absolute sample
@@ -68,7 +69,7 @@ struct SeqRig
         {
             const int n = (int) std::min<std::int64_t> (blockSize(), samples);
             const double beat = offsetBeats + (double) now / rate * bpm / 60.0;
-            const int count = seq.process (*bank, requested, running, beat, bpm, n, block.data(), (int) block.size());
+            const int count = seq.process (*bank, requested, running, beat, bpm, n, block.data(), (int) block.size(), false, &clips, arrange);
             for (int i = 0; i < count; ++i)
             {
                 auto e = block[(size_t) i];
@@ -88,6 +89,16 @@ struct SeqRig
         for (const auto& e : events)
             if (e.on && (channel < 0 || e.channel == channel))
                 v.push_back (e.sampleOffset);
+        return v;
+    }
+
+    /** The notes a channel started, with where. */
+    std::vector<std::pair<int, int>> notes (int channel) const
+    {
+        std::vector<std::pair<int, int>> v;
+        for (const auto& e : events)
+            if (e.on && e.channel == channel)
+                v.push_back ({ e.sampleOffset, e.note });
         return v;
     }
 };
@@ -461,6 +472,100 @@ void testSlideAndLocks()
         check (reference > 0.01 && kept > 0.8 * reference, "an earlier note ending does not cut the newer note on the same pitch");
     }
 }
+
+//==============================================================================
+void testClips()
+{
+    section ("Sequencer: clips (the session grid) and the arrangement");
+    constexpr int bar = 16 * stepSamples;
+    using Notes = std::vector<std::pair<int, int>>;
+
+    // A clip on one channel: the ACID channel plays A02's track from the next change, the kick goes on with A01.
+    {
+        SeqRig rig;
+        trig (*rig.bank, 0, 0, 0, 36);
+        trig (*rig.bank, 0, 4, 0, 57);
+        trig (*rig.bank, 1, 4, 2, 69);
+        rig.run (bar + bar / 2);
+        rig.clips[4] = { 1, 1 };
+        rig.run (256);
+        const int queuedClip = rig.seq.getChannelQueued (4), queuedKick = rig.seq.getChannelQueued (0);
+        rig.run (4 * bar - rig.now);
+        check (rig.notes (4) == Notes { { 0, 57 }, { bar, 57 }, { 2 * bar + 2 * stepSamples, 69 }, { 3 * bar + 2 * stepSamples, 69 } }
+                   && rig.onsets (0) == std::vector<int> { 0, bar, 2 * bar, 3 * bar },
+               "a launched clip plays on its channel from the next change; the others go on");
+        check (queuedClip == 1 && queuedKick == clipNone && rig.seq.getChannelPattern (4) == 1 && rig.seq.getChannelPattern (0) == 0
+                   && rig.seq.getChannelQueued (4) == clipNone,
+               "the display: what each channel plays, and the clip waiting for its turn");
+
+        rig.clips[4] = { clipStop, 2 };
+        rig.run (5 * bar - rig.now);
+        const auto stopped = rig.notes (4).size();
+        rig.clips[4] = { clipFollow, 3 };
+        rig.requested = 1;   // a scene: every channel to A02
+        rig.run (7 * bar - rig.now);
+        const auto n4 = rig.notes (4);
+        check (stopped == 4 && rig.seq.getChannelPattern (4) == 1 && n4.back() == std::make_pair (6 * bar + 2 * stepSamples, 69)
+                   && rig.onsets (0).back() == 4 * bar,
+               "a stopped channel stays quiet; a scene sends every channel back to the pattern (A02 has no kick)");
+    }
+
+    // Launching the playing clip again starts it from its beginning.
+    {
+        SeqRig rig;
+        auto& t = rig.bank->patterns[2].tracks[4];
+        t.length = 32;
+        trig (*rig.bank, 2, 4, 0, 60);
+        trig (*rig.bank, 2, 4, 16, 62);
+        rig.clips[4] = { 2, 1 };
+        rig.run (bar / 2);
+        rig.clips[4] = { 2, 2 };
+        rig.run (3 * bar - rig.now);
+        check (rig.notes (4) == Notes { { 0, 60 }, { bar, 60 }, { 2 * bar, 62 } }, "launching a playing clip again starts it over on the next change");
+    }
+
+    // The arrangement: bar by bar, a clip's track from the clip's first bar, looping after its length.
+    {
+        SeqRig rig;
+        rig.arrange = true;
+        trig (*rig.bank, 0, 0, 0, 36);
+        trig (*rig.bank, 0, 4, 0, 57);
+        trig (*rig.bank, 1, 4, 2, 69);
+        auto& t = rig.bank->patterns[2].tracks[5];
+        t.length = 32;
+        trig (*rig.bank, 2, 5, 0, 40);
+        trig (*rig.bank, 2, 5, 16, 43);
+        auto& a = rig.bank->arrangement;
+        a.length = 4;
+        for (const auto& [c, b, p] : { std::array<int, 3> { 0, 0, 0 }, { 0, 1, 0 }, { 0, 3, 0 }, { 4, 1, 1 }, { 4, 2, 1 }, { 4, 3, 0 }, { 5, 1, 2 }, { 5, 2, 2 } })
+            a.cells[(size_t) c][(size_t) b] = (std::int8_t) p;
+        rig.run (5 * bar, 333);
+        check (rig.onsets (0) == std::vector<int> { 0, bar, 3 * bar, 4 * bar }, "each channel plays its bars (and the arrangement loops)");
+        check (rig.notes (4) == Notes { { bar + 2 * stepSamples, 69 }, { 2 * bar + 2 * stepSamples, 69 }, { 3 * bar, 57 } },
+               "a channel changes pattern on the bar line");
+        check (rig.notes (5) == Notes { { bar, 40 }, { 2 * bar, 43 } }, "a two-bar clip placed on bar 2 starts from its own beginning");
+    }
+
+    // Saving, and laying out the song.
+    {
+        auto bank = emptyBank();
+        bank->arrangement.length = 3;
+        bank->arrangement.cells[7][2] = 9;
+        bank->arrangement.cells[0][0] = 0;
+        Bank loaded;
+        const auto data = serialise (*bank);
+        check (deserialise (data.data(), data.size(), loaded) && loaded.arrangement == bank->arrangement, "the arrangement is saved with the bank");
+
+        bank->song[0] = { 0, 2 };
+        bank->song[1] = { 1, 1 };
+        bank->songLength = 2;
+        bank->patterns[1].changeLength = 32;
+        bank->arrangeSong();
+        const auto& a = bank->arrangement;
+        check (a.length == 4 && a.at (3, 0) == 0 && a.at (3, 1) == 0 && a.at (11, 2) == 1 && a.at (11, 3) == 1 && a.at (0, 4) == -1,
+               "the song laid out as an arrangement (A01 twice, then A02 for two bars)");
+    }
+}
 } // namespace
 
 //==============================================================================
@@ -472,4 +577,5 @@ void runSequencerTests()
     testFeel();
     testTracks();
     testSlideAndLocks();
+    testClips();
 }
