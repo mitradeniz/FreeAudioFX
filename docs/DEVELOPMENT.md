@@ -35,7 +35,7 @@ FreeAudioFX/
 │   │   ├── Channels.*          # channels, their sound parameters and units
 │   │   ├── Pattern.*           # banks, patterns, tracks, steps, locks; Euclid; saving
 │   │   ├── Sequencer.*         # patterns + clock -> the notes of one block
-│   │   ├── Machines.*          # kick, snare, hats, FM perc, acid, bass, pad, sampler, rave
+│   │   ├── Machines.*          # kick, snare, hats, FM perc, acid, bass, pad, sampler, rave, sci-fi
 │   │   ├── Sampler.*           # samples, slices, the default break, the clock-synced recorder
 │   │   ├── Mix.*               # delay/reverb send buses, kick ducking, glue compressor, limiter, performance effects
 │   │   ├── Live.*              # scales, the sync quantizer, the live recorder's queue
