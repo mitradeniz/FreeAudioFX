@@ -52,6 +52,7 @@ public:
     static juce::String outputId (int channel) { return channelId (channel, "out"); }
     static juce::String soloId (int channel)   { return channelId (channel, "solo"); }
     static juce::String externalId (int channel) { return channelId (channel, "ext"); }
+    static juce::String instrumentId (int channel) { return channelId (channel, "instrument"); }
 
     /** The mix's parameters (phase 4), in the order of mixIds. */
     enum MixParam
@@ -129,6 +130,14 @@ public:
     int applyStyle (int style, bool withPattern, std::uint32_t seed);
     /** The style chosen last (-1: none), saved with the project. */
     int getStyle() const noexcept { return currentStyle; }
+    /** The instrument a channel plays. */
+    groovebox::Role getInstrument (int channel) const noexcept;
+    groovebox::Roles getInstruments() const noexcept;
+    /** Puts an instrument on a channel (empty: Role::reserved). Its sound starts again from the
+        instrument's own (in the style chosen last, if any); its level, pan and track stay. */
+    void setInstrument (int channel, groovebox::Role);
+    /** Puts an instrument on the first empty channel; returns that channel, or -1 when none is empty. */
+    int addInstrument (groovebox::Role);
     /** Fills a channel's track of a pattern with a random line or rhythm (in the scale lock's scale). */
     void randomizeTrack (int pattern, int channel, std::uint32_t seed);
     int getSongEntry() const noexcept { return engine.getSongEntry(); }
@@ -348,6 +357,7 @@ private:
         std::atomic<float>* output = nullptr;
         std::atomic<float>* solo = nullptr;
         std::atomic<float>* external = nullptr;
+        std::atomic<float>* instrument = nullptr;
     };
     std::array<std::atomic<float>*, 6> externalParameters {};
     // MIDI clock in and out, MIDI thru

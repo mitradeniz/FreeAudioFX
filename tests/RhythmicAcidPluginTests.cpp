@@ -155,8 +155,8 @@ void testLayout()
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
     for (const auto* id : RhythmicAcidProcessor::loopIds)
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 415,
-           "415 parameters: 26 sound settings, mute, output, solo and outside-only for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing, 6 for outside gear, 7 for looping");
+    check (allThere && p.getParameters().processor.getParameters().size() == 427,
+           "427 parameters: 26 sound settings, mute, output, solo, outside-only and instrument for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 7 for funny mode, 12 for performing, 6 for outside gear, 7 for looping");
 
     // The mix's defaults reach the engine as its own defaults.
     {
@@ -1004,6 +1004,90 @@ void testPerform()
     check (back, "the song and the scenes are saved with the project");
 }
 
+void testInstruments()
+{
+    section ("Rhythmic Acid plugin: instruments on the channels");
+    using namespace oap::groovebox;
+
+    RhythmicAcidProcessor p;
+    check (p.getInstrument (4) == Role::acid && p.getInstrument (11) == Role::reserved && p.getInstruments() == defaultRoles(),
+           "the channels start with KICK ... SPACE, the twelfth empty");
+
+    // A second acid: on the empty channel, with the acid's own sound.
+    setParameter (p, RhythmicAcidProcessor::levelId (11), -6.0f);
+    const int added = p.addInstrument (Role::acid);
+    const float color = p.getParameters().getParameter (RhythmicAcidProcessor::paramId (11, paramColor))->getValue();
+    check (added == 11 && p.getInstrument (11) == Role::acid && std::abs (color - defaultValue (paramColor, Role::acid)) < 1.0e-4f
+               && std::abs (parameterValue (p, RhythmicAcidProcessor::levelId (11)) + 6.0f) < 0.1f,
+           "ADD puts an acid on channel 12 with the acid's sound (its level stays)");
+    check (p.addInstrument (Role::kick) == -1, "and says so when no channel is empty");
+
+    // Both acids play: the second from its own steps and from MIDI channel 12.
+    p.editPattern (0, [] (Pattern& pt)
+    {
+        pt.clear();
+        for (const int c : { 4, 11 })
+        {
+            auto& st = pt.tracks[(size_t) c].steps[c == 4 ? 0 : 8];
+            st.setFlag (Step::trigFlag, true);
+            st.note = 57;
+        }
+    });
+    p.selectPattern (0);
+    setParameter (p, RhythmicAcidProcessor::outputId (11), 1.0f);
+    {
+        Rig rig (p);
+        rig.run (0.95);   // (step 9 comes at 1 s, at 120 BPM)
+        const float before = rig.peaks[12];
+        rig.run (0.3);
+        check (before == 0.0f && rig.peaks[12] > 0.02f && rig.peaks[0] > 0.02f, "two acids play their own steps (the second on its own output)");
+    }
+    {
+        Rig rig (p);
+        rig.head.playing = false;
+        rig.midiIn = { { juce::MidiMessage::noteOn (12, 64, (juce::uint8) 100), 0 } };
+        rig.run (0.2);
+        check (rig.peaks[12] > 0.02f, "MIDI channel 12 plays channel 12");
+    }
+
+    // A style writes for the instruments, and the project keeps them.
+    setParameter (p, RhythmicAcidProcessor::outputId (11), 0.0f);
+    p.setInstrument (0, Role::reserved);
+    const int written = p.applyStyle (1, true, 3u);   // acid
+    Pattern starter;
+    p.copyPattern (written, starter);
+    bool second = false, kick = false;
+    for (int i = 0; i < maxSteps; ++i)
+    {
+        second = second || starter.tracks[11].steps[(size_t) i].hasTrig();
+        kick = kick || starter.tracks[0].steps[(size_t) i].hasTrig();
+    }
+    check (written >= 0 && second && ! kick, "a style's starter writes a line for the second acid and nothing on the emptied kick");
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    RhythmicAcidProcessor q;
+    q.setStateInformation (state.getData(), (int) state.getSize());
+    check (q.getInstrument (11) == Role::acid && q.getInstrument (0) == Role::reserved, "the instruments are saved with the project");
+
+    // The panel: names with numbers, a menu to change an instrument.
+    std::unique_ptr<juce::AudioProcessorEditor> editor (q.createEditorAndMakeActive());
+    if (auto* view = dynamic_cast<oap::ui::RhythmicAcidEditor*> (editor.get()))
+    {
+        auto& panel = view->getPanel();
+        panel.refresh();
+        check (panel.nameOf (4) == "ACID 1" && panel.nameOf (11) == "ACID 2" && panel.nameOf (0) == "EMPTY", "the panel numbers two acids");
+        panel.chooseInstrument (0, Role::bass);
+        check (q.getInstrument (0) == Role::bass && panel.getSelectedChannel() == 0 && panel.nameOf (0) == "BASS 1" && panel.nameOf (5) == "BASS 2"
+                   && panel.noteFor (0, 0) == 60,
+               "choosing BASS for the first channel: it is selected, and plays like a bass");
+        q.editorBeingDeleted (editor.get());
+    }
+    else
+    {
+        check (false, "the editor opens");
+    }
+}
+
 void testEditor()
 {
     section ("Rhythmic Acid plugin: editor");
@@ -1107,5 +1191,6 @@ void runRhythmicAcidPluginTests()
     testPerform();
     testPatterns();
     testPatternState();
+    testInstruments();
     testEditor();
 }

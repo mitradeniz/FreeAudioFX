@@ -15,7 +15,12 @@ const juce::Colour channelColours[activeChannels] = {
     juce::Colour (0xffff5a36), juce::Colour (0xffff2e88), juce::Colour (0xffffd23f), juce::Colour (0xffff9f1c),
     juce::Colour (0xffb6ff2e), juce::Colour (0xff2ec5ff), juce::Colour (0xff9b6bff), juce::Colour (0xff2effc4),
     juce::Colour (0xffff6ad5), juce::Colour (0xffd4ff5a), juce::Colour (0xff6f8dff)
-};
+};   // by instrument (KICK ... SPACE): a channel takes its instrument's colour
+
+juce::Colour colourOfRole (Role role)
+{
+    return role == Role::reserved ? dim : channelColours[juce::jlimit (0, activeChannels - 1, (int) role)];
+}
 
 constexpr int editorWidth = 1200, editorHeight = 900;
 constexpr int waveX = 36, waveY = 800, waveWidth = 620, waveHeight = 76;   // the sampler's waveform
@@ -135,7 +140,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const auto colour = channelColours[panel.channel];
+        const auto colour = panel.colourOf (panel.channel);
         std::map<int, juce::String> letters;
         for (const auto& [key, action] : panel.processor.keyMap.all())
             if (action.type == KeyAction::note && action.value >= 0 && action.value < numKeys && letters.count (action.value) == 0)
@@ -275,7 +280,7 @@ public:
         g.drawText ("KEY MAP", 30, 26, 300, 30, juce::Justification::centredLeft);
         g.setColour (dim);
         g.setFont (font (12.0f));
-        g.drawText ("Click a key to change what it does. Note keys play the selected channel (" + juce::String (channelName (panel.channel))
+        g.drawText ("Click a key to change what it does. Note keys play the selected channel (" + panel.nameOf (panel.channel)
                         + "), from " + noteName (panel.noteFor (panel.channel, 0)) + ". Saved with the project.",
                     180, 30, 780, 22, juce::Justification::centredLeft);
 
@@ -346,13 +351,13 @@ public:
     }
 
 private:
-    static juce::Colour colourOf (const KeyAction& a)
+    juce::Colour colourOf (const KeyAction& a) const
     {
         switch (a.type)
         {
             case KeyAction::note:       return lime;
             case KeyAction::pad:
-            case KeyAction::select:     return channelColours[juce::jlimit (0, activeChannels - 1, a.value)];
+            case KeyAction::select:     return panel.colourOf (juce::jlimit (0, maxChannels - 1, a.value));
             case KeyAction::play:       return lime;
             case KeyAction::record:     return pink;
             case KeyAction::octaveDown:
@@ -374,10 +379,10 @@ private:
         const auto current = panel.processor.keyMap.find (key);
         for (int v = 0; v < Keyboard::numKeys; ++v)
             notes.addItem (100 + v, KeyAction { KeyAction::note, v }.describe(), true, current == KeyAction { KeyAction::note, v });
-        for (int c = 0; c < activeChannels; ++c)
+        for (int c = 0; c < maxChannels; ++c)
         {
-            pads.addItem (200 + c, channelName (c), true, current == KeyAction { KeyAction::pad, c });
-            selects.addItem (300 + c, channelName (c), true, current == KeyAction { KeyAction::select, c });
+            pads.addItem (200 + c, panel.nameOf (c), true, current == KeyAction { KeyAction::pad, c });
+            selects.addItem (300 + c, panel.nameOf (c), true, current == KeyAction { KeyAction::select, c });
         }
         menu.addSectionHeader ("Key " + key.toUpperCase());
         menu.addItem (1, "Nothing", true, current.type == KeyAction::none);
@@ -506,10 +511,10 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     for (auto* b : { &playButton, &recButton, &loopButton })
         addAndMakeVisible (*b);
 
-    for (int c = 0; c < activeChannels; ++c)
+    for (int c = 0; c < maxChannels; ++c)
     {
         auto& ch = channels[(size_t) c];
-        styleButton (ch.own, channelColours[c]);
+        styleButton (ch.own, colourOfRole (roleOf (c)));
         styleButton (ch.mute, juce::Colour (0xffffd23f));
         styleButton (ch.solo, cyan);
         ch.ownAttachment = std::make_unique<ButtonAttachment> (processor.getParameters(), RhythmicAcidProcessor::outputId (c), ch.own);
@@ -599,7 +604,7 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
             if (updating)
                 return;
             const int k = lockRows[(size_t) slot].param.getSelectedId() - 2;
-            float value = defaultValue (k, channel);
+            float value = defaultValue (k, instrumentOf (channel));
             if (auto* parameter = k >= 0 ? processor.getParameters().getParameter (RhythmicAcidProcessor::paramId (channel, k)) : nullptr)
                 value = parameter->getValue();
             editStep ([slot, k, value] (Step& s)
@@ -820,7 +825,7 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     scaleAttachment = std::make_unique<ComboAttachment> (state, "scale", scaleBox);
 
     // Which control moves which parameter (for MIDI learn).
-    for (int c = 0; c < activeChannels; ++c)
+    for (int c = 0; c < maxChannels; ++c)
     {
         controlParameters[&channels[(size_t) c].own] = RhythmicAcidProcessor::outputId (c);
         controlParameters[&channels[(size_t) c].solo] = RhythmicAcidProcessor::soloId (c);
@@ -1138,11 +1143,11 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
         controlParameters[button] = id;
         addChildComponent (*button);
     }
-    for (int c = 0; c < activeChannels; ++c)
+    for (int c = 0; c < maxChannels; ++c)
     {
         auto& b = outsideButtons[(size_t) c];
-        b.setButtonText (channelName (c));
-        styleButton (b, channelColours[c]);
+        b.setButtonText (nameOf (c));
+        styleButton (b, colourOf (c));
         externalButtonAttachments.push_back (std::make_unique<ButtonAttachment> (state, RhythmicAcidProcessor::externalId (c), b));
         controlParameters[&b] = RhythmicAcidProcessor::externalId (c);
         addChildComponent (b);
@@ -1183,7 +1188,12 @@ RhythmicAcidPanel::~RhythmicAcidPanel()
 }
 
 //==============================================================================
-juce::Rectangle<int> RhythmicAcidPanel::tileBounds (int c) const    { return { 32 + c * 103, 276, 97, 50 }; }
+juce::Rectangle<int> RhythmicAcidPanel::tileBounds (int c) const    { return { 32 + c * 95, 276, 89, 50 }; }
+juce::Rectangle<int> RhythmicAcidPanel::instrumentArrowBounds (int c) const
+{
+    const auto tile = tileBounds (c);
+    return { tile.getX() + 2, tile.getY() + 24, 20, 24 };
+}
 juce::Rectangle<int> RhythmicAcidPanel::patternBounds (int i) const { return { 814 + (i % 4) * 90, 92 + (i / 4) * 37, 84, 31 }; }
 juce::Rectangle<int> RhythmicAcidPanel::stepBounds (int b) const    { return { 32 + juce::roundToInt (b * 70.5), 374, 66, 78 }; }
 juce::Rectangle<int> RhythmicAcidPanel::pageBounds (int p) const    { return { 704 + p * 34, 347, 30, 22 }; }
@@ -1207,11 +1217,11 @@ void RhythmicAcidPanel::resized()
     recButton.setBounds (122, 90, 82, 54);
     loopButton.setBounds (210, 90, 82, 54);
 
-    for (int c = 0; c < activeChannels; ++c)
+    for (int c = 0; c < maxChannels; ++c)
     {
         const auto tile = tileBounds (c);
-        channels[(size_t) c].solo.setBounds (tile.getRight() - 52, tile.getY() + 25, 22, 20);
-        channels[(size_t) c].mute.setBounds (tile.getRight() - 27, tile.getY() + 25, 22, 20);
+        channels[(size_t) c].solo.setBounds (tile.getRight() - 46, tile.getY() + 25, 20, 20);
+        channels[(size_t) c].mute.setBounds (tile.getRight() - 24, tile.getY() + 25, 20, 20);
     }
 
     // The sequencer's own row
@@ -1232,7 +1242,7 @@ void RhythmicAcidPanel::resized()
     clockInButton.setBounds (430, 812, 90, 24);
     cvChannelBox.setBounds (100, 850, 120, 24);
     cvScaleBox.setBounds (230, 850, 150, 24);
-    for (int c = 0; c < activeChannels; ++c)
+    for (int c = 0; c < maxChannels; ++c)
         outsideButtons[(size_t) c].setBounds (560 + (c % 6) * 100, (c < 6 ? 812 : 846), 94, 24);
     xyPad->setBounds (36, 798, 220, 86);
     stutterButton.setBounds (270, 800, 90, 30);
@@ -1327,7 +1337,7 @@ void RhythmicAcidPanel::layoutMiddle()
     for (int slot = 0; slot < 8; ++slot)
         if (const int k = soundPages[soundPage][slot]; k >= 0)
             soundKnobs[(size_t) k].setBounds (knobBounds (slot));
-    for (int c = 0; c < activeChannels; ++c)
+    for (int c = 0; c < maxChannels; ++c)
         channels[(size_t) c].own.setBounds (knobBounds (5).getX() + 6, 604, 120, 30);
 
     // STEP
@@ -1371,19 +1381,24 @@ void RhythmicAcidPanel::layoutMiddle()
 
 void RhythmicAcidPanel::attachSound()
 {
-    if (attachedChannel == channel)
+    if (attachedChannel == channel && attachedRole == instrumentOf (channel))
         return;
     attachedChannel = channel;
+    attachedRole = instrumentOf (channel);
     for (int k = 0; k < numParams; ++k)
     {
         soundAttachments[(size_t) k].reset();
         soundAttachments[(size_t) k] = std::make_unique<SliderAttachment> (processor.getParameters(), RhythmicAcidProcessor::paramId (channel, k),
                                                                            soundKnobs[(size_t) k]);
-        soundKnobs[(size_t) k].setColour (juce::Slider::rotarySliderFillColourId, channelColours[channel]);
+        soundKnobs[(size_t) k].setColour (juce::Slider::rotarySliderFillColourId, colourOf (channel));
         controlParameters[&soundKnobs[(size_t) k]] = RhythmicAcidProcessor::paramId (channel, k);
-        if (auto* parameter = processor.getParameters().getParameter (RhythmicAcidProcessor::paramId (channel, k)))   // double-click: back to the default
-            soundKnobs[(size_t) k].setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
+        if (auto* parameter = processor.getParameters().getParameter (RhythmicAcidProcessor::paramId (channel, k)))   // double-click: back to the instrument's default
+            soundKnobs[(size_t) k].setDoubleClickReturnValue (true, parameter->convertFrom0to1 (defaultValue (k, attachedRole)));
     }
+    // The models are named by the instrument (the host's names are the channel's first instrument's).
+    auto& model = soundKnobs[(size_t) paramModel];
+    model.textFromValueFunction = [role = attachedRole] (double v) { return juce::String (modelName (role, juce::roundToInt (v))); };
+    model.updateText();
     showMiddle (midTab);
 }
 
@@ -1404,17 +1419,17 @@ void RhythmicAcidPanel::showMiddle (int tab, int newSoundPage)
         soundPageButtons[(size_t) i].setToggleState (i == soundPage, juce::dontSendNotification);
     }
 
-    const auto role = roleOf (channel);
-    const bool hasModel = role == Role::rave || role == Role::scifi || role == Role::space;
+    const auto role = instrumentOf (channel);
+    const bool hasModel = hasModels (role), empty = role == Role::reserved;
     for (int k = 0; k < numParams; ++k)
     {
         bool onPage = false;
         for (int slot = 0; slot < 8; ++slot)
             onPage = onPage || soundPages[soundPage][slot] == k;
-        soundKnobs[(size_t) k].setVisible (sound && onPage && (k != paramModel || hasModel));
+        soundKnobs[(size_t) k].setVisible (sound && onPage && ! empty && (k != paramModel || hasModel));
     }
-    for (int c = 0; c < activeChannels; ++c)
-        channels[(size_t) c].own.setVisible (sound && soundPage == 3 && c == channel);
+    for (int c = 0; c < maxChannels; ++c)
+        channels[(size_t) c].own.setVisible (sound && soundPage == 3 && c == channel && ! empty);
 
     for (juce::Component* c : { (juce::Component*) &trigButton, (juce::Component*) &accentButton, (juce::Component*) &slideButton,
                                 (juce::Component*) &noteSlider, (juce::Component*) &velocitySlider, (juce::Component*) &lengthSlider,
@@ -1444,9 +1459,84 @@ juce::String RhythmicAcidPanel::valueText (int param, double normalised) const
 }
 
 //==============================================================================
+Role RhythmicAcidPanel::instrumentOf (int c) const noexcept
+{
+    return processor.getInstrument (c);
+}
+
+juce::String RhythmicAcidPanel::nameOf (int c) const
+{
+    const auto role = instrumentOf (c);
+    const juce::String name (instrumentName (role));
+    if (role == Role::reserved)
+        return name;
+    int number = 0, count = 0;
+    for (int other = 0; other < maxChannels; ++other)
+        if (instrumentOf (other) == role)
+        {
+            ++count;
+            number += other <= c ? 1 : 0;
+        }
+    return count > 1 ? name + " " + juce::String (number) : name;
+}
+
+juce::Colour RhythmicAcidPanel::colourOf (int c) const noexcept
+{
+    return colourOfRole (instrumentOf (c));
+}
+
+void RhythmicAcidPanel::showInstrumentMenu (int c)
+{
+    const auto current = instrumentOf (c);
+    juce::PopupMenu menu;
+    menu.addSectionHeader (current == Role::reserved ? "CHANNEL " + juce::String (c + 1) + "  -  ADD AN INSTRUMENT"
+                                                     : "CHANNEL " + juce::String (c + 1) + "  -  " + nameOf (c));
+    for (int r = 0; r < numRoles - 1; ++r)
+        menu.addItem (1 + r, instrumentName ((Role) r), true, current == (Role) r);
+    menu.addSeparator();
+    menu.addItem (100, "Empty this channel", current != Role::reserved);
+    menu.addItem (101, "Assign a computer key (selects it)", current != Role::reserved);
+    juce::Component::SafePointer<RhythmicAcidPanel> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (tileBounds (c))),
+                        [safe, c] (int result)
+    {
+        if (safe == nullptr || result <= 0)
+            return;
+        if (result == 101)
+            return safe->learnKey ({ KeyAction::select, c }, "select " + safe->nameOf (c));
+        safe->chooseInstrument (c, result == 100 ? Role::reserved : (Role) (result - 1));
+    });
+}
+
+void RhythmicAcidPanel::chooseInstrument (int c, Role role)
+{
+    c = juce::jlimit (0, maxChannels - 1, c);
+    processor.setInstrument (c, role);
+    updateInstruments();
+    selectChannel (c);
+    flash (role == Role::reserved ? "CHANNEL " + juce::String (c + 1) + " EMPTY" : nameOf (c) + " ON CHANNEL " + juce::String (c + 1));
+}
+
+void RhythmicAcidPanel::updateInstruments()
+{
+    shownRoles = processor.getInstruments();
+    for (int c = 0; c < maxChannels; ++c)
+    {
+        const bool empty = shownRoles[(size_t) c] == Role::reserved;
+        auto& ch = channels[(size_t) c];
+        ch.solo.setVisible (! empty);
+        ch.mute.setVisible (! empty);
+        styleButton (ch.own, colourOf (c));
+        outsideButtons[(size_t) c].setButtonText (nameOf (c));
+        styleButton (outsideButtons[(size_t) c], colourOf (c));
+    }
+    attachSound();   // (again, when the selected channel's instrument changed: names, models and defaults)
+    repaint();
+}
+
 void RhythmicAcidPanel::selectChannel (int index)
 {
-    channel = juce::jlimit (0, activeChannels - 1, index);
+    channel = juce::jlimit (0, maxChannels - 1, index);
     page = juce::jlimit (0, 7, selectedStep / 16);
     attachSound();
     updateInspector();
@@ -1462,7 +1552,7 @@ int RhythmicAcidPanel::lastNoteOfTrack() const
         if (s.hasTrig())
             return s.note;
     }
-    return defaultNote (channel);
+    return defaultNote (instrumentOf (channel));
 }
 
 void RhythmicAcidPanel::editStep (const std::function<void (Step&)>& edit)
@@ -1521,9 +1611,18 @@ void RhythmicAcidPanel::mouseDown (const juce::MouseEvent& e)
     grabKeyboardFocus();
     const auto pos = e.getPosition();
 
-    for (int c = 0; c < activeChannels; ++c)
+    for (int c = 0; c < maxChannels; ++c)
         if (tileBounds (c).contains (pos))
+        {
+            // An empty tile, a tile's arrow or a right-click: the instrument menu. Else: edit the channel.
+            if (instrumentOf (c) == Role::reserved || e.mods.isPopupMenu() || instrumentArrowBounds (c).contains (pos))
+            {
+                if (instrumentOf (c) != Role::reserved)
+                    selectChannel (c);
+                return showInstrumentMenu (c);
+            }
             return selectChannel (c);
+        }
 
     for (int i = 0; i < numPatterns; ++i)
         if (patternBounds (i).contains (pos))
@@ -1637,7 +1736,9 @@ void RhythmicAcidPanel::refresh()
     const float peak = processor.takeSidechainPeak();
     sidechainLevel = std::max (peak, sidechainLevel * 0.85f);
 
-    for (int c = 0; c < activeChannels; ++c)
+    if (processor.getInstruments() != shownRoles)
+        updateInstruments();
+    for (int c = 0; c < maxChannels; ++c)
     {
         auto& ch = channels[(size_t) c];
         const auto count = processor.getTriggerCount (c);
@@ -1832,7 +1933,7 @@ void RhythmicAcidPanel::paintMix (juce::Graphics& g)
 
 void RhythmicAcidPanel::paintPlay (juce::Graphics& g)
 {
-    drawPanel (g, { 20, 770, 1160, 120 }, "PLAY  -  " + juce::String (channelName (channel)) + " from " + noteName (noteFor (channel, 0)), pink);
+    drawPanel (g, { 20, 770, 1160, 120 }, "PLAY  -  " + nameOf (channel) + " from " + noteName (noteFor (channel, 0)), pink);
     label (g, "QUANTIZE", 858, 801, 70);
 
     // What recording does now, and what the quantizer has learned of your timing.
@@ -2031,13 +2132,13 @@ std::vector<RhythmicAcidPanel::Badge> RhythmicAcidPanel::badges() const
                 break;
             case KeyAction::pad:
             {
-                const auto tile = tileBounds (juce::jlimit (0, activeChannels - 1, action.value));
+                const auto tile = tileBounds (juce::jlimit (0, maxChannels - 1, action.value));
                 on ({ tile.getRight() - 30, tile.getY() + 4, 26, 16 }, name, juce::Colours::white);
                 break;
             }
             case KeyAction::select:
             {
-                const auto tile = tileBounds (juce::jlimit (0, activeChannels - 1, action.value));
+                const auto tile = tileBounds (juce::jlimit (0, maxChannels - 1, action.value));
                 on ({ tile.getRight() - 58, tile.getY() + 4, 26, 16 }, name, juce::Colour (0xffc9d2e3));
                 break;
             }
@@ -2303,8 +2404,8 @@ void RhythmicAcidPanel::paintSampler (juce::Graphics& g)
 int RhythmicAcidPanel::noteFor (int c, int offset) const noexcept
 {
     const int octave = 12 * processor.keyOctave;
-    if (! isPitched (roleOf (c)))   // drums: the first key is the drum's own pitch
-        return juce::jlimit (0, 127, defaultNote (c) + offset + octave);
+    if (! isPitched (instrumentOf (c)))   // drums: the first key is the drum's own pitch
+        return juce::jlimit (0, 127, defaultNote (instrumentOf (c)) + offset + octave);
     return juce::jlimit (0, 127, 60 + offset + octave);
 }
 
@@ -2381,16 +2482,16 @@ void RhythmicAcidPanel::triggerKey (const juce::String& name, int keyCode, bool 
         case KeyAction::note:
             held.channel = channel;
             held.note = noteFor (channel, action.value);
-            what = noteName (held.note) + " " + channelName (channel);
+            what = noteName (held.note) + " " + nameOf (channel);
             break;
         case KeyAction::pad:
-            held.channel = juce::jlimit (0, activeChannels - 1, action.value);
-            held.note = roleOf (held.channel) == Role::sampler ? 60 : defaultNote (held.channel);
-            what = channelName (held.channel);
+            held.channel = juce::jlimit (0, maxChannels - 1, action.value);
+            held.note = instrumentOf (held.channel) == Role::sampler ? 60 : defaultNote (instrumentOf (held.channel));
+            what = nameOf (held.channel);
             break;
         case KeyAction::select:
-            selectChannel (juce::jlimit (0, activeChannels - 1, action.value));
-            what = "select " + juce::String (channelName (channel));
+            selectChannel (juce::jlimit (0, maxChannels - 1, action.value));
+            what = "select " + nameOf (channel);
             break;
         case KeyAction::play:
             processor.setOwnClockRunning (! processor.getOwnClockRunning());
@@ -2545,7 +2646,7 @@ void RhythmicAcidPanel::showStyleMenu()
 
 void RhythmicAcidPanel::paintMiddle (juce::Graphics& g)
 {
-    const auto colour = channelColours[channel];
+    const auto colour = colourOf (channel);
     drawPanel (g, { 20, 510, 1160, 252 }, {}, colour);
     g.setColour (colour);
     g.fillRect (290, 526, 12, 2);
@@ -2556,7 +2657,17 @@ void RhythmicAcidPanel::paintMiddle (juce::Graphics& g)
         static constexpr const char* about[] = { "the machine's own sound", "filter, drive, level and pan", "two LFOs, in time with the clock",
                                                  "the delay and reverb sends, the duck from the kick, the insert effect" };
         g.setColour (dim);
-        g.drawText (juce::String (channelName (channel)) + "  -  " + about[soundPage], 310, 518, 500, 18, juce::Justification::centredLeft);
+        g.drawText (nameOf (channel) + "  -  " + about[soundPage], 310, 518, 500, 18, juce::Justification::centredLeft);
+        if (instrumentOf (channel) == Role::reserved)
+        {
+            g.setColour (text);
+            g.setFont (font (15.0f, true));
+            g.drawText ("This channel is empty.", 40, 590, 1100, 24, juce::Justification::centred);
+            g.setColour (dim);
+            g.setFont (font (12.0f));
+            g.drawText ("Click its tile (+ ADD) to give it an instrument: a second acid, another kick ...", 40, 618, 1100, 20,
+                        juce::Justification::centred);
+        }
         for (int slot = 0; slot < 8; ++slot)
         {
             const int k = soundPages[soundPage][slot];
@@ -2565,7 +2676,7 @@ void RhythmicAcidPanel::paintMiddle (juce::Graphics& g)
             const auto r = knobBounds (slot);
             g.setColour (dim);
             g.setFont (font (11.0f, true));
-            g.drawText (juce::String (paramName (k, channel)).toUpperCase(), r.getX() - 10, r.getY() - 20, r.getWidth() + 20, 16, juce::Justification::centred);
+            g.drawText (juce::String (paramName (k, instrumentOf (channel))).toUpperCase(), r.getX() - 10, r.getY() - 20, r.getWidth() + 20, 16, juce::Justification::centred);
         }
         g.setColour (dim);
         g.setFont (font (11.0f));
@@ -2584,7 +2695,7 @@ void RhythmicAcidPanel::paintMiddle (juce::Graphics& g)
     {
         const auto& st = pattern.tracks[(size_t) channel].steps[(size_t) selectedStep];
         g.setColour (dim);
-        g.drawText (juce::String (channelName (channel)) + "  -  STEP " + juce::String (selectedStep + 1) + (st.hasTrig() ? "" : "  (no trig)"),
+        g.drawText (nameOf (channel) + "  -  STEP " + juce::String (selectedStep + 1) + (st.hasTrig() ? "" : "  (no trig)"),
                     310, 518, 500, 18, juce::Justification::centredLeft);
         label (g, "CONDITION", 40, 666, 100);
         int y = 557;
@@ -2609,7 +2720,7 @@ void RhythmicAcidPanel::paintMiddle (juce::Graphics& g)
     {
         const auto& track = pattern.tracks[(size_t) channel];
         g.setColour (dim);
-        g.drawText (juce::String (channelName (channel)) + "'s track in " + patternName (editing), 310, 518, 500, 18, juce::Justification::centredLeft);
+        g.drawText (nameOf (channel) + "'s track in " + patternName (editing), 310, 518, 500, 18, juce::Justification::centredLeft);
         label (g, "LENGTH", 40, 557, 70);
         label (g, "SPEED", 260, 557, 60);
         label (g, "SWING", 40, 607, 70);
@@ -2683,11 +2794,11 @@ void RhythmicAcidPanel::paintScreen (juce::Graphics& g, juce::Rectangle<int> are
     }
 
     // The channels: how hard each one just played
-    const int top = y0 + 50, height = 36, columnWidth = w / activeChannels;
-    for (int c = 0; c < activeChannels; ++c)
+    const int top = y0 + 50, height = 36, columnWidth = w / maxChannels;
+    for (int c = 0; c < maxChannels; ++c)
     {
         const int x = x0 + c * columnWidth;
-        const auto colour = channelColours[c];
+        const auto colour = colourOf (c);
         const bool muted = channels[(size_t) c].mute.getToggleState(), soloed = channels[(size_t) c].solo.getToggleState();
         const float light = channels[(size_t) c].light;
         const juce::Rectangle<float> slot ((float) x + 4.0f, (float) top, (float) columnWidth - 8.0f, (float) height);
@@ -2706,8 +2817,8 @@ void RhythmicAcidPanel::paintScreen (juce::Graphics& g, juce::Rectangle<int> are
         }
         g.setColour (c == channel ? ink : faint);
         g.setFont (screenFont (9.5f, c == channel));
-        static constexpr const char* shortNames[] = { "KCK", "SNR", "HAT", "PRC", "ACD", "BAS", "PAD", "SMP", "RAV", "SFX", "SPC" };
-        g.drawText (shortNames[c], x, top + height + 2, columnWidth, 12, juce::Justification::centred);
+        static constexpr const char* shortNames[numRoles] = { "KCK", "SNR", "HAT", "PRC", "ACD", "BAS", "PAD", "SMP", "RAV", "SFX", "SPC", "---" };
+        g.drawText (shortNames[(int) instrumentOf (c)], x, top + height + 2, columnWidth, 12, juce::Justification::centred);
         if (c == channel)
             g.fillRect (x + 6, top + height + 15, columnWidth - 12, 2);
         if (soloed)
@@ -2862,7 +2973,7 @@ void RhythmicAcidPanel::updateEyes()
     const auto mouse = getMouseXYRelative().toFloat();
     const bool mouseHere = isMouseOver (true) && getLocalBounds().toFloat().contains (mouse);
     int loudest = -1;
-    for (int c = 0; c < activeChannels; ++c)
+    for (int c = 0; c < maxChannels; ++c)
         if (channels[(size_t) c].light > 0.85f && (loudest < 0 || c == 0))
             loudest = c;
 
@@ -3031,12 +3142,26 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
 
     // Channels
     {
-        drawPanel (g, { 20, 252, 1160, 82 }, "CHANNELS  -  click one to edit it", cyan);
-        for (int c = 0; c < activeChannels; ++c)
+        drawPanel (g, { 20, 252, 1160, 82 }, "CHANNELS  -  click one to edit it, its arrow to change its instrument", cyan);
+        for (int c = 0; c < maxChannels; ++c)
         {
             const auto tile = tileBounds (c);
-            const auto colour = channelColours[c];
+            const auto colour = colourOf (c);
             const auto& ch = channels[(size_t) c];
+            if (instrumentOf (c) == Role::reserved)
+            {
+                // An empty channel: a dashed tile to add an instrument on.
+                juce::Path outline;
+                outline.addRoundedRectangle (tile.toFloat().reduced (0.5f), 8.0f);
+                const float dashes[] = { 5.0f, 4.0f };
+                juce::Path dashed;
+                juce::PathStrokeType (1.0f).createDashedStroke (dashed, outline, dashes, 2);
+                g.setColour (c == channel ? text : dim.withAlpha (0.7f));
+                g.fillPath (dashed);
+                g.setFont (font (12.0f, true));
+                g.drawText ("+ ADD", tile, juce::Justification::centred);
+                continue;
+            }
             g.setColour (c == channel ? colour.withAlpha (0.12f) : juce::Colour (0xff0f1420));
             g.fillRoundedRectangle (tile.toFloat(), 8.0f);
             g.setColour (c == channel ? colour : colour.withAlpha (0.35f));
@@ -3044,7 +3169,17 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
             g.setColour (colour);
             g.fillRect (tile.getX() + 6, tile.getY() + 7, 4, 16);
             g.setFont (font (11.5f, true));
-            g.drawText (channelName (c), tile.getX() + 14, tile.getY() + 4, 64, 20, juce::Justification::centredLeft);
+            g.drawFittedText (nameOf (c), tile.getX() + 14, tile.getY() + 4, tile.getWidth() - 36, 20, juce::Justification::centredLeft, 1, 0.7f);
+
+            // The arrow to the instrument menu.
+            {
+                const auto arrow = instrumentArrowBounds (c).toFloat();
+                juce::Path triangle;
+                triangle.addTriangle (arrow.getX() + 4.0f, arrow.getCentreY() - 2.0f, arrow.getX() + 12.0f, arrow.getCentreY() - 2.0f,
+                                      arrow.getX() + 8.0f, arrow.getCentreY() + 3.0f);
+                g.setColour (colour.withAlpha (c == channel ? 0.9f : 0.5f));
+                g.fillPath (triangle);
+            }
 
             const juce::Point<float> centre ((float) tile.getRight() - 14.0f, (float) tile.getY() + 14.0f);
             g.setColour (colour.withAlpha (0.15f + 0.85f * ch.light));
@@ -3053,17 +3188,17 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
             if (ch.own.getToggleState())
             {
                 g.setColour (processor.isChannelBusEnabled (c) ? colour : dim);
-                g.setFont (font (9.0f, true));
-                g.drawText ("OWN", tile.getX() + 8, tile.getY() + 28, 36, 14, juce::Justification::centredLeft);
+                g.setFont (font (8.5f, true));
+                g.drawText ("OWN", tile.getX() + 18, tile.getY() + 28, 24, 14, juce::Justification::centredLeft);
             }
         }
     }
 
     // Sequencer
     {
-        const auto colour = channelColours[channel];
+        const auto colour = colourOf (channel);
         const auto& track = pattern.tracks[(size_t) channel];
-        drawPanel (g, { 20, 342, 1160, 160 }, juce::String ("SEQUENCER  -  ") + channelName (channel) + "  -  " + patternName (editing), colour);
+        drawPanel (g, { 20, 342, 1160, 160 }, juce::String ("SEQUENCER  -  ") + nameOf (channel) + "  -  " + patternName (editing), colour);
 
         const int playStep = editing == processor.getPlayingPattern() && transport.clockRunning ? processor.getTrackStep (channel) : -1;
         label (g, "PAGE", 664, 349, 40);
@@ -3083,7 +3218,7 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
             }
         }
 
-        const bool pitched = isPitched (roleOf (channel));
+        const bool pitched = isPitched (instrumentOf (channel));
         for (int b = 0; b < 16; ++b)
         {
             const int index = page * 16 + b;
@@ -3117,7 +3252,7 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
                 continue;
 
             g.setColour (juce::Colour (0xff05070b));
-            if (roleOf (channel) == Role::sampler && samplerSettings.slices > 1)
+            if (instrumentOf (channel) == Role::sampler && samplerSettings.slices > 1)
             {
                 const int slices = samplerSettings.slices;
                 g.setFont (font (12.0f, true));

@@ -71,6 +71,14 @@ public:
     void learnKey (const KeyAction& action, const juce::String& what);
     bool isLearningKey() const noexcept { return learningKey; }
 
+    /** A channel's instrument; its name as the panel shows it ("ACID", "ACID 2" when there are two, "EMPTY");
+        its colour (the instrument's). */
+    groovebox::Role instrumentOf (int channel) const noexcept;
+    juce::String nameOf (int channel) const;
+    juce::Colour colourOf (int channel) const noexcept;
+    /** Puts an instrument on a channel (as its tile's menu does) and selects the channel. */
+    void chooseInstrument (int channel, groovebox::Role);
+
 private:
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -159,6 +167,9 @@ private:
     void mouseUp (const juce::MouseEvent&) override;
 
     juce::Rectangle<int> tileBounds (int channel) const;
+    juce::Rectangle<int> instrumentArrowBounds (int channel) const;   // a tile's arrow: its instrument menu
+    void showInstrumentMenu (int channel);
+    void updateInstruments();   // names, colours and controls after the instruments changed
     juce::Rectangle<int> patternBounds (int index) const;
     juce::Rectangle<int> stepBounds (int button) const;
     juce::Rectangle<int> pageBounds (int page) const;
@@ -166,7 +177,7 @@ private:
 
     RhythmicAcidProcessor& processor;
     Look look;
-    std::array<ChannelControls, groovebox::activeChannels> channels;
+    std::array<ChannelControls, groovebox::maxChannels> channels;
     juce::TextButton playButton { "PLAY" }, midiOutButton { "SEND MIDI" }, recButton { "REC" }, loopButton { "LOOP" };
 
     // The middle: SOUND (in pages), STEP, TRACK
@@ -189,6 +200,8 @@ private:
     juce::uint32 flashUntil = 0;
     juce::TextButton loopReplacesButton { "REPLACES PATTERN" }, allLengths[3], styleMenuButton { "STYLE" };
     std::unique_ptr<ButtonAttachment> loopReplacesAttachment;   // (after its button: destroyed before it)
+
+    groovebox::Roles shownRoles {};   // the instruments the panel shows (refresh notices changes)
 
     // Key learn
     KeyAction keyLearnAction;
@@ -213,6 +226,7 @@ private:
     std::array<juce::Slider, groovebox::numParams> soundKnobs;
     std::array<std::unique_ptr<SliderAttachment>, groovebox::numParams> soundAttachments;
     int attachedChannel = -1;
+    groovebox::Role attachedRole = groovebox::Role::reserved;
 
     // The sampler
     juce::TextButton loadButton { "LOAD" }, recordButton { "REC IN" }, resampleButton { "RESAMPLE" },
@@ -276,7 +290,7 @@ private:
     // Outside gear
     juce::TextButton externalTab { "EXT" }, thruButton { "MIDI THRU" }, clockOutButton { "CLOCK OUT" }, clockInButton { "CLOCK IN" };
     juce::ComboBox midiOutBox, cvChannelBox, cvScaleBox;
-    std::array<juce::TextButton, groovebox::activeChannels> outsideButtons;
+    std::array<juce::TextButton, groovebox::maxChannels> outsideButtons;
     std::vector<std::unique_ptr<ButtonAttachment>> externalButtonAttachments;
     std::vector<std::unique_ptr<ComboAttachment>> externalBoxAttachments;
     std::uint32_t lastOnsets = 0;

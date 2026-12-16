@@ -271,6 +271,14 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     view->showBottom (7);
     save ("rhythmic-acid-loop.png");
 
+    // A second acid on channel 12, with a line of its own.
+    groovebox.setInstrument (11, oap::groovebox::Role::acid);   // (as its tile's menu does, without the message on the screen)
+    view->selectChannel (11);
+    groovebox.randomizeTrack (groovebox.getSelectedPattern(), 11, 7u);
+    view->getPanel().showMiddle (0, 0);
+    view->showBottom (2);
+    save ("rhythmic-acid-instruments.png");
+
     groovebox.editorBeingDeleted (editor.get());
     groovebox.setPlayHead (nullptr);
 }

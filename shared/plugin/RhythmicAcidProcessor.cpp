@@ -232,6 +232,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
             group->addChild (soundParameter (paramId (c, k), name + " " + groovebox::paramName (k, c), k, c));
         group->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { soloId (c), 4 }, name + " Solo", false));
         group->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { externalId (c), 11 }, name + " Outside Only", false));
+        juce::StringArray instruments;
+        for (int r = 0; r < groovebox::numRoles; ++r)
+            instruments.add (groovebox::instrumentName ((groovebox::Role) r));
+        group->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { instrumentId (c), 15 }, name + " Instrument",
+                                                                       instruments, (int) groovebox::roleOf (c)));
 
         layout.add (std::move (group));
     }
@@ -413,6 +418,7 @@ RhythmicAcidProcessor::RhythmicAcidProcessor()
         p.output = parameters.getRawParameterValue (outputId (c));
         p.solo = parameters.getRawParameterValue (soloId (c));
         p.external = parameters.getRawParameterValue (externalId (c));
+        p.instrument = parameters.getRawParameterValue (instrumentId (c));
     }
 
     for (size_t i = 0; i < mixIds.size(); ++i)
@@ -711,6 +717,7 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
         ch.solo = p.solo->load() > 0.5f;
         ch.external = p.external->load() > 0.5f;
         ch.ownOutput = p.output->load() > 0.5f;
+        ch.role = (groovebox::Role) juce::jlimit (0, groovebox::numRoles - 1, juce::roundToInt (p.instrument->load()));
     }
 
     const auto mix = [this] (MixParam which) { return mixParameters[(size_t) which]->load(); };
@@ -871,7 +878,7 @@ void RhythmicAcidProcessor::collectNotes (const juce::MidiBuffer& midi, int numS
         }
 
         // MIDI channel 1 plays through the key zones; channels 2-12 play that channel directly.
-        const int target = message.getChannel() >= 2 && message.getChannel() <= groovebox::activeChannels ? message.getChannel() - 1 : -1;
+        const int target = message.getChannel() >= 2 && message.getChannel() <= numChannels ? message.getChannel() - 1 : -1;
         if (message.isNoteOn())
         {
             add (offset, message.getNoteNumber(), message.getFloatVelocity(), true, target);
@@ -906,7 +913,7 @@ void RhythmicAcidProcessor::writeMidiOut (juce::MidiBuffer& midi, int numSamples
     if (mode == 0)
     {
         if (midiOutWasOn)   // nothing left hanging on the gear
-            for (int c = 1; c <= groovebox::activeChannels; ++c)
+            for (int c = 1; c <= numChannels; ++c)
                 midi.addEvent (juce::MidiMessage::allNotesOff (c), 0);
         midiOutWasOn = false;
         return;
@@ -1311,11 +1318,11 @@ int RhythmicAcidProcessor::applyStyle (int style, bool withPattern, std::uint32_
             p->setValueNotifyingHost (p->convertTo0to1 (value));
     };
 
-    // The sounds.
-    for (int c = 0; c < groovebox::activeChannels; ++c)
+    // The sounds, by the instrument each channel plays.
+    for (int c = 0; c < numChannels; ++c)
     {
         std::array<float, groovebox::numParams> sound {};
-        groovebox::styleSound (style, c, sound);
+        groovebox::styleSound (style, getInstrument (c), sound);
         for (int k = 0; k < groovebox::numParams; ++k)
             if (auto* p = channelParameters[(size_t) c].sound[(size_t) k])
                 p->setValueNotifyingHost (sound[(size_t) k]);
@@ -1370,7 +1377,8 @@ int RhythmicAcidProcessor::applyStyle (int style, bool withPattern, std::uint32_
         return -1;
 
     const int root = juce::roundToInt (scaleRoot->load());
-    editPattern (target, [style, root, seed] (groovebox::Pattern& p) { groovebox::styleStarter (style, p, root, seed); });
+    const auto roles = getInstruments();
+    editPattern (target, [style, root, seed, roles] (groovebox::Pattern& p) { groovebox::styleStarter (style, p, root, seed, roles); });
     selectPattern (target);
     return target;
 }
@@ -1380,7 +1388,7 @@ void RhythmicAcidProcessor::setAllLengths (int pattern, int steps)
     steps = juce::jlimit (1, groovebox::maxSteps, steps);
     editPattern (pattern, [steps] (groovebox::Pattern& p)
     {
-        for (int c = 0; c < groovebox::activeChannels; ++c)
+        for (int c = 0; c < groovebox::maxChannels; ++c)
         {
             auto& t = p.tracks[(size_t) c];
             const int old = juce::jlimit (1, groovebox::maxSteps, (int) t.length);
@@ -1396,14 +1404,58 @@ void RhythmicAcidProcessor::setAllLengths (int pattern, int steps)
     });
 }
 
+groovebox::Role RhythmicAcidProcessor::getInstrument (int channel) const noexcept
+{
+    const auto* p = channelParameters[(size_t) juce::jlimit (0, numChannels - 1, channel)].instrument;
+    return (groovebox::Role) juce::jlimit (0, groovebox::numRoles - 1, juce::roundToInt (p->load()));
+}
+
+groovebox::Roles RhythmicAcidProcessor::getInstruments() const noexcept
+{
+    groovebox::Roles roles {};
+    for (int c = 0; c < numChannels; ++c)
+        roles[(size_t) c] = getInstrument (c);
+    return roles;
+}
+
+void RhythmicAcidProcessor::setInstrument (int channel, groovebox::Role role)
+{
+    using namespace groovebox;
+    channel = juce::jlimit (0, numChannels - 1, channel);
+    if (auto* p = parameters.getParameter (instrumentId (channel)))
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) (int) role));
+
+    // A new sound from the instrument's own (or the style's); level and pan stay as they were.
+    std::array<float, numParams> sound {};
+    if (currentStyle >= 0)
+        styleSound (currentStyle, role, sound);
+    else
+        for (int k = 0; k < numParams; ++k)
+            sound[(size_t) k] = defaultValue (k, role);
+    for (int k = paramTune; k < numParams; ++k)
+        if (auto* p = channelParameters[(size_t) channel].sound[(size_t) k])
+            p->setValueNotifyingHost (sound[(size_t) k]);
+}
+
+int RhythmicAcidProcessor::addInstrument (groovebox::Role role)
+{
+    for (int c = 0; c < numChannels; ++c)
+        if (getInstrument (c) == groovebox::Role::reserved)
+        {
+            setInstrument (c, role);
+            return c;
+        }
+    return -1;
+}
+
 void RhythmicAcidProcessor::randomizeTrack (int pattern, int channel, std::uint32_t seed)
 {
     using namespace groovebox;
     const int root = juce::roundToInt (scaleRoot->load()), scale = juce::roundToInt (scaleChoice->load());
+    const auto role = getInstrument (channel);
     editPattern (pattern, [=] (Pattern& p)
     {
         auto& track = p.tracks[(size_t) juce::jlimit (0, maxChannels - 1, channel)];
-        const auto role = roleOf (channel);
         if (role == Role::acid)
             randomLine (track, root, scale, 45, false, seed);
         else if (role == Role::bass)
