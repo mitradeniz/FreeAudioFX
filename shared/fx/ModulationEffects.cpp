@@ -195,6 +195,8 @@ public:
         for (auto& c : stages) for (auto& s : c) s.reset();
         last = { 0.0f, 0.0f };
         lfo.setPhase (0.0);
+        tick = 0;
+        coeff = {};
     }
 
     void process (float* const* ch, int numCh, int n) noexcept override
@@ -206,10 +208,9 @@ public:
         const float fb = 0.9f * p (2) / 90.0f;
         const float mix = p (4) / 100.0f;
 
-        std::array<float, 2> coeff {};
         for (int i = 0; i < n; ++i)
         {
-            if ((i & 3) == 0)
+            if ((tick++ & 3) == 0)   // (counted across calls, so how audio is cut into blocks changes nothing)
                 for (int c = 0; c < numCh; ++c)
                 {
                     const float u = 0.5f + 0.5f * lfo.sine (c == 0 ? 0.0 : 0.25);
@@ -234,6 +235,8 @@ private:
     std::array<std::array<Allpass1, 12>, 2> stages;
     std::array<float, 2> last {};
     Lfo lfo;
+    std::array<float, 2> coeff {};
+    std::uint32_t tick = 0;
 };
 
 //==============================================================================
