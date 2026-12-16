@@ -26,7 +26,8 @@ mode**).
 > looper, beat repeat), the **timing help** and a simpler panel with a
 > screen, phases 13-14 fixes, key learn and **styles**, phase 15 **any
 > instrument on any channel** (two acid lines on one screen, say), phase 16
-> the **mixer** page.
+> the **mixer** page, phase 17 the **session** grid of clips and the
+> **arrangement**.
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
@@ -36,6 +37,7 @@ mode**).
 - [The sampler](#the-sampler)
 - [The mix](#the-mix)
 - [The mixer page](#the-mixer-page)
+- [Session and arrangement](#session-and-arrangement)
 - [The working panel](#the-working-panel)
 - [Playing live](#playing-live)
 - [MIDI learn and projects](#midi-learn-and-projects)
@@ -66,8 +68,8 @@ routing, automation and patterns:
 - **Parameters:** for each of the 12 channels its 26 sound settings (below),
   Mute, Output, Solo, Outside Only and Instrument; then Master Level, Tempo (the tempo of the own clock
   when the DAW gives none), **Pattern**, the mix's 15 settings, Record,
-  Quantize, Scale Lock, Scale Root and Scale, funny mode's 7, the 12 of
-  performing, the 6 of outside gear and the 7 of looping. Every one
+  Quantize, Scale Lock, Scale Root and Scale, funny mode's 7, the 13 of
+  performing (Arrangement Mode among them), the 6 of outside gear and the 7 of looping. Every one
   can be automated, and every sound setting can also be locked on a step
   (a single snare hit into the reverb, say).
 - **Patterns** are saved with your project, and so is the **sample** (as
@@ -267,6 +269,57 @@ master. **MIXER** again, **CLOSE** or **Esc** goes back to the panel.
 
 <p align="center"><img src="../assets/rhythmic-acid-mixer.png" width="100%" alt="Rhythmic Acid's MIXER page: twelve channel strips (KICK ... SPACE and a second acid) with delay, reverb, duck and pan knobs, faders with meters, mute, solo and own-output buttons, then INPUT and MASTER with the compressor and the limiter"></p>
 
+## Session and arrangement
+
+**SESSION** and **ARRANGE** (next to MIXER) let every channel play a
+different pattern, like the Session and Arrangement views of a DAW. A
+pattern's track on a channel is a **clip**: A05 on the ACID channel is
+A05's acid line.
+
+**The session grid** has a column for each channel and a row for each
+pattern (A01-A16). Each cell shows its clip's steps; an empty cell is a
+dot.
+
+- **Click a clip** to play it on its channel. It starts on the next pattern
+  change (with the change length, so in time with everything else), from
+  its first step, also when it was already playing. The channel's other
+  clips stop; the other channels go on with what they play.
+- **Click an empty cell**, or the channel's **STOP**, to stop the channel at
+  the next change; **STOP ALL** stops every channel.
+- **A row's button** (right) plays the whole row: it chooses that pattern,
+  and every channel follows the pattern again.
+- The playing clip is lit, with a triangle and how far its track has got;
+  a clip waiting for its turn blinks. Right-click a clip to play, stop or
+  clear it. Clips are edited as usual, in the panel, by choosing their
+  pattern.
+- What the grid plays is not saved: a project opens with every channel
+  following its pattern.
+
+<p align="center"><img src="../assets/rhythmic-acid-session.png" width="100%" alt="Rhythmic Acid's SESSION page: a grid of clips with a column per channel and a row per pattern; row A02 plays, a RAVE clip from A03 and an ACID 2 clip from A01 play on their channels, the PAD is stopped; row buttons on the right and STOP buttons below"></p>
+
+**The arrangement** lays the clips out along the bars, a row per channel.
+
+- Choose a pattern as the **BRUSH**, then **drag** along a channel's row to
+  paint it into those bars; **right-drag** erases. **Shift-click** a clip to
+  take its pattern as the brush. Click a channel's name to select it.
+- A run of bars with the same pattern is **one clip**: its track plays from
+  its own start at the run's first bar (a two-bar line placed on bar 5
+  starts on bar 5).
+- **BARS -** and **+** set its length (painting past the end makes it
+  longer); the pink line marks the end, after which it starts again from
+  bar 1. **<** and **>** show the other bars (up to 128). **FROM SONG**
+  lays out the SONG strip's song (every channel plays each entry's
+  pattern); **CLEAR** empties it.
+- **ARRANGEMENT MODE** plays it: bar 1 is the clock's bar 1 (in a DAW, the
+  DAW's bar 1, so it follows the playhead), and every channel plays what
+  the arrangement has in that bar, changing on the bar line. It goes before
+  song mode, the session grid and the Pattern parameter. A white line shows
+  where it plays.
+- The arrangement is saved with the project, and Arrangement Mode is a
+  parameter that can be automated.
+
+<p align="center"><img src="../assets/rhythmic-acid-arrange.png" width="100%" alt="Rhythmic Acid's ARRANGE page: a row per channel along 32 bars with clips from A02, A03 and A01 painted in, the end of the arrangement at bar 12, ARRANGEMENT MODE on and the playhead in bar 6"></p>
+
 ## The working panel
 
 From the top: the transport, the screen and the patterns; the channels; the
@@ -284,7 +337,7 @@ strip for playing. Only one page and one strip show at a time.
 | **STEP** | The selected step: trig, accent, slide, condition, note, velocity, length, probability, micro timing, retrigs and their rate, and four **PARAMETER LOCKS** (choose a setting, then its value for this step). |
 | **TRACK** | The track's **LENGTH**, **SPEED** and the pattern's **SWING**, **EVERY TRACK** **16**, **32** or **64** (every channel's track at that length at once; new steps repeat what is there, and the pattern then changes every 2 or 4 bars), and **EUCLID** (pulses, steps, rotation). |
 | **Strip** | **PLAY** (keyboard, recording, timing help), **LOOP** (the looper, repeats), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER**, **MIX**, **FUNNY** and **EXT** (outside gear and the host checks). |
-| **Header** | **MIXER** (see [The mixer page](#the-mixer-page)), **STYLE** (see [Styles](#styles)), **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners two pairs of eyes follow the mouse, look at whichever channel just played, blink, widen on the kick and turn pink while recording. |
+| **Header** | **MIXER**, **SESSION** and **ARRANGE** (pages over the panel: see [The mixer page](#the-mixer-page) and [Session and arrangement](#session-and-arrangement)), **STYLE** (see [Styles](#styles)), **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners two pairs of eyes follow the mouse, look at whichever channel just played, blink, widen on the kick and turn pink while recording. |
 
 ## Playing live
 
@@ -412,7 +465,10 @@ single note.
   end of the song; click an entry to change how many times it repeats or to
   delete it. With **SONG MODE** on, the song chooses the pattern along the
   clock's timeline: in a DAW, the song follows the DAW's playhead, so you can
-  jump around in the arrangement. After its end the song starts again.
+  jump around in the arrangement. After its end the song starts again. (For
+  a different pattern on each channel, see
+  [Session and arrangement](#session-and-arrangement); **FROM SONG** lays
+  the song out there.)
 - **Scenes and the crossfader** (PERFORM strip). **STORE A** keeps every
   channel's sound as it is now in scene A (1-8), **STORE B** in scene B. The
   **crossfader** then morphs between them, but only the settings that differ
@@ -628,5 +684,5 @@ results decide how the finished panel and routing will work.
 | 14 | Styles: techno, acid, rave, sci-fi, deep house, minimal, trance, breakbeat, drum & bass, ambient; their sounds and starter patterns (done) |
 | 15 | Any instrument on any channel: change a channel's instrument, add one on the empty channel, two of the same on one screen (done) |
 | 16 | A mixer page: a fader, pan, sends, mute, solo and a meter for every channel, the input and the master (done) |
-| 17 | Clips and an arrangement: launch each channel's patterns as clips (session), and a timeline of bars per channel |
+| 17 | Clips and an arrangement: launch each channel's patterns as clips (session), and a timeline of bars per channel (done) |
 | 18 | Funny mode 2: follows your chords, builds the song on your energy, always in key and in time |

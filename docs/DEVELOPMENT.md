@@ -370,6 +370,20 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   PERC and ACID). `setInstrument()` resets the channel's sound settings
   from Tune on to the instrument's (or the last style's), keeping level and
   pan.
+- **Clips and the arrangement:** the sequencer keeps a `Source` per
+  channel: follow the playing pattern, a clip (a pattern and its `origin`,
+  the beat its step 0 falls on) or stopped. `Settings::clips` (from the
+  processor's atomics, written by the session grid) are requests with a
+  serial; a request that differs from a channel's source is taken at the
+  next multiple of the playing pattern's change length, in the same loop as
+  pattern changes, so `process()` still cuts the block at boundaries and
+  plays each piece channel by channel (`playTrack`). In arrangement mode the
+  pieces end on every bar line instead and `arrangeAt()` takes each
+  channel's pattern for that bar from `Bank::arrangement` (looping after
+  its length), with the clip's origin at the first bar of its run.
+  Recording and the timing help use the channel's own source
+  (`patternOf`, `stepsAt`). Bank format 3 adds the arrangement (format 2
+  still loads).
 - **Meters:** `renderStrip` keeps the peak of what it adds to the output
   (after fader, pan, ducking) and raises `channelPeaks[c]` once per call;
   the panel takes it (`takeChannelPeak`, an exchange with 0). The processor
