@@ -38,10 +38,11 @@ FreeAudioFX/
 │   │   ├── Machines.*          # kick, snare, hats, FM perc, acid, bass, pad, sampler
 │   │   ├── Sampler.*           # samples, slices, the default break, the clock-synced recorder
 │   │   ├── Mix.*               # delay/reverb send buses, kick ducking, glue compressor, limiter
+│   │   ├── Live.*              # scales, the sync quantizer, the live recorder's queue
 │   │   ├── SynthDsp.h          # band-limited oscillators, ladder filter, envelopes, noise
 │   │   └── GrooveboxEngine.*   # clock, sequencer, key zones, channel strips, outputs, sidechain, recording, mix
 │   ├── art/                    # one SVG artwork per amp (generated, embedded into the plugins)
-│   ├── plugin/                 # AmpProcessorBase, PedalProcessor, PedalboardProcessor, LooperProcessor, RhythmicAcidProcessor
+│   ├── plugin/                 # AmpProcessorBase, PedalProcessor, PedalboardProcessor, LooperProcessor, RhythmicAcidProcessor, KeyMap
 │   └── ui/                     # look-and-feel, knobs, switches, cab panel, pedal, board, looper and Rhythmic Acid editors
 ├── plugins/
 │   ├── DriveAmp/Source/        # DriveAmpEngine (DSP), parameters, processor, editor
@@ -264,9 +265,29 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   the parameter XML plus the bank (base64) and the sampler: its settings, and
   the sample as 24-bit FLAC (base64) unless it is the default break, which is
   made again on loading.
-- **`RhythmicAcidEditor`** is the working panel until phase 5. It keeps a copy
-  of the pattern it edits and refreshes it 30 times a second; it never
-  touches the engine.
+- **Playing live** (`Live.*`): live notes can name their channel (`Note::channel`,
+  from the panel's keyboard and the key map) or go through the key zones.
+  Scale lock snaps live notes of the pitched channels and remembers the shift
+  per held key, so the key-up ends the right note. While `record` is on and
+  the clock runs, a live note is placed by the `SyncQuantizer` (which learns
+  the player's average distance from the grid, swing included, and takes it
+  off) and pushed into a single-producer/single-consumer `RecordQueue` with
+  its step, micro timing and velocity; its key-up pushes its length. The
+  processor's timer writes them into the bank under the bank lock and
+  publishes one copy.
+- **MIDI learn:** the audio thread passes controller messages through a FIFO;
+  the timer binds the next one to the parameter being learned and moves
+  bound parameters with `setValueNotifyingHost`. Bindings, the key map
+  (`KeyMap`, keys named by the character they type), the keyboard octave and
+  the window size are part of the state; `saveProject()` / `loadProject()`
+  write and read that state as a file.
+- **`RhythmicAcidPanel`** is the working panel (1200x900): it keeps a copy of
+  the pattern it edits and refreshes it 30 times a second, and never touches
+  the engine. **`RhythmicAcidEditor`** is the plugin window around it: it
+  scales the panel with a transform to the window's size (fixed aspect ratio,
+  resizable from the corner). The panel listens to its children's mouse
+  events to offer MIDI learn on right-click, using a map from each control to
+  its parameter.
 
 `oap_add_plugin` takes `SYNTH`, `MIDI_INPUT`, `MIDI_OUTPUT` and
 `KEYBOARD_FOCUS` for instruments like this one.
@@ -324,7 +345,7 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   time signature, memory limits, and copying / loading / resizing the loop
   from another thread while audio runs, starts and stops) and the loop
   helpers. `oap_dsp_tests --only looper` runs just these.
-- `GrooveboxTests.cpp`, `SequencerTests.cpp`, `MachineTests.cpp`, `SamplerTests.cpp` and `MixTests.cpp`:
+- `GrooveboxTests.cpp`, `SequencerTests.cpp`, `MachineTests.cpp`, `SamplerTests.cpp`, `MixTests.cpp` and `LiveTests.cpp`:
   Rhythmic Acid's engine, sequencer and machines (steps on the exact sample at any block size and on half samples,
   odd tempos and sample rates, swing, micro timing, retrigs, probability,
   polymeters and speeds, pattern changes on the bar, transport stops, loops
@@ -339,7 +360,9 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   resampling, and swapping samples while one plays; the delay's timing and
   ping-pong, the reverb's tail, rest and wake, dry own outputs, ducking,
   solo, the input channel and its sends, compressor, limiter, and all of the
-  mix at any block size).
+  mix at any block size; scales, the sync quantizer learning a late player
+  and keeping swing, live recording's steps, micro timing and lengths, scale
+  lock and notes sent to a channel).
   `oap_dsp_tests --only groovebox` runs just these.
 
 `oap_plugin_tests` (`PluginTests.cpp`) tests the plugin layer: it runs the
@@ -354,8 +377,9 @@ the MIDI out test, program changes, the computer keyboard, the own clock, the
 sidechain, editing patterns while audio runs, pattern changes on the bar, the
 saved state with its patterns, the sampler (loading a WAV file, playing it,
 saving it as FLAC with the project, recording the sidechain on the bar line,
-resampling, slices to steps), the mix (solo, the input channel), and the
-editor (`oap_plugin_tests --only rhythmicacid`).
+resampling, slices to steps), the mix (solo, the input channel), the key map
+and keys for a channel, live recording into the bank, MIDI learn, project
+files, and the editor (`oap_plugin_tests --only rhythmicacid`).
 
 Run them after every change to the DSP or to a processor. For host-level testing,
 [pluginval](https://github.com/Tracktion/pluginval) is recommended:

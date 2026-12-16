@@ -10,9 +10,11 @@ play and answer it (**funny mode**), and fit its rhythm to yours (**sync
 mode**).
 
 > [!NOTE]
-> Rhythmic Acid is built in phases. **The sequencer, the sound machines, the
-> sampler and the mix work** (phases 1-4). The panel is a working panel; the
-> finished one comes in phase 5.
+> Rhythmic Acid is built in phases. **Phases 1-5 are in: the sequencer, the
+> sound machines, the sampler, the mix, and playing live** (keyboard, key
+> map, scale lock, live recording that learns your timing, MIDI learn,
+> project files). That is everything planned for version 1.0; it now needs
+> testing in DAWs before the first release.
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
@@ -21,6 +23,8 @@ mode**).
 - [The sampler](#the-sampler)
 - [The mix](#the-mix)
 - [The working panel](#the-working-panel)
+- [Playing live](#playing-live)
+- [MIDI learn and projects](#midi-learn-and-projects)
 - [Notes and keys](#notes-and-keys)
 - [Testing it in your DAW](#testing-it-in-your-daw)
 - [What comes next](#what-comes-next)
@@ -39,7 +43,8 @@ routing, automation and patterns:
 - **MIDI in and MIDI out.**
 - **Parameters:** for each of the 12 channels its 23 sound settings (below),
   Mute, Output and Solo; then Master Level, Tempo (the tempo of the own clock
-  when the DAW gives none), **Pattern**, and the mix's 15 settings. Every one
+  when the DAW gives none), **Pattern**, the mix's 15 settings, and Record,
+  Quantize, Scale Lock, Scale Root and Scale. Every one
   can be automated, and every sound setting can also be locked on a step
   (a single snare hit into the reverb, say).
 - **Patterns** are saved with your project, and so is the **sample** (as
@@ -185,8 +190,64 @@ render the same at any buffer size.
 | **Sequencer** | 16 step buttons, and pages 1-8 for longer tracks. Click a step to set or clear it, shift-click to only select it. **LENGTH**, **SPEED**, **CLEAR**, **EUCLID** (pulses, steps, rotation) and **SWING**. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
 | **Step** | The selected step: trig, accent, slide, note, velocity, length, probability, micro timing, retrigs and their rate. Under **PARAMETER LOCKS**, four slots: choose a setting in a slot, then set its value for this step (choose "-" to remove the lock). |
 | **Sound** | All 23 sound settings of the selected channel. |
-| **Sampler / Mix** | The bottom strip shows either the sampler (the sample's waveform with its slices, and the sampler's buttons) or the mix (delay, reverb, duck release, compressor, limiter, input channel). Switch with **SAMPLER** and **MIX**. |
+| **Sampler / Mix / Play** | The bottom strip shows the sampler (the sample's waveform with its slices, and the sampler's buttons), the mix (delay, reverb, duck release, compressor, limiter, input channel) or the keyboard and live recording. Switch with **PLAY**, **SAMPLER** and **MIX**. |
+| **Header** | **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP** (see [Playing live](#playing-live)). |
 | **Top line** | The host checks: the sidechain level, the last MIDI note in, how many notes went out, whether keys reach the plugin and the last key. **SEND MIDI** sends what the sequencer plays, on MIDI channels 1-8 (one per channel). |
+
+## Playing live
+
+The **PLAY** strip has a two-octave keyboard that plays the **selected
+channel** (click a channel to choose it): pitched channels from C3, drums
+with their first key at their own pitch, the sampler from its first slice.
+**OCT -** and **OCT +** move it by octaves.
+
+**Scale lock** snaps what you play on the acid line, the bass and the pad to
+a scale: choose the root and one of 12 scales (Major, Minor, Dorian,
+Phrygian, Lydian, Mixolydian, Harmonic Minor, both pentatonics, Blues,
+Phrygian Dominant). It starts on A Minor, switched off.
+
+**Live recording.** Switch on **REC** and play while the clock runs: every
+note is written into the playing pattern on its channel's track, with its
+velocity and how long you held it. **Quantize** says how far notes move onto
+the grid (100 %: exactly; 0 %: as played, kept as micro timing).
+
+**Sync mode** is built into recording: Rhythmic Acid learns how early or late
+you tend to play (your habit, plus your system's latency) and takes that off
+before it places a note, so you land where you meant to. The PLAY strip
+shows what it has learned (for example *you play 18 ms late, from 12 notes*).
+Swing is taken into account: a note on the swung place of an off-beat is on
+time.
+
+### The key map
+
+The computer keyboard plays as before (Live's layout: **A S D F ...** white
+keys, **W E T Y ...** black keys), but now on the selected channel. **Z X C V
+B** play the kick, snare, hats, perc and sampler, **1-8** select a channel,
+**Space** starts the own clock, **Return** switches recording, **N** and
+**M** change the octave.
+
+- Hold **Tab** (or click **KEY MAP**) to see every key on the control it
+  plays, and every MIDI controller (in blue) on the knob it moves.
+- **FULL MAP** opens the whole keyboard (Turkish Q layout). Click a key to
+  change what it does: a note, a pad, selecting a channel, play, record or an
+  octave. **RESET** brings back the default. The key map is saved with the
+  project. (On a US keyboard, **;** and **'** play the notes of Ş and İ.)
+
+<p align="center"><img src="../assets/rhythmic-acid-keys.png" width="100%" alt="Rhythmic Acid with the key map shown on top of the panel: keycaps on the keyboard, the channels and the transport buttons, and the PLAY strip with the keyboard, octave, record, quantize and scale lock"></p>
+
+<p align="center"><img src="../assets/rhythmic-acid-keymap.png" width="100%" alt="The full key map page: a Turkish Q keyboard with each key coloured by what it does, the MIDI note zones and the learned MIDI controllers"></p>
+
+## MIDI learn and projects
+
+- **MIDI learn:** right-click any knob, button or menu on the panel and
+  choose *MIDI learn*, then move a control on your MIDI controller. From then
+  on it moves that setting. Right-click again to forget it; **Esc** cancels
+  learning. Mappings are saved with the project, and the key map shows them.
+- **Projects:** **SAVE** writes everything (patterns, sounds, mix, the
+  sample, the key map, MIDI mappings) into one `.rhythmicacid` file, and
+  **OPEN** loads one, so a groove moves between DAWs and the standalone app.
+- **Window size:** drag the bottom-right corner; the panel scales and keeps
+  its shape. The first time, it opens as large as fits your screen.
 
 ## Notes and keys
 
@@ -202,12 +263,9 @@ key map will have):
 
 Note names follow Ableton Live (C3 = MIDI note 60); some DAWs call that note C4.
 
-With the panel clicked, the **computer keyboard** plays too, laid out like
-Live's: the home row **A S D F G H J K L Ş İ** plays white keys from C3, the
-row above (**W E T Y U O P Ü**) the black keys. On a US keyboard use **;** and
-**'** in place of Ş and İ. **Z X C V B** play the kick, snare, hats, perc and
-sampler, and **Space** starts and stops the own clock. Shortcuts with Cmd or
-Ctrl are left to the DAW.
+With the panel clicked, the **computer keyboard** plays the selected channel
+(see [The key map](#the-key-map)). Shortcuts with Cmd or Ctrl are left to
+the DAW.
 
 ## Testing it in your DAW
 
@@ -229,6 +287,10 @@ Ctrl are left to the DAW.
 7. **Sampler.** Drop a WAV file on the panel and play C5-C6. Then send audio
    to the sidechain, choose **REC: 1 BAR**, start the transport and press
    **REC IN**: one bar is recorded from the next bar line.
+8. **Live recording.** Choose PLAY, switch on REC, start the transport and
+   play a few bars on the keyboard; check that the notes land where you meant.
+   Try MIDI learn with a knob of your MIDI controller, and SAVE / OPEN a
+   project.
 
 | DAW | A track for one output | Sidechain | MIDI out |
 | --- | --- | --- | --- |
@@ -249,7 +311,7 @@ results decide how the finished panel and routing will work.
 | 2 | The channels and their machines: four drum machines, the acid line, the bass, the space pad; a filter, drive, envelope and two LFOs on every channel (done) |
 | 3 | The sampler: slices, pitch, reverse, Lo-Fi, time-stretch, loading, recording from the input, resampling (done) |
 | 4 | The mix: delay and reverb sends (with tape delay and shimmer), sidechain ducking from the kick, solo, the input channel, compressor and limiter (done) |
-| 5 | The real panel, MIDI learn, scale lock, live recording that fits your timing (sync mode), presets, and the key map (on top of the panel, and as a full page) |
+| 5 | Playing live: keyboard, scale lock, live recording that learns your timing (sync mode), MIDI learn, project files, the key map (on top of the panel and as a full page), a resizable window (done) |
 | **1.0** | **The first release** |
 | 6 | Funny mode: listening to your instrument; locking to an outside tempo |
 | 7 | Performance: scenes and crossfader, XY pad, stutter, tape stop, build-ups, song mode, random acid lines |
