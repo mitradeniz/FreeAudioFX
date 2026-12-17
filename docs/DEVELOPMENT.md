@@ -343,7 +343,10 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   on, its memory is serviced by the timer, and its switches come from the
   panel through a FIFO. It follows the clock: when the clock stops the
   processor taps the looper's stop switch, and when it starts again it taps
-  the loop switch, so playback starts over on the bar line; while a loop of
+  the loop switch, so playback starts over on the bar line. The transport
+  LOOP button and the Q key are not a pedal: they record, then play, then
+  stop (`pressLoop()` sends stop instead of a second loop press, so they
+  never overdub); the LOOP strip keeps the pedal's switches. While a loop of
   the mix plays, `Settings::patternSilent` keeps the sequencer's notes from
   starting (live notes still play). Recording keeps a copy of the pattern its take
   starts writing into, for UNDO (swapped back and forth). The Freeze insert
@@ -396,11 +399,18 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   pattern changes, so `process()` still cuts the block at boundaries and
   plays each piece channel by channel (`playTrack`). In arrangement mode the
   pieces end on every bar line instead and `arrangeAt()` takes each
-  channel's pattern for that bar from `Bank::arrangement` (looping after
-  its length), with the clip's origin at the first bar of its run.
+  channel's pattern for that bar from `Bank::arrangement`, with the clip's
+  origin at the first bar of its run. The arrangement has its own position,
+  not the host's bar number: `arrangeBarAt()` counts bars from an anchor
+  (a beat on a bar line and the bar it plays), set when the clock starts or
+  arrangement mode is switched on (at the start marker, `startBar()`) and
+  when the panel asks for a jump (`Settings::arrangeJump`, a bar and a
+  serial, taken at the next bar line). Past the last bar it goes round from
+  the marker, so changing the length never moves the playhead; the bar it
+  plays is published for the panel (`getArrangePosition()`).
   Recording and the timing help use the channel's own source
-  (`patternOf`, `stepsAt`). Bank format 3 adds the arrangement (format 2
-  still loads).
+  (`patternOf`, `stepsAt`). Bank format 3 adds the arrangement and format 4
+  its start marker (older formats still load).
 - **Meters:** `renderStrip` keeps the peak of what it adds to the output
   (after fader, pan, ducking) and raises `channelPeaks[c]` once per call;
   the panel takes it (`takeChannelPeak`, an exchange with 0). The processor
@@ -418,7 +428,8 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   the pattern it edits and refreshes it 30 times a second, and never touches
   the engine. It shows one middle page (SOUND in four pages of knobs, STEP,
   TRACK) and one strip at a time; the screen is painted from the processor's
-  getters (transport, loop status, timing report), and the eyes are updated
+  getters (transport, loop status, timing report), and the two sun disks in
+  the top corners (flickering flames that flare on the kick) are animated
   by the same timer. **`RhythmicAcidEditor`** is the plugin window around it: it
   scales the panel with a transform to the window's size (fixed aspect ratio,
   resizable from the corner). The panel listens to its children's mouse

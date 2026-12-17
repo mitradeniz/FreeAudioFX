@@ -1,6 +1,6 @@
 # OAP Rhythmic Acid (in development)
 
-<p align="center"><img src="../assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid's matte black panel: eyes in the top corners, the Eye of Ra by the name, the transport with PLAY, REC and LOOP, the screen with the pattern, tempo, position, what each channel plays, the loop and the timing, the 16 patterns, the channels, the step sequencer with an acid line, the acid's SYNTH knobs and the PLAY strip with the keyboard"></p>
+<p align="center"><img src="../assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid's matte black panel: Ra's sun disk in the top corners, the Eye of Ra by the name, the transport with PLAY, REC and LOOP, the screen with the pattern, tempo, position, what each channel plays, the loop and the timing, the 16 patterns, the channels, the step sequencer with an acid line, the acid's SYNTH knobs and the PLAY strip with the keyboard"></p>
 
 Rhythmic Acid will be the collection's groovebox: a sequencer, drum machines,
 an acid line, a bass, a space pad and a sampler in one instrument, made for
@@ -308,16 +308,20 @@ dot.
 - A run of bars with the same pattern is **one clip**: its track plays from
   its own start at the run's first bar (a two-bar line placed on bar 5
   starts on bar 5).
-- **BARS -** and **+** set its length (painting past the end makes it
-  longer); the pink line marks the end, after which it starts again from
-  bar 1. **<** and **>** show the other bars (up to 128). **FROM SONG**
-  lays out the SONG strip's song (every channel plays each entry's
-  pattern); **CLEAR** empties it.
-- **ARRANGEMENT MODE** plays it: bar 1 is the clock's bar 1 (in a DAW, the
-  DAW's bar 1, so it follows the playhead), and every channel plays what
-  the arrangement has in that bar, changing on the bar line. It goes before
-  song mode, the session grid and the Pattern parameter. A white line shows
-  where it plays, and the screen shows **ARRANGE**. With nothing arranged
+- **Click a bar number** to play from that bar: the gold marker moves
+  there, and while it plays the arrangement jumps there on the next bar
+  line. **Right-click** a bar number to end the arrangement there (the pink
+  line); **BARS -** and **+** do the same a bar at a time (painting past the
+  end makes it longer). It plays from the marker to the end, then from the
+  marker again, so the marker and the end make a loop. **<** and **>** show
+  the other bars (up to 128). **FROM SONG** lays out the SONG strip's song
+  (every channel plays each entry's pattern); **CLEAR** empties it.
+- **ARRANGEMENT MODE** plays it: it starts at the marker on the bar the
+  clock starts in (wherever the DAW's playhead is), goes on bar by bar and
+  every channel plays what the arrangement has in that bar, changing on
+  the bar line. Changing its length does not move where it is. It goes
+  before song mode, the session grid and the Pattern parameter. A white
+  line shows where it plays, and the screen shows **ARRANGE**. With nothing arranged
   yet it changes nothing (the screen says **ARRANGE EMPTY**): the channels
   play the pattern as usual.
 - The arrangement is saved with the project, and Arrangement Mode is a
@@ -333,7 +337,7 @@ strip for playing. Only one page and one strip show at a time.
 
 | Part | What it does |
 | --- | --- |
-| **Transport** | **PLAY** runs the own clock (the standalone app, or with the DAW stopped), **REC** records what you play into the playing pattern (with nothing running, it starts the clock too), **LOOP** is the audio looper's switch (see [Looping](#looping)). Below: the tempo, where the clock comes from (*HOST*, *OWN CLOCK*, *MIDI CLOCK*), the bar and beat. |
+| **Transport** | **PLAY** runs the own clock (the standalone app, or with the DAW stopped), **REC** records what you play into the playing pattern (with nothing running, it starts the clock too), **LOOP** records a loop, plays it, stops it (it shows what a click does next: *STOP LOOP*, *PLAY LOOP*; see [Looping](#looping)). Below: the tempo, where the clock comes from (*HOST*, *OWN CLOCK*, *MIDI CLOCK*), the bar and beat. |
 | **Screen** | Everything at a glance: the playing pattern (and the next one), the tempo, bar and beat; a bar for each channel that jumps when it plays (hollow: muted); what runs (PLAY, REC, the loop, a repeat, FILL, the song, funny mode); how early or late your last notes were, in ms; the sidechain input's level and whether the keys reach the panel; the loop's progress. What you just did (REC ON, UNDO ...) shows on it for a moment. |
 | **Patterns** | 16 buttons: the playing one is lit, the next one blinks until the bar ends, the one you edit has a white frame. |
 | **Channels** | Twelve tiles, named by their instrument: a light when the channel plays, solo (**S**) and mute (**M**); *OWN* when it plays on its own output. Click a channel to edit it (or press **1-9**, **0**); its arrow (or a right-click) changes its instrument, **+ ADD** puts one on an empty channel. |
@@ -342,7 +346,7 @@ strip for playing. Only one page and one strip show at a time.
 | **STEP** | The selected step: trig, accent, slide, condition, note, velocity, length, probability, micro timing, retrigs and their rate, and four **PARAMETER LOCKS** (choose a setting, then its value for this step). |
 | **TRACK** | The track's **LENGTH**, **SPEED** and the pattern's **SWING**, **EVERY TRACK** **16**, **32** or **64** (every channel's track at that length at once; new steps repeat what is there, and the pattern then changes every 2 or 4 bars), and **EUCLID** (pulses, steps, rotation). |
 | **Strip** | **PLAY** (keyboard, recording, timing help), **LOOP** (the looper, repeats), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER**, **MIX**, **FUNNY** and **EXT** (outside gear and the host checks). |
-| **Header** | The Eye of Ra and the name (the Eye is also printed faintly all over the case). **MIXER**, **SESSION** and **ARRANGE** (pages over the panel: see [The mixer page](#the-mixer-page) and [Session and arrangement](#session-and-arrangement)), **STYLE** (see [Styles](#styles)), **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners two pairs of eyes follow the mouse, look at whichever channel just played, blink, widen on the kick and turn pink while recording. |
+| **Header** | The Eye of Ra and the name (the Eye is also printed faintly all over the case). **MIXER**, **SESSION** and **ARRANGE** (pages over the panel: see [The mixer page](#the-mixer-page) and [Session and arrangement](#session-and-arrangement)), **STYLE** (see [Styles](#styles)), **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners Ra's sun disk burns: its flames flicker softly, it flares on the kick and burns red while recording. |
 
 ## Playing live
 
@@ -387,7 +391,8 @@ keys, **W E T Y ...** black keys), but now on the selected channel. **Z X C V
 B** play the kick, snare, hats, perc and sampler, **1-9** and **0** select
 the first ten channels,
 **Space** starts the own clock, **Return** switches recording, **R** undoes
-it, **N** and **M** change the octave. **Q** is the loop switch, and the
+it, **N** and **M** change the octave. **Q** works like the transport's
+**LOOP** (record, play, stop), and the
 keys after **M** repeat while held: **Ö** the last beat, **Ç** the last half
 bar, **.** the last bar (on a US keyboard **,** and **.** / **/**).
 
@@ -551,12 +556,15 @@ Three ways to loop, all in the **LOOP** strip and on keys:
   play becomes part of the pattern and loops with it.
 - **The audio looper** records sound. **SOURCE** *Mix* loops Rhythmic Acid's
   own main mix (then mute the channels, change the pattern and play over it),
-  *Input* loops the sidechain input (your guitar) into the mix. Press
-  **LOOP** (or **Q**): with the clock running it starts on the next bar line
-  and, with a **LENGTH** of 1, 2, 4 or 8 bars, closes by itself and plays; on
-  *Free* (or with no clock) press again to close it. Then each press records
-  another layer on top (overdub). Press twice quickly to stop, hold to undo
-  the last layer; hold it while stopped to clear. **STOP**, **UNDO** and
+  *Input* loops the sidechain input (your guitar) into the mix. Press the
+  transport's **LOOP** (or **Q**): with the clock running it starts on the
+  next bar line and, with a **LENGTH** of 1, 2, 4 or 8 bars, closes by
+  itself and plays; on *Free* (or with no clock) press again to close it.
+  The next press stops it, and the one after plays it again; it never
+  records over itself by accident. The **LOOP** strip's big loop switch
+  works like a loop pedal instead: each press while it plays records
+  another layer on top (overdub), two quick presses stop it, holding undoes
+  the last layer (and clears it while stopped). **STOP**, **UNDO** and
   **CLEAR** do the same as buttons, **LEVEL** sets how loud the loop plays,
   and **TO SAMPLER** makes the loop the sampler's sample (the first 30 s),
   to slice it and play it from the sequencer. The loop is not saved with the
