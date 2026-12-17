@@ -369,6 +369,15 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   appended (the saved style is an index). The rolls are ordinary trigs with
   retrigs and the condition *4:4* (`roll()`, `rollsEveryFourth()`), placed so
   the claps on two and four stay on every bar.
+- **Android:** `plugins/RhythmicAcid/Projucer/RhythmicAcid.jucer` builds
+  Rhythmic Acid as a standalone app with the Projucer's Android exporter (the
+  CMake API has no Android support). It lists the plugin's sources by hand
+  (the plugin file, processor, key map, editor, `groovebox/`, `looper/` and
+  `fx/`), so **add new source files there too** and resave it; the written
+  `Builds/Android` and `JuceLibraryCode` are committed so Android Studio can
+  open them directly. It takes the JUCE modules from `build/_deps/juce-src`.
+  The debug configuration is optimised and arm64-only, and both build types
+  are signed with Android Studio's own debug key.
 - **The LED screen** (`Visuals.*`): `SoundFeed` runs on the audio thread
   after the looper: two-pole splits at 150 Hz and 2.5 kHz, peak followers
   (3 ms up, 150 ms down) and the mix decimated to about 1.6 kHz into a ring

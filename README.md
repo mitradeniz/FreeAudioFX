@@ -94,7 +94,7 @@ open "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/Standalone/OAP R
 
 In **Ableton Live**: restart Live (or **Settings → Plug-Ins → Rescan**), drop **OAP Rhythmic Acid** on a **MIDI track** and press Live's play: the demo groove plays. Live doesn't list the Audio Unit? Check it with `auval -v aumu Rhac Oapl`.
 
-<sub>🪟 Windows: `cmake --build build --config Release --target RhythmicAcid_All`, then copy `build\plugins\RhythmicAcid\RhythmicAcid_artefacts\Release\VST3\OAP Rhythmic Acid.vst3` into `C:\Program Files\Common Files\VST3` as administrator. 🐧 Linux: the same `cmake --build` line, then `cp -r "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/VST3/OAP Rhythmic Acid.vst3" ~/.vst3/`.</sub>
+<sub>🤖 Android: open `plugins/RhythmicAcid/Projucer/Builds/Android` in Android Studio, connect the phone (USB debugging on) and press **Run**; the steps are in [BUILDING.md](docs/BUILDING.md#android-rhythmic-acid-as-an-app-early-test-build). 🪟 Windows: `cmake --build build --config Release --target RhythmicAcid_All`, then copy `build\plugins\RhythmicAcid\RhythmicAcid_artefacts\Release\VST3\OAP Rhythmic Acid.vst3` into `C:\Program Files\Common Files\VST3` as administrator. 🐧 Linux: the same `cmake --build` line, then `cp -r "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/VST3/OAP Rhythmic Acid.vst3" ~/.vst3/`.</sub>
 
 Then try what's new: click the **LED screen** under PLAY / REC / LOOP through its scenes, **STYLE > DARK TECHNO**, **INDUSTRIAL**, **CYBER NOIR** or **FRENCH ELECTRO** (on headphones or a system with a sub), the kick's and the bass's **Model** knob, **MIXER**, **SESSION** and **ARRANGE** in the header, the arrow on a channel (or **+ ADD**) for a second acid, and **CHORDS** and **BUILD** in the FUNNY strip with your guitar on the sidechain. A checklist for each part is in the manual: [testing it in your DAW](docs/plugins/RhythmicAcid.md#testing-it-in-your-daw).
 
@@ -297,7 +297,7 @@ Any DAW that loads VST3 or Audio Units should work, including:
 | Ardour · Mixbus | ✓ | ✓ | ✓ | VST3 |
 | Audacity 3.2+ | ✓ | ✓ | ✓ | VST3 |
 
-Not yet: **Pro Tools** (needs AAX) and **iPad/iPhone** (needs AUv3).
+Not yet: **Pro Tools** (needs AAX) and **iPad/iPhone** (needs AUv3). **Android:** Rhythmic Acid runs as an app (an early test build from Android Studio, see [building for Android](docs/BUILDING.md#android-rhythmic-acid-as-an-app-early-test-build)).
 Every plugin passes [pluginval](https://github.com/Tracktion/pluginval) at its strictest level; hands-on testing in each DAW is ongoing.
 📖 **[Using the plugins in your DAW](docs/DAWS.md)**: rescan steps for each DAW and how to set up a guitar track.
 

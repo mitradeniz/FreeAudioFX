@@ -15,6 +15,7 @@ them in your DAW.
 | macOS 12+ (Apple Silicon or Intel) | VST3, AU, Standalone | Xcode / Command Line Tools |
 | Windows 10/11 (x64) | VST3, Standalone | Visual Studio 2022 |
 | Linux (x64; e.g. Ubuntu 22.04+) | VST3, Standalone | GCC 11+ or Clang 14+ |
+| Android 7+ (phones and tablets, arm64) | Rhythmic Acid as an app (early test build) | Android Studio |
 
 ## macOS (VST3, AU, Standalone)
 
@@ -173,6 +174,34 @@ Bitwig Studio and more, and how to set up a guitar track.
    mkdir -p ~/.vst3
    cp -r build/plugins/*/*_artefacts/Release/VST3/*.vst3 ~/.vst3/
    ```
+
+## Android (Rhythmic Acid as an app, early test build)
+
+JUCE's CMake API does not build for Android, so Rhythmic Acid has a Projucer
+project for it: `plugins/RhythmicAcid/Projucer/RhythmicAcid.jucer`, with the
+Android Studio project it writes already in `Builds/Android`. It is the same
+groovebox as the standalone app, with the desktop panel scaled to the screen
+(small on a phone, fine on a tablet); a touch layout is still to come.
+
+1. Build the collection with CMake once (above), so JUCE is in
+   `build/_deps/juce-src`: the Android project takes JUCE from there.
+2. Install [Android Studio](https://developer.android.com/studio) and let it
+   install the SDK on first start.
+3. On the phone: **Settings > About phone**, tap **Build number** seven times,
+   then switch on **Developer options > USB debugging**. Connect it with a
+   cable and allow the computer.
+4. In Android Studio: **Open** the folder
+   `plugins/RhythmicAcid/Projucer/Builds/Android`. Let the Gradle sync finish
+   (the first time it downloads Gradle, the NDK and CMake: a few minutes, and
+   accept any licence or "install" prompt it shows).
+5. Choose your phone in the device menu at the top and press **Run** (the
+   green triangle). The app, *OAP Rhythmic Acid*, opens on the phone; allow
+   the microphone if you want funny mode or the loop's *Input* to hear it.
+
+The debug build is optimised (`-O3`) and built for arm64 only, so **Run**
+gives a build that plays smoothly. Changed the source list or a setting?
+Open the `.jucer` in the Projucer (or run `Projucer --resave RhythmicAcid.jucer`)
+to write `Builds/Android` again; keep its file list in step with `shared/`.
 
 ## Build options
 

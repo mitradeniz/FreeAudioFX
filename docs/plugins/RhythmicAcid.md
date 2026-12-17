@@ -71,6 +71,9 @@ routing, automation and patterns:
   A channel plays on the main mix unless its **Output** is set to *Own Output*
   and your DAW has that output switched on.
 - **One sidechain input** (stereo or mono): the input funny mode will listen to.
+- **Android:** the same groovebox as an app (an early test build with the
+  desktop panel scaled to the screen); build it with Android Studio, see
+  [building for Android](../BUILDING.md#android-rhythmic-acid-as-an-app-early-test-build).
 - **MIDI in and MIDI out** (notes, and MIDI clock both ways).
 - **Parameters:** for each of the 12 channels its 26 sound settings (below),
   Mute, Output, Solo, Outside Only and Instrument; then Master Level, Tempo (the tempo of the own clock
