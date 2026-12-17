@@ -1277,6 +1277,14 @@ void testEditor()
     const auto picture = p.getSoundPicture();
     check (colourful > 20 && picture.level > 0.0f, "the LED screen lights up in colour with the sound");
 
+    // A wide, short screen (a phone in landscape): the whole panel fits, in the middle.
+    const auto desktopSize = editor->getBounds();
+    editor->setSize (800, 360);
+    const auto shown = view->getPanel().getBoundsInParent();
+    check (editor->getLocalBounds().contains (shown) && shown.getHeight() >= 355 && std::abs (shown.getCentreX() - 400) <= 2,
+           "on a phone-shaped screen the whole panel fits, centred");
+    editor->setBounds (desktopSize);
+
     rig.head.playing = false;
     rig.run (2.0);
     rig.resetPeaks();

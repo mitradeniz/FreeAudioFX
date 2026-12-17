@@ -4333,6 +4333,12 @@ RhythmicAcidEditor::RhythmicAcidEditor (RhythmicAcidProcessor& p)
 {
     addAndMakeVisible (panel);
 
+   #if JUCE_IOS || JUCE_ANDROID
+    // A phone or tablet: the app's window fills the screen and the panel scales to fit it (see resized()),
+    // however small that makes it, so nothing is cut off.
+    setResizable (false, false);
+    setSize (RhythmicAcidPanel::panelWidth / 2, RhythmicAcidPanel::panelHeight / 2);
+   #else
     float scale = processor.uiScale;
     if (scale <= 0.0f)
     {
@@ -4348,6 +4354,7 @@ RhythmicAcidEditor::RhythmicAcidEditor (RhythmicAcidProcessor& p)
     if (auto* limits = getConstrainer())
         limits->setFixedAspectRatio ((double) RhythmicAcidPanel::panelWidth / (double) RhythmicAcidPanel::panelHeight);
     setSize (juce::roundToInt ((float) RhythmicAcidPanel::panelWidth * scale), juce::roundToInt ((float) RhythmicAcidPanel::panelHeight * scale));
+   #endif
 }
 
 void RhythmicAcidEditor::paint (juce::Graphics& g)
@@ -4357,10 +4364,15 @@ void RhythmicAcidEditor::paint (juce::Graphics& g)
 
 void RhythmicAcidEditor::resized()
 {
-    const float scale = (float) getWidth() / (float) RhythmicAcidPanel::panelWidth;
-    panel.setTransform (juce::AffineTransform::scale (scale));
+    // As large as fits, keeping the panel's shape, in the middle (on a desktop the window keeps the shape itself).
+    const float width = (float) RhythmicAcidPanel::panelWidth, height = (float) RhythmicAcidPanel::panelHeight;
+    const float scale = std::min ((float) getWidth() / width, (float) getHeight() / height);
+    panel.setTransform (juce::AffineTransform::scale (scale).translated (0.5f * ((float) getWidth() - width * scale),
+                                                                         0.5f * ((float) getHeight() - height * scale)));
     panel.setBounds (0, 0, RhythmicAcidPanel::panelWidth, RhythmicAcidPanel::panelHeight);
+   #if ! (JUCE_IOS || JUCE_ANDROID)
     processor.uiScale = scale;
+   #endif
 }
 
 } // namespace oap::ui
