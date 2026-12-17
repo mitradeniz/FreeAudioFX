@@ -20,24 +20,57 @@ float accentGain (const NoteStart& n, const MachineControls& c) noexcept
 void clear (float* p, int n) noexcept { std::memset (p, 0, sizeof (float) * (size_t) n); }
 
 //==============================================================================
-/** Kick: a sine whose pitch falls fast (Punch), a click on top (Click). */
+/** Kick: a sine whose pitch falls fast (Punch), a click on top (Click), in
+    four models. Classic is the plain kick. Rumble adds the dark low roar of
+    underground techno: the kick goes through a small dark room, the room is
+    filtered down to the lows and ducked under each new kick. Hard drives the
+    kick and its rumble into a waveshaper (industrial, hard techno). Boom is a
+    long, nearly pure sub that falls a little in pitch (an 808-style boom). */
 class Kick final : public Machine
 {
 public:
-    void prepare (double r) override { fs = r; reset(); }
-    void reset() noexcept override   { amp = click = pitchEnv = 0.0f; active = false; }
+    enum Model { classic, rumble, hard, boom };
+
+    void prepare (double r) override
+    {
+        fs = r;
+        const double scale = r / 48000.0;
+        static constexpr int lengths[roomLines] = { 1031, 1327, 1523, 1871 };   // 21 to 39 ms
+        for (int i = 0; i < roomLines; ++i)
+            room[(size_t) i].assign ((size_t) std::max (8, (int) (lengths[i] * scale)), 0.0f);
+        roomDamp = 1.0f - (float) std::exp (-kTwoPi * 240.0 / r);   // one pole at 240 Hz in the loop
+        reset();
+    }
+
+    void reset() noexcept override
+    {
+        amp = click = pitchEnv = 0.0f;
+        active = false;
+        fading = 0.0f;
+        clearRoom();
+    }
 
     void noteOn (const NoteStart& n, const MachineControls& c) noexcept override
     {
+        const int m = std::clamp (c.model, 0, 3);
+        if (m != classic && active && amp > 1.0e-3f)
+        {
+            // The new kick chokes the old one: it fades out in a few ms instead of jumping.
+            fadeOsc = osc;
+            fadeFreq = lastFreq;
+            fadeAmp = amp;
+            fading = 1.0f;
+        }
         semitones = (float) (n.note - 36);
         level = accentGain (n, c) * 0.5f;
         amp = 1.0f;
-        ampCoef = decayFactor (0.42 * c.decayScale, fs);
+        ampCoef = decayFactor ((m == boom ? 2.2 : m == hard ? 0.5 : 0.42) * c.decayScale, fs);
         pitchEnv = 1.0f;
-        pitchCoef = lagFactor (0.008 + 0.03 * c.shape, fs);
+        pitchCoef = lagFactor (m == boom ? 0.03 + 0.03 * c.shape : m == hard ? 0.006 + 0.02 * c.shape : 0.008 + 0.03 * c.shape, fs);
         click = 1.0f;
         clickCoef = lagFactor (0.0022, fs);
         osc.phase = 0.0;
+        sinceNote = 0;
         active = true;
     }
 
@@ -46,6 +79,10 @@ public:
     void render (float* l, float*, int n, const MachineControls& c) noexcept override
     {
         if (! active) return clear (l, n);
+        const int m = std::clamp (c.model, 0, 3);
+        if (m != classic)
+            return renderModel (l, n, c, m);
+
         const float base = 46.0f * std::exp2 ((c.pitch + semitones) / 12.0f);
         const float depth = 1.5f + 6.0f * c.shape;
         const float clickLevel = 0.9f * c.color;
@@ -66,10 +103,133 @@ public:
     bool isActive() const noexcept override { return active; }
 
 private:
+    static constexpr int roomLines = 4;
+
+    void clearRoom() noexcept
+    {
+        for (auto& line : room)
+            std::fill (line.begin(), line.end(), 0.0f);
+        roomPos = {};
+        roomLow = {};
+        rumbleLow1.reset();
+        rumbleLow2.reset();
+        rumbleLevel = 0.0f;
+        duck = 0.0f;
+        follow = 0.0f;
+    }
+
+    /** The rumble: the kick in a small dark room (four lines mixed by a Hadamard matrix, damped in the loop). */
+    float roomTick (float input, const std::array<float, roomLines>& feedback) noexcept
+    {
+        std::array<float, roomLines> d {};
+        for (int i = 0; i < roomLines; ++i)
+            d[(size_t) i] = room[(size_t) i][roomPos[(size_t) i]];
+        const float h0 = 0.5f * (d[0] + d[1] + d[2] + d[3]), h1 = 0.5f * (d[0] - d[1] + d[2] - d[3]);
+        const float h2 = 0.5f * (d[0] + d[1] - d[2] - d[3]), h3 = 0.5f * (d[0] - d[1] - d[2] + d[3]);
+        const float mixed[roomLines] = { h0, h1, h2, h3 };
+        for (int i = 0; i < roomLines; ++i)
+        {
+            auto& line = room[(size_t) i];
+            auto& low = roomLow[(size_t) i];
+            low = flush (low + roomDamp * (mixed[i] - low));
+            line[roomPos[(size_t) i]] = flush (input + feedback[(size_t) i] * low);
+            if (++roomPos[(size_t) i] >= line.size())
+                roomPos[(size_t) i] = 0;
+        }
+        return 0.5f * (d[0] + d[1] + d[2] + d[3]);
+    }
+
+    void renderModel (float* l, int n, const MachineControls& c, int m) noexcept
+    {
+        const float base = 46.0f * std::exp2 ((c.pitch + semitones) / 12.0f);
+        const float depth = m == boom ? 0.4f + 1.6f * c.shape : m == hard ? 3.0f + 9.0f * c.shape : 1.5f + 6.0f * c.shape;
+        const float clickLevel = 0.9f * c.color;
+        const bool withRoom = m == rumble || m == hard;
+
+        // The room rings for longer with a longer Decay.
+        std::array<float, roomLines> feedback {};
+        if (withRoom)
+        {
+            const double seconds = 1.3 * c.decayScale * fs;
+            for (int i = 0; i < roomLines; ++i)
+                feedback[(size_t) i] = (float) std::pow (10.0, -3.0 * (double) room[(size_t) i].size() / seconds);
+            rumbleLow1.set (110.0f, 0.7f, fs);
+            rumbleLow2.set (110.0f, 0.7f, fs);
+        }
+        const float fadeCoef = lagFactor (0.0015, fs);
+        const float duckDown = lagFactor (0.003, fs), duckUp = lagFactor (0.07, fs);
+        const int duckHold = (int) (0.05 * fs);
+        const float hardDrive = 10.0f;
+        const float followRelease = lagFactor (0.06, fs);
+
+        for (int i = 0; i < n; ++i)
+        {
+            if (! active) { l[i] = 0.0f; continue; }
+            const float f = base * (1.0f + depth * pitchEnv);
+            lastFreq = f;
+            float body = osc.sine (f / fs) * amp;
+            if (fading > 1.0e-4f)
+            {
+                body += fadeOsc.sine (fadeFreq / fs) * fadeAmp * fading;
+                fading *= fadeCoef;
+            }
+            const float tick = clickLevel * click * (0.6f * noise.next() + 0.4f);
+
+            float rumbleOut = 0.0f;
+            if (withRoom)
+            {
+                const float wet = rumbleLow2.lowpass (rumbleLow1.lowpass (roomTick (body, feedback)));
+                const float target = sinceNote < duckHold ? 0.0f : 1.0f;
+                duck = target + (duck - target) * (target < duck ? duckDown : duckUp);
+                rumbleOut = 2.2f * wet * duck;
+                rumbleLevel = std::max (std::abs (wet), rumbleLevel * 0.9995f);
+            }
+
+            float out;
+            switch (m)
+            {
+                case hard:
+                {
+                    // Distortion that follows the sound's level: every part of the kick and its rumble is
+                    // driven just as hard, and still dies away as it would.
+                    const float x = body + 0.7f * rumbleOut;
+                    const float size = std::abs (x);
+                    follow = size > follow ? size : follow * followRelease;
+                    const float e = follow + 1.0e-6f;
+                    out = 0.7f * e * (saturate (hardDrive * x / e + 0.2f) - saturate (0.2f));
+                    break;
+                }
+                case boom:
+                    out = saturate (1.3f * body) * 1.16f;
+                    break;
+                case rumble:
+                default:
+                    out = body + rumbleOut;
+                    break;
+            }
+            l[i] = (out + tick) * level;
+            amp *= ampCoef;
+            pitchEnv *= pitchCoef;
+            click *= clickCoef;
+            ++sinceNote;
+            active = amp > 1.0e-4f || click > 1.0e-4f || fading > 1.0e-4f || (withRoom && rumbleLevel > 3.0e-5f);
+            if (! active)
+                clearRoom();
+        }
+    }
+
     double fs = 48000.0;
-    Osc osc;
+    Osc osc, fadeOsc;
     Noise noise;
     float semitones = 0.0f, level = 0.0f, amp = 0.0f, ampCoef = 0.0f, pitchEnv = 0.0f, pitchCoef = 0.0f, click = 0.0f, clickCoef = 0.0f;
+    float lastFreq = 46.0f, fadeFreq = 46.0f, fadeAmp = 0.0f, fading = 0.0f;
+    std::array<std::vector<float>, roomLines> room;
+    std::array<size_t, roomLines> roomPos {};
+    std::array<float, roomLines> roomLow {};
+    float roomDamp = 0.03f;
+    oap::fx::Svf rumbleLow1, rumbleLow2;
+    float rumbleLevel = 0.0f, duck = 0.0f, follow = 0.0f;
+    int sinceNote = 0;
     bool active = false;
 };
 
@@ -353,11 +513,21 @@ private:
 };
 
 //==============================================================================
-/** Bass: a mono synth with a saw, a second detuned saw (Detune: towards a
-    reese) and a square sub an octave down (Sub), with glide on slides. */
+/** Bass: a mono synth with glide on slides, in four models. Saw: a saw, a
+    second detuned saw (Detune: towards a reese) and a square sub an octave
+    down (Sub). Sub: a sine for the lows you feel more than hear; Sub moves it
+    from the note to the octave below, Detune warms it with a little overdrive
+    so it also reads on small speakers. Grit: a saw and a square driven hard
+    (EBM, dark techno), with a clean sine sub under the dirt (Sub); Detune
+    spreads the two. Reese: three detuned saws (Detune) beating against each
+    other, with a clean sine sub (Sub). The sine subs go an octave below the
+    note only while that stays above 34 Hz, the lowest a big system plays
+    with force (lower, they stay on the note). */
 class Bass final : public Machine
 {
 public:
+    enum Model { saw, sub, grit, reese };
+
     void prepare (double r) override { fs = r; reset(); }
     void reset() noexcept override   { env = Envelope {}; active = false; }
 
@@ -369,7 +539,14 @@ public:
         if (! slide)
         {
             current = target;
-            env.set (c.attack, 0.4 * c.decayScale, 0.65f, 0.06, fs);
+            switch (std::clamp (c.model, 0, 3))
+            {
+                case sub:   env.set (std::max (0.004, (double) c.attack), 0.6 * c.decayScale, 0.85f, 0.08, fs); break;
+                case grit:  env.set (std::max (0.001, (double) c.attack), 0.22 * c.decayScale, 0.35f, 0.04, fs); break;
+                case reese: env.set (std::max (0.002, (double) c.attack), 0.5 * c.decayScale, 0.8f, 0.1, fs); break;
+                case saw:
+                default:    env.set (c.attack, 0.4 * c.decayScale, 0.65f, 0.06, fs); break;
+            }
             env.gateOn();
         }
         level = accentGain (n, c);
@@ -390,15 +567,19 @@ public:
     void render (float* l, float*, int n, const MachineControls& c) noexcept override
     {
         if (! active) return clear (l, n);
+        const int m = std::clamp (c.model, 0, 3);
+        if (m != saw)
+            return renderModel (l, n, c, m);
+
         const float detune = std::exp2 (0.3f * c.shape / 12.0f);
         const float second = std::min (1.0f, c.shape * 3.0f);
-        const float sub = 0.8f * c.color;
+        const float subLevel = 0.8f * c.color;
         for (int i = 0; i < n; ++i)
         {
             if (! active) { l[i] = 0.0f; continue; }
             current = glideCoef > 0.0f ? target + (current - target) * glideCoef : target;
             const double hz = noteHz (current + c.pitch);
-            const float s = a.saw (hz * detune / fs) + second * b.saw (hz / detune / fs) + sub * subOsc.pulse (0.5 * hz / fs, 0.5);
+            const float s = a.saw (hz * detune / fs) + second * b.saw (hz / detune / fs) + subLevel * subOsc.pulse (0.5 * hz / fs, 0.5);
             l[i] = s * env.next() * level * 0.32f;
             active = env.isActive();
         }
@@ -407,8 +588,51 @@ public:
     bool isActive() const noexcept override { return active; }
 
 private:
+    /** The octave below, unless that falls under what a sound system can push (then the note itself). */
+    static double subOf (double hz) noexcept { return hz * 0.5 >= 34.0 ? hz * 0.5 : hz; }
+
+    void renderModel (float* l, int n, const MachineControls& c, int m) noexcept
+    {
+        const float warmth = 1.0f + 4.0f * c.shape, warmthNorm = 1.0f / saturate (warmth);
+        const float gritSpread = std::exp2 ((0.04f + 0.2f * c.shape) / 12.0f);
+        const float reeseSpread = std::exp2 ((0.08f + 0.45f * c.shape) / 12.0f);
+        const float cleanSub = 0.5f * c.color;
+        for (int i = 0; i < n; ++i)
+        {
+            if (! active) { l[i] = 0.0f; continue; }
+            current = glideCoef > 0.0f ? target + (current - target) * glideCoef : target;
+            const double hz = noteHz (current + c.pitch);
+            float s;
+            switch (m)
+            {
+                case sub:
+                {
+                    const float low = sineSub.sine (subOf (hz) / fs), high = sineNote.sine (hz / fs);
+                    const float x = c.color * low + (1.0f - c.color) * high;
+                    s = 0.42f * saturate (warmth * x) * warmthNorm;
+                    break;
+                }
+                case grit:
+                {
+                    const float x = 0.6f * a.saw (hz * gritSpread / fs) + 0.6f * b.pulse (hz / gritSpread / fs, 0.5);
+                    s = 0.45f * (saturate (3.5f * x + 0.1f) - saturate (0.1f)) + cleanSub * sineSub.sine (subOf (hz) / fs);
+                    break;
+                }
+                case reese:
+                default:
+                {
+                    const float x = a.saw (hz / fs) + b.saw (hz * reeseSpread / fs) + third.saw (hz / reeseSpread / fs);
+                    s = 0.3f * saturate (0.7f * x) + cleanSub * sineSub.sine (subOf (hz) / fs);
+                    break;
+                }
+            }
+            l[i] = s * env.next() * level;
+            active = env.isActive();
+        }
+    }
+
     double fs = 48000.0;
-    Osc a, b, subOsc;
+    Osc a, b, subOsc, third, sineSub, sineNote;
     Envelope env;
     float current = 45.0f, target = 45.0f, glideCoef = 0.0f, level = 0.0f;
     std::uint32_t id = 0;

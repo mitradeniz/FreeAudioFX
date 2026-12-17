@@ -29,7 +29,7 @@ Role roleOf (int channel) noexcept;
 using Roles = std::array<Role, maxChannels>;
 Roles defaultRoles() noexcept;   // what the channels start with (roleOf)
 bool isPitched (Role) noexcept;
-bool hasModels (Role) noexcept; // rave, sci-fi and space have four models each
+bool hasModels (Role) noexcept; // kick, bass, rave, sci-fi and space have four models each
 
 /** "KICK" ... "SPACE", then "EMPTY". */
 const char* instrumentName (Role) noexcept;

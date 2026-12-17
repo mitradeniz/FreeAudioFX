@@ -1,6 +1,7 @@
 // Tests for Rhythmic Acid's machines and channel strips: every machine sounds,
 // stays finite and falls exactly silent; pitch, slides and accents on the acid
 // line; kick pitch drop, open and closed hats, the pad's voices and chorus;
+// the kick's and the bass's models (rumble, hard, boom; sub, grit, reese);
 // the filter types, drive and the tempo-locked LFOs; and how much CPU a full
 // groove takes.
 
@@ -344,6 +345,90 @@ void testRave()
            "the piano decays while held, the organ holds");
 }
 
+void testLowEnd()
+{
+    section ("Machines: kick and bass models");
+
+    check (hasModels (Role::kick) && hasModels (Role::bass) && std::string (modelName (Role::kick, 1)) == "Rumble"
+               && std::string (modelName (Role::bass, 1)) == "Sub",
+           "the kick and the bass have four models each");
+
+    const auto kickWith = [] (int model, float color = 0.0f)
+    {
+        MachineControls c;
+        c.model = model;
+        c.color = color;
+        c.shape = 0.5f;
+        return c;
+    };
+    const int beat = 22500;   // 128 BPM
+
+    // Every kick model sounds and falls exactly silent.
+    bool kicksEnd = true;
+    for (int m = 0; m < numModels; ++m)
+    {
+        const auto r = play (Role::kick, { { 0, note (36) } }, {}, 5 * 48000, kickWith (m, 0.35f));
+        kicksEnd = kicksEnd && peak (r.left, 0, 4800) > 0.2 && peak (r.left, 4 * 48000) == 0.0 && finite (r.left);
+    }
+    check (kicksEnd, "classic, rumble, hard and boom sound and fall exactly silent");
+
+    // Rumble: a low roar after the kick (only lows), ducked under the next kick.
+    const auto classic = play (Role::kick, { { 0, note (36) }, { beat, note (36) } }, {}, 2 * beat, kickWith (0));
+    const auto rumble = play (Role::kick, { { 0, note (36) }, { beat, note (36) } }, {}, 2 * beat, kickWith (1));
+    std::vector<float> tail ((size_t) (2 * beat));
+    for (size_t i = 0; i < tail.size(); ++i)
+        tail[i] = rumble.left[i] - classic.left[i];
+    check (rms (tail, 7200, 19200) > 3.0 * rms (classic.left, 7200, 19200) && brightness (tail, 4800, 19200) < 0.002,
+           "rumble: a dark low roar rises after the kick");
+    check (rms (tail, (size_t) beat + 240, (size_t) beat + 1680) < 0.25 * rms (tail, (size_t) beat - 4800, (size_t) beat),
+           "rumble: the roar ducks under the next kick");
+
+    // Hard: driven, so brighter and fuller than the classic kick, and no louder at its peak.
+    const auto hard = play (Role::kick, { { 0, note (36) } }, {}, beat, kickWith (2));
+    check (brightness (hard.left, 480, 9600) > 2.0 * brightness (classic.left, 480, 9600) && rms (hard.left, 2400, 9600) > 1.5 * rms (classic.left, 2400, 9600)
+               && peak (hard.left) <= 1.05 * peak (classic.left),
+           "hard: the kick and its rumble driven into distortion");
+
+    // Boom: long and low, settling near its base pitch; a new boom takes over without a click.
+    const auto boom = play (Role::kick, { { 0, note (36) } }, {}, 48000, kickWith (3));
+    const double settledHz = frequency (boom.left, 14400, 33600);
+    const auto twice = play (Role::kick, { { 0, note (36) }, { 9000, note (36) } }, {}, 24000, kickWith (3));
+    double jump = 0.0;
+    for (size_t i = 8990; i < 9100; ++i)
+        jump = std::max (jump, (double) std::abs (twice.left[i] - twice.left[i - 1]));
+    check (rms (boom.left, 28800, 38400) > 0.1 * rms (boom.left, 960, 4800) && std::abs (settledHz - 46.0) < 4.0 && jump < 0.03,
+           "boom: a long low boom near 46 Hz; a new one takes over without a click");
+
+    // Bass models.
+    const auto bassWith = [] (int model, float color, float shape = 0.0f)
+    {
+        MachineControls c;
+        c.model = model;
+        c.color = color;
+        c.shape = shape;
+        return c;
+    };
+    const auto deep = play (Role::bass, { { 0, note (45) } }, { { 24000, note (45) } }, 48000, bassWith (1, 1.0f));
+    const auto onNote = play (Role::bass, { { 0, note (45) } }, { { 24000, note (45) } }, 48000, bassWith (1, 0.0f));
+    const auto saw = play (Role::bass, { { 0, note (45) } }, { { 24000, note (45) } }, 48000, bassWith (0, 0.4f));
+    const double subHz = frequency (deep.left, 4800, 21600), noteHz = frequency (onNote.left, 4800, 21600);
+    const auto lowNote = play (Role::bass, { { 0, note (33) } }, { { 24000, note (33) } }, 48000, bassWith (1, 1.0f));
+    check (std::abs (subHz - 55.0) < 1.0 && std::abs (noteHz - 110.0) < 1.5 && brightness (deep.left, 4800, 21600) < 0.01 * brightness (saw.left, 4800, 21600)
+               && std::abs (frequency (lowNote.left, 4800, 21600) - 55.0) < 1.0,
+           "sub: a pure sine an octave below the note (Sub), or on it; never below 34 Hz (A1 stays at 55 Hz)");
+    check (peak (deep.left, 0, 24) < 0.1 * peak (deep.left, 2400, 21600) && peak (deep.left, 36000) == 0.0,
+           "sub: starts without a click and stops after the key");
+
+    const auto grit = play (Role::bass, { { 0, note (45) } }, { { 24000, note (45) } }, 48000, bassWith (2, 0.0f, 0.3f));
+    const auto gritSub = play (Role::bass, { { 0, note (45) } }, { { 24000, note (45) } }, 48000, bassWith (2, 1.0f, 0.3f));
+    check (brightness (grit.left, 480, 4800) > brightness (saw.left, 480, 4800) && energyAt (gritSub.left, 480, 9600, 55.0) > 10.0 * energyAt (grit.left, 480, 9600, 55.0),
+           "grit: driven brighter than the saw, with a clean sub under it (Sub)");
+
+    const auto reese = play (Role::bass, { { 0, note (45) } }, { { 24000, note (45) } }, 48000, bassWith (3, 0.0f, 0.5f));
+    check (peak (reese.left, 0, 24000) > 0.1 && peak (reese.left, 40000) == 0.0 && finite (reese.left) && finite (grit.left),
+           "reese: sounds and falls silent");
+}
+
 void testSciFi()
 {
     section ("Machines: sci-fi");
@@ -532,6 +617,7 @@ void runMachineTests()
     testAcid();
     testDrumsAndPad();
     testRave();
+    testLowEnd();
     testSciFi();
     testSpace();
     testStrips();

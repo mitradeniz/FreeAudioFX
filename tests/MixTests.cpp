@@ -1,7 +1,8 @@
 // Tests for Rhythmic Acid's mix: the delay echoes on the beat (and ping-pongs),
 // the reverb has a tail and then rests exactly, channels on their own outputs
 // stay dry, the kick ducks other channels, solo, the input channel and its
-// sends, the compressor and the limiter, and all of it the same at any block size.
+// sends, the tight lows, the compressor and the limiter, and all of it the same
+// at any block size.
 
 #include "TestFramework.h"
 #include "TestSuites.h"
@@ -364,6 +365,7 @@ void testMixBlockSizes()
             rig.settings.channels[(size_t) c].params[(size_t) paramDuck] = c == 0 ? 0.0f : 0.6f;
         }
         rig.settings.mix.compressor = 0.5f;
+        rig.settings.mix.tightLow = true;
         rig.settings.mix.inputLevel = 0.5f;
         rig.settings.mix.inputReverb = 0.2f;
         rig.settings.mix.inputDuck = 0.5f;
@@ -378,7 +380,68 @@ void testMixBlockSizes()
     std::mt19937 rng (5);
     check (render ([] { return 1; }) == reference && render ([] { return 777; }) == reference
                && render ([&rng] { return std::uniform_int_distribution<int> (1, 2000) (rng); }) == reference,
-           "sends, ducking, input, compressor: identical with blocks of 1, 777 and random sizes");
+           "sends, ducking, input, tight lows, compressor: identical with blocks of 1, 777 and random sizes");
+}
+
+void testTightLow()
+{
+    section ("Mix: tight lows");
+
+    // Runs a stereo signal through the tight lows in blocks of `block` samples.
+    const auto run = [] (const std::function<float (int, int)>& signal, int samples, int block = 512)
+    {
+        TightLow tight;
+        tight.prepare (fs);
+        std::vector<float> left ((size_t) samples), right ((size_t) samples);
+        for (int i = 0; i < samples; ++i)
+        {
+            left[(size_t) i] = signal (0, i);
+            right[(size_t) i] = signal (1, i);
+        }
+        for (int pos = 0; pos < samples; pos += block)
+            tight.process (left.data() + pos, right.data() + pos, std::min (block, samples - pos));
+        return std::make_pair (left, right);
+    };
+    const auto sine = [] (double hz, float level = 0.5f) { return [hz, level] (int, int i) { return level * (float) std::sin (2.0 * 3.141592653589793 * hz * i / fs); }; };
+    const auto rmsOf = [] (const std::vector<float>& v, size_t from, size_t to)
+    {
+        double s = 0.0;
+        for (size_t i = from; i < to; ++i)
+            s += (double) v[i] * v[i];
+        return std::sqrt (s / (double) (to - from));
+    };
+    const size_t settled = 24000, end = 72000;
+
+    const auto subsonic = run (sine (14.0), (int) end);
+    const auto sub = run (sine (45.0), (int) end);
+    check (rmsOf (subsonic.first, settled, end) < 0.1 * 0.5 / std::sqrt (2.0)
+               && rmsOf (sub.first, settled, end) > 0.95 * 0.5 / std::sqrt (2.0),
+           "nothing below 28 Hz (14 Hz falls by more than 20 dB); 45 Hz passes");
+
+    // A bass panned hard left comes out in the middle; a 1 kHz line panned left stays left.
+    const auto leftOnly = [] (double hz) { return [hz] (int side, int i) { return side == 0 ? 0.5f * (float) std::sin (2.0 * 3.141592653589793 * hz * i / fs) : 0.0f; }; };
+    const auto bass = run (leftOnly (50.0), (int) end), lead = run (leftOnly (1000.0), (int) end);
+    std::vector<float> difference (end);
+    for (size_t i = 0; i < end; ++i)
+        difference[i] = bass.first[i] - bass.second[i];
+    check (rmsOf (difference, settled, end) < 0.1 * rmsOf (bass.first, settled, end)
+               && rmsOf (lead.second, settled, end) < 0.03 * rmsOf (lead.first, settled, end),
+           "below 110 Hz the bass is mono (a bass panned left plays in the middle); above, the stereo stays");
+
+    // Exactly nothing in, exactly nothing out; after a sound it rests exactly.
+    const auto burst = run ([] (int, int i) { return i < 4800 ? 0.5f * (float) std::sin (i * 0.01) : 0.0f; }, 96000);
+    bool quiet = true;
+    for (size_t i = 4800 + 24000; i < 96000; ++i)
+        quiet = quiet && burst.first[i] == 0.0f && burst.second[i] == 0.0f;
+    const auto silence = run ([] (int, int) { return 0.0f; }, 9600);
+    bool silent = true;
+    for (float x : silence.first)
+        silent = silent && x == 0.0f;
+    check (quiet && silent, "silent in, exactly silent out; after a sound it rests within half a second");
+
+    const auto signal = [] (int side, int i) { return (float) std::sin (i * (side == 0 ? 0.004 : 0.0047)) * (i % 30000 < 20000 ? 0.4f : 0.0f); };
+    const auto reference = run (signal, 96000, 512);
+    check (run (signal, 96000, 1) == reference && run (signal, 96000, 333) == reference, "the same at any block size");
 }
 } // namespace
 
@@ -388,4 +451,5 @@ void runMixTests()
     testDuckingAndSolo();
     testInserts();
     testMixBlockSizes();
+    testTightLow();
 }

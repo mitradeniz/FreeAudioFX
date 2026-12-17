@@ -5,6 +5,7 @@
 // sidechain ducking, and the main mix's glue compressor and limiter.
 
 #include "fx/Effect.h"
+#include "fx/FxDsp.h"
 
 #include <array>
 #include <memory>
@@ -37,6 +38,7 @@ struct MixSettings
     float duckRelease = 0.18f;    // seconds the ducking takes to come back
     float compressor = 0.0f;      // 0: off .. 1: heavy
     bool limiter = true;          // keeps the main mix below -0.2 dBFS
+    bool tightLow = false;        // the main mix's lows: nothing below 28 Hz, one bass in the middle below 110 Hz (the plugin turns it on)
     float inputLevel = 0.0f;      // linear: how loud the sidechain input plays in the main mix (0: not at all)
     float inputPan = 0.0f;        // -1 .. +1
     float inputDelay = 0.0f;      // sends of the input (before its level, so it can be sent alone)
@@ -105,6 +107,29 @@ public:
 
 private:
     float envelope = 0.0f, attack = 0.0f, release = 0.0f;
+};
+
+/** Tidies the lows of the main mix for a big sound system: cuts what is
+    below 28 Hz (rumble the speakers can't play but still has to push, 24 dB
+    an octave) and makes everything below 110 Hz mono, so the bass hits the
+    middle of the room in one piece. Once its input has been exactly silent for
+    half a second it rests and adds exactly nothing (found sample by sample,
+    so it does not depend on how the audio was cut into blocks). */
+class TightLow
+{
+public:
+    static constexpr float cutHz = 28.0f, monoHz = 110.0f;
+
+    void prepare (double sampleRate) noexcept;
+    void reset() noexcept;
+    void process (float* left, float* right, int numSamples) noexcept;
+
+private:
+    std::array<fx::Svf, 4> cut;     // two 4th-order Butterworth high-passes (left: 0, 1; right: 2, 3)
+    std::array<fx::Svf, 2> side;    // a Linkwitz-Riley (4th order) high-pass on the side (left - right) ...
+    fx::Svf midPhase;               // ... and the all-pass it adds up to on the middle, so the stereo above stays as it was
+    int silentSamples = 0, restAfter = 24000;
+    bool resting = true;
 };
 
 /** A peak limiter without look-ahead (no latency); exactly transparent below its ceiling. */

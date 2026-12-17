@@ -108,6 +108,7 @@ void Engine::prepare (double newSampleRate) noexcept
     delayBus.prepare (sampleRate);
     reverbBus.prepare (sampleRate);
     ducker.prepare (sampleRate);
+    tightLow.prepare (sampleRate);
     compressor.prepare (sampleRate);
     limiter.prepare (sampleRate);
     analyzer.prepare (sampleRate);
@@ -240,6 +241,7 @@ void Engine::reset() noexcept
     delayBus.reset();
     reverbBus.reset();
     ducker.reset();
+    tightLow.reset();
     compressor.reset();
     limiter.reset();
     inputLeft = inputRight = 0.0f;
@@ -1411,13 +1413,17 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
         }
     }
 
-    // 6. The input channel, the sends' returns, then the main mix's compressor and limiter.
+    // 6. The input channel, the sends' returns, then the main mix's lows, compressor and limiter.
     mixInput (settings, out, numSamples);
     delayBus.process (settings.mix, bpm, out.mainLeft, out.mainRight, numSamples);
     reverbBus.process (settings.mix, bpm, out.mainLeft, out.mainRight, numSamples);
     auto perform = settings.perform;
     perform.buildUp = std::max (perform.buildUp, buildUpNow);   // (funny mode's build-up bar)
     performFx.process (out.mainLeft, out.mainRight, numSamples, perform, samplesPerBeat, running, start);
+    if (settings.mix.tightLow)
+        tightLow.process (out.mainLeft, out.mainRight, numSamples);
+    else
+        tightLow.reset();
     compressor.process (out.mainLeft, out.mainRight, numSamples, settings.mix.compressor);
     if (settings.mix.limiter)
         limiter.process (out.mainLeft, out.mainRight, numSamples);

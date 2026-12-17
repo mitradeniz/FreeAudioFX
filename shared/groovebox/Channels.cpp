@@ -34,7 +34,7 @@ Roles defaultRoles() noexcept
 
 bool hasModels (Role role) noexcept
 {
-    return role == Role::rave || role == Role::scifi || role == Role::space;
+    return role == Role::kick || role == Role::bass || role == Role::rave || role == Role::scifi || role == Role::space;
 }
 
 const char* instrumentName (Role role) noexcept
@@ -130,6 +130,8 @@ const char* modelName (int channel, int index) noexcept
 
 const char* modelName (Role role, int index) noexcept
 {
+    static constexpr const char* kick[numModels] = { "Classic", "Rumble", "Hard", "Boom" };
+    static constexpr const char* bass[numModels] = { "Saw", "Sub", "Grit", "Reese" };
     static constexpr const char* rave[numModels] = { "Hoover", "Stab", "Piano", "Organ" };
     static constexpr const char* scifi[numModels] = { "Ring", "S&H", "Laser", "Metal" };
     static constexpr const char* space[numModels] = { "Brass", "Strings", "Choir", "Vocoder" };
@@ -137,10 +139,12 @@ const char* modelName (Role role, int index) noexcept
     index = std::clamp (index, 0, numModels - 1);
     switch (role)
     {
+        case Role::kick:  return kick[index];
+        case Role::bass:  return bass[index];
         case Role::rave:  return rave[index];
         case Role::scifi: return scifi[index];
         case Role::space: return space[index];
-        case Role::kick: case Role::snare: case Role::hats: case Role::perc: case Role::acid: case Role::bass:
+        case Role::snare: case Role::hats: case Role::perc: case Role::acid:
         case Role::pad: case Role::sampler: case Role::reserved:
         default:          return generic[index];
     }

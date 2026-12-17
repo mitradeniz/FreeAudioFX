@@ -356,6 +356,7 @@ private:
     // The mix
     SendBus delayBus { SendBus::Kind::delay }, reverbBus { SendBus::Kind::reverb };
     Ducker ducker;
+    TightLow tightLow;
     BusCompressor compressor;
     Limiter limiter;
     std::array<float, maxChunk> duckEnvelope {};

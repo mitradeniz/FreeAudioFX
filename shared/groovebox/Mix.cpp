@@ -222,6 +222,66 @@ void BusCompressor::process (float* left, float* right, int n, float amount) noe
 }
 
 //==============================================================================
+void TightLow::prepare (double sampleRate) noexcept
+{
+    // Butterworth, 4th order: two sections with Q 0.541 and 1.307.
+    cut[0].set (cutHz, 0.5412f, sampleRate);
+    cut[1].set (cutHz, 1.3066f, sampleRate);
+    cut[2].set (cutHz, 0.5412f, sampleRate);
+    cut[3].set (cutHz, 1.3066f, sampleRate);
+    side[0].set (monoHz, 0.7071f, sampleRate);
+    side[1].set (monoHz, 0.7071f, sampleRate);
+    midPhase.set (monoHz, 0.7071f, sampleRate);
+    restAfter = (int) (0.5 * sampleRate);
+    reset();
+}
+
+void TightLow::reset() noexcept
+{
+    for (auto& f : cut)
+        f.reset();
+    for (auto& f : side)
+        f.reset();
+    midPhase.reset();
+    silentSamples = 0;
+    resting = true;
+}
+
+void TightLow::process (float* left, float* right, int n) noexcept
+{
+    if (left == nullptr || right == nullptr)
+        return;
+
+    for (int i = 0; i < n; ++i)
+    {
+        const float l = left[i], r = right[i];
+        if (std::fpclassify (l) == FP_ZERO && std::fpclassify (r) == FP_ZERO)
+        {
+            if (resting)
+                continue;   // exactly nothing in, exactly nothing out
+            if (++silentSamples >= restAfter)
+            {
+                reset();
+                continue;
+            }
+        }
+        else
+        {
+            silentSamples = 0;
+            resting = false;
+        }
+
+        // Linkwitz-Riley: low-pass + high-pass of the side add up to this all-pass, so the middle gets it too.
+        float low, band, high;
+        midPhase.process (0.5f * (l + r), low, band, high);
+        const float mid = low + high - midPhase.getK() * band;
+        const float sideHigh = side[1].highpass (side[0].highpass (0.5f * (l - r)));
+        left[i] = cut[1].highpass (cut[0].highpass (mid + sideHigh));
+        right[i] = cut[3].highpass (cut[2].highpass (mid - sideHigh));
+    }
+}
+
+//==============================================================================
 void Limiter::prepare (double sampleRate) noexcept
 {
     release = (float) std::exp (-1.0 / (0.08 * sampleRate));
