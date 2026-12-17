@@ -201,7 +201,13 @@ groovebox as the standalone app, with the desktop panel scaled to the screen
 The debug build is optimised (`-O3`) and built for arm64 only, so **Run**
 gives a build that plays smoothly. Changed the source list or a setting?
 Open the `.jucer` in the Projucer (or run `Projucer --resave RhythmicAcid.jucer`)
-to write `Builds/Android` again; keep its file list in step with `shared/`.
+to write `Builds/Android` again; keep its file list in step with `shared/`. The Gradle wrapper
+downloads the smaller *bin* distribution and waits up to two minutes for it
+(`gradle/wrapper/gradle-wrapper.properties`); the Projucer writes the *all*
+one with the default ten seconds, so set those two lines again after a resave.
+"Could not install Gradle distribution ... Read timed out" means the download
+was too slow: try **File > Sync Project with Gradle Files** again, or another
+network (or switch the VPN off).
 
 ## Build options
 
