@@ -778,6 +778,8 @@ void RhythmicAcidProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     loopLimiter.reset();
     numLoopWaiting = 0;
     loopClockWasRunning = loopStoppedByClock = loopReplacing = false;
+    loopPeak = 0.0f;
+    loopReplacingNow.store (false);
     preparedRate = sampleRate;
     preparedBlock = samplesPerBlock;
     thru.ensureSize (65536);
@@ -957,6 +959,11 @@ void RhythmicAcidProcessor::collectNotes (const juce::MidiBuffer& midi, int numS
         if (message.isMidiStart())    { clockInRunning = true; clockTicks = 0; continue; }
         if (message.isMidiContinue()) { clockInRunning = true; continue; }
         if (message.isMidiStop())     { clockInRunning = false; continue; }
+        if (message.isAllNotesOff() || message.isAllSoundOff())   // a host's or a controller's panic
+        {
+            allNotesOff = true;
+            continue;
+        }
         if (message.isSongPositionPointer())
         {
             clockTicks = (std::int64_t) message.getSongPositionPointerMidiBeat() * 6;
@@ -1031,6 +1038,11 @@ void RhythmicAcidProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     takeNewBank();
     takeNewSample();
     collectNotes (midi, numSamples);
+    if (allNotesOff)
+    {
+        engine.releaseAll();
+        allNotesOff = false;
+    }
 
     // The sidechain (its channels are shared with the outputs; the engine reads it first).
     const float* sidechain[2] = { nullptr, nullptr };
@@ -1202,6 +1214,19 @@ void RhythmicAcidProcessor::runLooper (const groovebox::Outputs& out, int numSam
     if (! loopEngaged || out.mainLeft == nullptr || out.mainRight == nullptr)
         return;
 
+    // How loud what the loop records (the mix) is: a loop of silence never replaces the pattern.
+    {
+        const auto before = looper.getStatus();
+        if (before.state == looper::State::Empty)
+            loopPeak = 0.0f;
+        else if (! loopsInput && (before.state == looper::State::Recording || before.state == looper::State::Overdubbing))
+            for (const float* side : { out.mainLeft, out.mainRight })
+            {
+                const auto range = juce::FloatVectorOperations::findMinAndMax (side, numSamples);
+                loopPeak = std::max ({ loopPeak, -range.getStart(), range.getEnd() });
+            }
+    }
+
     if (loopsInput)
     {
         float* l = loopInput.getWritePointer (0);
@@ -1218,13 +1243,14 @@ void RhythmicAcidProcessor::runLooper (const groovebox::Outputs& out, int numSam
     const auto status = looper.getStatus();
     if (status.state != looper::State::Empty && mixParameters[mixLimiter]->load() > 0.5f)
         loopLimiter.process (out.mainLeft, out.mainRight, numSamples);
-    loopReplacing = ! loopsInput && loopParameters[6]->load() > 0.5f
+    loopReplacing = ! loopsInput && loopParameters[6]->load() > 0.5f && loopPeak > 0.001f   // (above -60 dB)
                     && (status.state == looper::State::Playing || status.state == looper::State::Overdubbing);
     if (status.state == looper::State::Empty && ! status.scheduled && numLoopWaiting == 0)
     {
         loopEngaged = false;
         loopReplacing = false;
     }
+    loopReplacingNow.store (loopReplacing, std::memory_order_relaxed);
 }
 
 void RhythmicAcidProcessor::sendLoopSwitch (LoopSwitch type) noexcept

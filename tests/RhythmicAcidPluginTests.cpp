@@ -392,6 +392,19 @@ void testMidiChannels()
     rig.midiIn = { { juce::MidiMessage::noteOn (9, 40, (juce::uint8) 100), 0 } };
     rig.run (0.2);
     check (rig.peaks[9] > 0.02f && rig.peaks[0] == 0.0f, "MIDI channel 9 plays the RAVE channel, whatever the note's zone");
+
+    // All Notes Off (a panic) ends a held pad note.
+    RhythmicAcidProcessor q;
+    setParameter (q, RhythmicAcidProcessor::outputId (6), 1.0f);
+    Rig held (q);
+    held.head.playing = false;
+    held.midiIn = { { juce::MidiMessage::noteOn (7, 64, (juce::uint8) 100), 0 }, { juce::MidiMessage::allNotesOff (7), 24000 } };
+    held.run (0.4);
+    const float sounding = held.peaks[7];
+    held.run (2.0);
+    held.resetPeaks();
+    held.run (0.5);
+    check (sounding > 0.02f && held.peaks[7] < 1.0e-4f, "MIDI All Notes Off ends a held note (a panic)");
 }
 
 void testExternal()
@@ -558,6 +571,26 @@ void testLoops()
         const auto before = p.getTriggerCount (0);
         rig.run (1.0);
         check (p.getTriggerCount (0) > before, "switched off, the pattern plays along with the loop");
+    }
+
+    // A loop of silence (recorded with the DAW stopped and nothing playing) never silences the pattern.
+    {
+        RhythmicAcidProcessor p;
+        setParameter (p, "loop_length", 0.0f);   // free length
+        Rig rig (p);
+        rig.head.playing = false;
+        p.sendLoopSwitch (Switch::down);
+        p.sendLoopSwitch (Switch::up);
+        rig.run (1.0);
+        p.sendLoopSwitch (Switch::down);
+        p.sendLoopSwitch (Switch::up);
+        rig.run (0.2);
+        const auto silentLoop = p.getLoopStatus().state;
+        rig.head.playing = true;
+        rig.resetPeaks();
+        rig.run (2.0);
+        check (silentLoop == State::Playing && p.getLoopStatus().state == State::Playing && ! p.isLoopReplacingPattern() && rig.peaks[0] > 0.05f,
+               "a loop of silence plays, but the pattern goes on (nothing goes quiet)");
     }
 
     // REC with nothing keeping time starts the own clock; UNDO takes the take back, and puts it back.

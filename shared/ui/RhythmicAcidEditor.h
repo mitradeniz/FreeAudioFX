@@ -37,7 +37,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     bool keyStateChanged (bool isKeyDown) override;
     void focusGained (FocusChangeType) override { repaint(); }
-    void focusLost (FocusChangeType) override   { repaint(); }
+    void focusLost (FocusChangeType) override;
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;
@@ -142,7 +142,8 @@ private:
     };
 
     void timerCallback() override { refresh(); }
-    void releaseKeys();
+    /** Lets go of the keys that came up (all of them: also those whose key-up went to another window). */
+    void releaseKeys (bool all = false);
     void updateInspector();
     void editStep (const std::function<void (groovebox::Step&)>&);
     void editTrack (const std::function<void (groovebox::Track&)>&);

@@ -162,6 +162,8 @@ public:
     /** What a channel plays now (a pattern, -1: nothing) and next (a pattern, clipStop, clipNone: no change). */
     int getChannelPattern (int channel) const noexcept { return engine.getChannelPattern (channel); }
     int getChannelQueued (int channel) const noexcept  { return engine.getChannelQueued (channel); }
+    /** Whether a loop of the mix plays in place of the pattern now (REPLACES PATTERN). */
+    bool isLoopReplacingPattern() const noexcept       { return loopReplacingNow.load (std::memory_order_relaxed); }
     double getBeat() const noexcept                    { return engine.getBeat(); }
     bool isClockRunning() const noexcept               { return engine.isClockRunning(); }
     /** Whether the arrangement plays (the Arrangement Mode parameter). */
@@ -463,6 +465,9 @@ private:
     bool loopEngaged = false;
     bool loopClockWasRunning = false, loopStoppedByClock = false;   // the loop follows the music: stops and starts with it
     bool loopReplacing = false;                                     // a loop of the mix plays: the pattern rests (next block)
+    float loopPeak = 0.0f;                                          // the loudest the loop recorded (a silent loop replaces nothing)
+    bool allNotesOff = false;                                       // MIDI All Notes Off / All Sound Off came in (audio thread)
+    std::atomic<bool> loopReplacingNow { false };
     juce::AudioBuffer<float> loopInput;           // the sidechain, copied before the engine writes the outputs
     groovebox::Limiter loopLimiter;
     int loops = 0;

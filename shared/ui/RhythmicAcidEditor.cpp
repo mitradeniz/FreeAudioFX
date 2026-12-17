@@ -2368,7 +2368,7 @@ void RhythmicAcidPanel::mouseDown (const juce::MouseEvent& e)
         if (patternBounds (i).contains (pos))
         {
             if (! e.mods.isPopupMenu())
-                return processor.selectPattern (i);
+                return processor.launchScene (i);   // (every channel plays it, also after SESSION stopped them)
             juce::PopupMenu menu;
             menu.addSectionHeader (patternName (i));
             menu.addItem (1, "Assign a computer key");
@@ -3307,7 +3307,7 @@ void RhythmicAcidPanel::triggerKey (const juce::String& name, int keyCode, bool 
             what = action.describe().toLowerCase();
             break;
         case KeyAction::pattern:
-            processor.selectPattern (juce::jlimit (0, numPatterns - 1, action.value));
+            processor.launchScene (juce::jlimit (0, numPatterns - 1, action.value));
             what = "pattern " + juce::String (patternName (juce::jlimit (0, numPatterns - 1, action.value)));
             break;
         case KeyAction::step:
@@ -3372,11 +3372,19 @@ bool RhythmicAcidPanel::keyStateChanged (bool isKeyDown)
     return false;
 }
 
-void RhythmicAcidPanel::releaseKeys()
+void RhythmicAcidPanel::focusLost (FocusChangeType)
+{
+    // Keys let go while another window has the keyboard never tell us: let go of all of them now,
+    // or a note (or a repeat, a stutter ...) would hang on.
+    releaseKeys (true);
+    repaint();
+}
+
+void RhythmicAcidPanel::releaseKeys (bool all)
 {
     for (auto it = heldKeys.begin(); it != heldKeys.end();)
     {
-        if (! juce::KeyPress::isKeyCurrentlyDown (it->keyCode))
+        if (all || ! juce::KeyPress::isKeyCurrentlyDown (it->keyCode))
         {
             if (it->note >= 0)
                 processor.playKeyNote (it->note, 0.0f, false, it->channel);
@@ -3652,6 +3660,8 @@ void RhythmicAcidPanel::paintScreen (juce::Graphics& g, juce::Rectangle<int> are
             case State::Empty:
             default:                 break;
         }
+        if (loopOn && processor.isLoopReplacingPattern())
+            loopWord << " ONLY";   // the pattern rests while the loop plays
         chip (loopWord, cyan, loopOn);
         if (const int repeat = juce::roundToInt (processor.getParameters().getRawParameterValue ("repeat")->load()); repeat > 0)
             chip (juce::String ("RPT ") + (repeat == 1 ? "BEAT" : repeat == 2 ? "1/2" : "BAR"), pink, true);
@@ -3661,6 +3671,19 @@ void RhythmicAcidPanel::paintScreen (juce::Graphics& g, juce::Rectangle<int> are
             chip ("SONG " + juce::String (processor.getSongEntry() + 1), pink, true);
         if (processor.getParameters().getRawParameterValue ("funny")->load() > 0.5f)
             chip ("FUNNY", juce::Colour (0xffffd23f), true);
+        if (processor.isArranging())
+            chip (processor.getArrangement().length > 0 ? "ARRANGE" : "ARRANGE EMPTY", lime, processor.getArrangement().length > 0);
+
+        // Every channel stopped in SESSION: say so, or the silence is a mystery.
+        bool anyPlays = false, anyInstrument = false;
+        for (int c = 0; c < maxChannels; ++c)
+            if (processor.getInstrument (c) != Role::reserved)
+            {
+                anyInstrument = true;
+                anyPlays = anyPlays || processor.getClip (c) != clipStop;
+            }
+        if (anyInstrument && ! anyPlays && ! processor.isArranging())
+            chip ("ALL STOPPED", pink, blink);
     }
 
     // Timing, the input, MIDI and the keys
