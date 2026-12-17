@@ -779,6 +779,7 @@ bool RhythmicAcidProcessor::isSidechainEnabled() const
 void RhythmicAcidProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate);
+    soundFeed.prepare (sampleRate);
     looper.prepare (sampleRate);
     looper.serviceMemory();
     loopInput.setSize (2, juce::jmax (16, samplesPerBlock));
@@ -1120,6 +1121,7 @@ void RhythmicAcidProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         }
     if (peak > mainPeak.load (std::memory_order_relaxed))
         mainPeak.store (peak, std::memory_order_relaxed);
+    soundFeed.process (out.mainLeft, out.mainRight, numSamples);   // for the LED screen
 
     // Channels the buffer has beyond the outputs (inputs only) must not echo the input.
     for (int c = getTotalNumOutputChannels(); c < buffer.getNumChannels(); ++c)
@@ -1719,6 +1721,7 @@ void RhythmicAcidProcessor::getStateInformation (juce::MemoryBlock& destData)
     play->setAttribute ("octave", keyOctave);
     play->setAttribute ("uiScale", (double) uiScale);
     play->setAttribute ("style", currentStyle);
+    play->setAttribute ("screen", screenMode.load());
     auto* learned = root.createNewChildElement ("MidiMap");
     for (const auto& b : midiBindings)
     {
@@ -1794,6 +1797,7 @@ void RhythmicAcidProcessor::setStateInformation (const void* data, int sizeInByt
         keyOctave = juce::jlimit (-3, 3, play->getIntAttribute ("octave"));
         uiScale = (float) play->getDoubleAttribute ("uiScale", uiScale);
         currentStyle = juce::jlimit (-1, groovebox::numStyles - 1, play->getIntAttribute ("style", -1));
+        setScreenMode (play->getIntAttribute ("screen", 0));
     }
     midiBindings.clear();
     if (const auto* learned = xml->getChildByName ("MidiMap"))

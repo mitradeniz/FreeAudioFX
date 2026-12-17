@@ -5,6 +5,7 @@
 
 #include "groovebox/GrooveboxEngine.h"
 #include "groovebox/Styles.h"
+#include "groovebox/Visuals.h"
 #include "looper/LooperEngine.h"
 #include "plugin/KeyMap.h"
 
@@ -232,6 +233,11 @@ public:
     /** Meters: a channel's highest level since the last call (after its fader), and the main output's (linear). */
     float takeChannelPeak (int channel) noexcept { return engine.takeChannelPeak (channel); }
     float takeMainPeak() noexcept                { return mainPeak.exchange (0.0f, std::memory_order_relaxed); }
+
+    /** The LED screen: the main mix measured for it (any thread), and its mode (see LedScene::Mode; saved with the project). */
+    groovebox::SoundFeed::Picture getSoundPicture() const noexcept { return soundFeed.read(); }
+    int getScreenMode() const noexcept              { return screenMode.load(); }
+    void setScreenMode (int mode) noexcept          { screenMode = juce::jlimit (0, groovebox::LedScene::numModes - 1, mode); }
 
     struct Transport
     {
@@ -466,6 +472,8 @@ private:
 
     // The audio looper
     looper::LooperEngine looper;
+    groovebox::SoundFeed soundFeed;
+    std::atomic<int> screenMode { 0 };
     juce::AbstractFifo loopFifo { 64 };
     std::array<LoopSwitch, 64> loopQueue {};
     std::array<LoopSwitch, 96> loopWaiting {};   // (audio thread) held back while another thread reads the loop

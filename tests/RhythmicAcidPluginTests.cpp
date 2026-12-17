@@ -715,6 +715,7 @@ void testState()
     setParameter (a, RhythmicAcidProcessor::muteId (6), 1.0f);
     setParameter (a, RhythmicAcidProcessor::outputId (11), 1.0f);
     setParameter (a, "tempo", 133.0f);
+    a.setScreenMode (oap::groovebox::LedScene::sun);
     juce::MemoryBlock state;
     a.getStateInformation (state);
 
@@ -724,8 +725,9 @@ void testState()
                && parameterValue (b, RhythmicAcidProcessor::panId (2)) == -40.0f
                && parameterValue (b, RhythmicAcidProcessor::muteId (6)) > 0.5f
                && parameterValue (b, RhythmicAcidProcessor::outputId (11)) > 0.5f
-               && std::abs (parameterValue (b, "tempo") - 133.0f) < 0.01f,
-           "every parameter comes back");
+               && std::abs (parameterValue (b, "tempo") - 133.0f) < 0.01f
+               && b.getScreenMode() == oap::groovebox::LedScene::sun,
+           "every parameter comes back (and the LED screen's mode)");
 
     RhythmicAcidProcessor c;
     const char junk[] = "not a state";
@@ -1256,6 +1258,24 @@ void testEditor()
                 seen.push_back (argb);
         }
     check (seen.size() > 100, "it draws the test panel");
+
+    // The LED screen in the transport lights up in colour while the groove plays.
+    for (int frame = 0; frame < 20; ++frame)
+    {
+        rig.run (1.0 / 30.0);
+        view->refresh();
+    }
+    const auto shot = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+    const float sx = (float) shot.getWidth() / 1200.0f, sy = (float) shot.getHeight() / 900.0f;
+    int colourful = 0;
+    for (int y = 146; y < 202; y += 2)
+        for (int x = 38; x < 288; x += 2)
+        {
+            const auto c = shot.getPixelAt ((int) ((float) x * sx), (int) ((float) y * sy));
+            colourful += c.getSaturation() > 0.5f && c.getBrightness() > 0.3f ? 1 : 0;
+        }
+    const auto picture = p.getSoundPicture();
+    check (colourful > 20 && picture.level > 0.0f, "the LED screen lights up in colour with the sound");
 
     rig.head.playing = false;
     rig.run (2.0);

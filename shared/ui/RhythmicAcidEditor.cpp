@@ -2046,9 +2046,9 @@ constexpr int soundPages[4][8] = {
 void RhythmicAcidPanel::resized()
 {
     // The transport
-    playButton.setBounds (34, 90, 82, 54);
-    recButton.setBounds (122, 90, 82, 54);
-    loopButton.setBounds (210, 90, 82, 54);
+    playButton.setBounds (34, 90, 82, 46);
+    recButton.setBounds (122, 90, 82, 46);
+    loopButton.setBounds (210, 90, 82, 46);
 
     for (int c = 0; c < maxChannels; ++c)
     {
@@ -2451,6 +2451,16 @@ void RhythmicAcidPanel::mouseDown (const juce::MouseEvent& e)
     grabKeyboardFocus();
     const auto pos = e.getPosition();
 
+    // The LED screen: a click moves to the next mode, a right-click lists them.
+    if (ledBounds().contains (pos))
+    {
+        if (e.mods.isPopupMenu())
+            showScreenMenu();
+        else
+            setScreenMode ((processor.getScreenMode() + 1) % groovebox::LedScene::numModes);
+        return;
+    }
+
     for (int c = 0; c < maxChannels; ++c)
         if (tileBounds (c).contains (pos))
         {
@@ -2619,6 +2629,7 @@ void RhythmicAcidPanel::refresh()
         }
     }
     updateSuns();
+    updateLed();
     updateInspector();
     refreshSampler();
     listening = processor.getListening();
@@ -3909,6 +3920,114 @@ void RhythmicAcidPanel::updateSuns()
     }
 }
 
+void RhythmicAcidPanel::updateLed()
+{
+    // The kicks and snares that started since the last frame, on whichever channels play them.
+    std::uint64_t kicks = 0, snares = 0;
+    for (int c = 0; c < maxChannels; ++c)
+    {
+        const auto role = instrumentOf (c);
+        if (role == Role::kick)
+            kicks += processor.getTriggerCount (c);
+        else if (role == Role::snare)
+            snares += processor.getTriggerCount (c);
+    }
+
+    groovebox::LedScene::Input in;
+    in.sound = processor.getSoundPicture();
+    in.beat = transport.beat;
+    in.running = transport.clockRunning;
+    in.kick = kicks != ledKicks;
+    in.snare = snares != ledSnares;
+    in.recording = processor.isRecording() || loopStatus.state == looper::State::Recording;
+    ledKicks = kicks;
+    ledSnares = snares;
+    ledScene.setMode (processor.getScreenMode());
+    ledScene.update (in, 1.0f / 30.0f);
+
+    // One pixel per dot: its colour, and as much alpha as its brightest part, so an unlit dot shows the dark under it.
+    using Scene = groovebox::LedScene;
+    if (! ledFrame.isValid())
+        ledFrame = juce::Image (juce::Image::ARGB, Scene::width, Scene::height, true);
+    for (int y = 0; y < Scene::height; ++y)
+        for (int x = 0; x < Scene::width; ++x)
+        {
+            const auto& p = ledScene.at (x, y);
+            const float a = std::max ({ p.r, p.g, p.b });
+            ledFrame.setPixelAt (x, y, a <= 0.002f ? juce::Colours::transparentBlack
+                                                   : juce::Colour::fromFloatRGBA (p.r / a, p.g / a, p.b / a, a));
+        }
+}
+
+void RhythmicAcidPanel::paintLed (juce::Graphics& g)
+{
+    using Scene = groovebox::LedScene;
+    const auto area = ledBounds().toFloat();
+
+    // The bezel and the dark of the unlit dots.
+    g.setColour (juce::Colour (0xff050505));
+    g.fillRoundedRectangle (area.expanded (3.0f), 5.0f);
+    g.setColour (line);
+    g.drawRoundedRectangle (area.expanded (3.5f), 5.5f, 1.0f);
+    g.setColour (juce::Colour (0xff1a1a1a));
+    g.fillRect (area);
+
+    // The black around round dots, drawn once at four times the size (sharp at any zoom).
+    if (! ledMask.isValid())
+    {
+        constexpr int scale = 4;
+        const int w = ledBounds().getWidth() * scale, h = ledBounds().getHeight() * scale;
+        ledMask = juce::Image (juce::Image::ARGB, w, h, true);
+        const float cellW = (float) w / (float) Scene::width, cellH = (float) h / (float) Scene::height;
+        const float radius = 0.4f * std::min (cellW, cellH);
+        juce::Image::BitmapData pixels (ledMask, juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+            {
+                const float fx = std::fmod ((float) x + 0.5f, cellW) - 0.5f * cellW, fy = std::fmod ((float) y + 0.5f, cellH) - 0.5f * cellH;
+                const float alpha = juce::jlimit (0.0f, 1.0f, (std::hypot (fx, fy) - radius) / 1.5f);
+                pixels.setPixelColour (x, y, juce::Colours::black.withAlpha (alpha));
+            }
+    }
+
+    if (ledFrame.isValid())
+    {
+        g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
+        g.drawImage (ledFrame, area);                    // the dots, sharp
+    }
+    g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+    g.drawImage (ledMask, area);
+    if (ledFrame.isValid())
+    {
+        g.setOpacity (0.4f);
+        g.drawImage (ledFrame, area);                    // and their glow over the gaps
+        g.setOpacity (1.0f);
+    }
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.06f), area.getX(), area.getY(),
+                                             juce::Colours::transparentWhite, area.getX(), area.getCentreY(), false));
+    g.fillRect (area);   // a little glass
+}
+
+void RhythmicAcidPanel::setScreenMode (int mode)
+{
+    processor.setScreenMode (mode);
+    flash ("SCREEN: " + juce::String (groovebox::LedScene::modeName (processor.getScreenMode())));
+}
+
+void RhythmicAcidPanel::showScreenMenu()
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("SCREEN  -  what the sound looks like");
+    for (int m = 0; m < groovebox::LedScene::numModes; ++m)
+        menu.addItem (m + 1, groovebox::LedScene::modeName (m), true, m == processor.getScreenMode());
+    juce::Component::SafePointer<RhythmicAcidPanel> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (ledBounds())), [safe] (int result)
+    {
+        if (safe != nullptr && result > 0)
+            safe->setScreenMode (result - 1);
+    });
+}
+
 void RhythmicAcidPanel::paintSun (juce::Graphics& g, const Sun& sun) const
 {
     // The disk of Ra: a molten gold disk with a soft glow and a ring of small flames that flicker a little.
@@ -3982,28 +4101,16 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
     // The transport
     {
         drawPanel (g, { 20, 62, 280, 182 }, "TRANSPORT", lime);
-        const auto source = transport.midiClock ? juce::String ("MIDI CLOCK") : transport.hostPlaying ? juce::String ("HOST")
+        // Who keeps time, by the title (the tempo and the bar are on the screen).
+        const auto source = transport.midiClock ? juce::String ("MIDI CLOCK") : transport.hostPlaying ? juce::String ("HOST PLAYS")
                           : transport.ownClock ? juce::String ("OWN CLOCK") : juce::String ("STOPPED");
-        g.setColour (text);
-        g.setFont (font (30.0f, true));
-        g.drawText (juce::String (transport.bpm, 1), 34, 150, 130, 34, juce::Justification::centredLeft);
-        g.setColour (dim);
-        g.setFont (font (11.0f, true));
-        g.drawText ("BPM", 150, 164, 40, 16, juce::Justification::centredLeft);
         g.setColour (transport.clockRunning ? lime : dim);
-        g.setFont (font (12.0f, true));
-        g.drawText (source, 190, 156, 102, 22, juce::Justification::centredRight);
+        g.setFont (font (11.0f, true));
+        g.drawText (source, 150, 72, 142, 16, juce::Justification::centredRight);
+        paintLed (g);
         g.setColour (dim);
         g.setFont (font (10.5f));
         g.drawText ("SPACE play   ENTER rec   Q loop", 34, 212, 260, 16, juce::Justification::centredLeft);
-        if (transport.clockRunning)
-        {
-            const double beat = std::max (0.0, transport.beat);
-            g.setColour (text);
-            g.setFont (font (12.0f, true));
-            g.drawText ("BAR " + juce::String ((int) std::floor (beat / 4.0) + 1) + "   BEAT " + juce::String ((int) std::floor (std::fmod (beat, 4.0)) + 1),
-                        34, 186, 200, 20, juce::Justification::centredLeft);
-        }
     }
 
     // The screen

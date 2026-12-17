@@ -339,6 +339,31 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     save ("rhythmic-acid-arrange.png");
     view->getPanel().showView (0);
 
+    // The LED screen's four scenes (faces, kaleidoscope, waves and rings, the sun and the Eye of Ra), two by two.
+    {
+        const juce::Rectangle<int> led (28, 136, 270, 76);
+        const int w = (int) std::lround (led.getWidth() * scale), h = (int) std::lround (led.getHeight() * scale);
+        const int gap = (int) std::lround (8.0f * scale);
+        juce::Image strip (juce::Image::ARGB, 2 * w + gap, 2 * h + gap, true);
+        {
+            juce::Graphics g (strip);
+            g.fillAll (juce::Colour (0xff111111));
+            for (int scene = 0; scene < 4; ++scene)
+            {
+                groovebox.setScreenMode (oap::groovebox::LedScene::faces + scene);
+                play (40 + 13 * scene);
+                const auto shot = editor->createComponentSnapshot (led, true, scale);
+                g.drawImageAt (shot, (scene % 2) * (w + gap), (scene / 2) * (h + gap));
+            }
+        }
+        groovebox.setScreenMode (oap::groovebox::LedScene::automatic);
+        const auto f = dir.getChildFile ("rhythmic-acid-screen.png");
+        f.deleteFile();
+        juce::FileOutputStream o (f);
+        png.writeImageToStream (strip, o);
+        std::printf ("wrote %s (%dx%d)\n", f.getFullPathName().toRawUTF8(), strip.getWidth(), strip.getHeight());
+    }
+
     groovebox.editorBeingDeleted (editor.get());
     groovebox.setPlayHead (nullptr);
 }

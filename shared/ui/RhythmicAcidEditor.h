@@ -167,6 +167,11 @@ private:
     void paintMiddle (juce::Graphics&);
     void paintSun (juce::Graphics&, const Sun&) const;
     void updateSuns();
+    void updateLed();
+    void paintLed (juce::Graphics&);
+    void setScreenMode (int mode);
+    void showScreenMenu();
+    static juce::Rectangle<int> ledBounds() { return { 34, 142, 258, 64 }; }
     void flash (const juce::String& message);
     void layoutMiddle();
     void showStyleMenu();
@@ -223,6 +228,11 @@ private:
     // The suns of Ra in the top corners
     std::array<Sun, 2> suns;
     juce::Random random;
+
+    // The LED screen in the transport: the picture (one pixel per dot) and the black around round dots
+    groovebox::LedScene ledScene;
+    juce::Image ledFrame, ledMask;
+    std::uint64_t ledKicks = 0, ledSnares = 0;   // the kicks' and snares' triggers counted so far
 
     // Sequencer
     juce::TextButton lengthDown { "-" }, lengthUp { "+" }, speedDown { "<" }, speedUp { ">" }, clearButton { "CLEAR" },
