@@ -3922,8 +3922,8 @@ void RhythmicAcidPanel::updateSuns()
 
 void RhythmicAcidPanel::updateLed()
 {
-    // The kicks and snares that started since the last frame, on whichever channels play them.
-    std::uint64_t kicks = 0, snares = 0;
+    // The kicks, snares and hats that started since the last frame, on whichever channels play them.
+    std::uint64_t kicks = 0, snares = 0, hats = 0;
     for (int c = 0; c < maxChannels; ++c)
     {
         const auto role = instrumentOf (c);
@@ -3931,6 +3931,8 @@ void RhythmicAcidPanel::updateLed()
             kicks += processor.getTriggerCount (c);
         else if (role == Role::snare)
             snares += processor.getTriggerCount (c);
+        else if (role == Role::hats)
+            hats += processor.getTriggerCount (c);
     }
 
     groovebox::LedScene::Input in;
@@ -3939,9 +3941,11 @@ void RhythmicAcidPanel::updateLed()
     in.running = transport.clockRunning;
     in.kick = kicks != ledKicks;
     in.snare = snares != ledSnares;
+    in.hats = hats != ledHats;
     in.recording = processor.isRecording() || loopStatus.state == looper::State::Recording;
     ledKicks = kicks;
     ledSnares = snares;
+    ledHats = hats;
     ledScene.setMode (processor.getScreenMode());
     ledScene.update (in, 1.0f / 30.0f);
 
@@ -4333,9 +4337,21 @@ RhythmicAcidEditor::RhythmicAcidEditor (RhythmicAcidProcessor& p)
 {
     addAndMakeVisible (panel);
 
+    static constexpr const char* sectionNames[numSections] = { "TOP", "STEPS", "PLAY", "ALL" };
+    for (int i = 0; i < numSections; ++i)
+    {
+        auto& b = sectionButtons[(size_t) i];
+        b.setButtonText (sectionNames[i]);
+        styleButton (b, lime);
+        b.setRadioGroupId (91);
+        b.setToggleState (i == section, juce::dontSendNotification);
+        b.onClick = [this, i] { showSection (i); };
+        addChildComponent (b);
+    }
+
    #if JUCE_IOS || JUCE_ANDROID
-    // A phone or tablet: the app's window fills the screen and the panel scales to fit it (see resized()),
-    // however small that makes it, so nothing is cut off.
+    // A phone or tablet: the app's window fills the screen; resized() fits the panel to it (on a phone with the
+    // compact layout), so nothing is cut off.
     setResizable (false, false);
     setSize (RhythmicAcidPanel::panelWidth / 2, RhythmicAcidPanel::panelHeight / 2);
    #else
@@ -4364,15 +4380,97 @@ void RhythmicAcidEditor::paint (juce::Graphics& g)
 
 void RhythmicAcidEditor::resized()
 {
-    // As large as fits, keeping the panel's shape, in the middle (on a desktop the window keeps the shape itself).
     const float width = (float) RhythmicAcidPanel::panelWidth, height = (float) RhythmicAcidPanel::panelHeight;
-    const float scale = std::min ((float) getWidth() / width, (float) getHeight() / height);
-    panel.setTransform (juce::AffineTransform::scale (scale).translated (0.5f * ((float) getWidth() - width * scale),
-                                                                         0.5f * ((float) getHeight() - height * scale)));
-    panel.setBounds (0, 0, RhythmicAcidPanel::panelWidth, RhythmicAcidPanel::panelHeight);
-   #if ! (JUCE_IOS || JUCE_ANDROID)
-    processor.uiScale = scale;
+    auto area = getLocalBounds();
+   #if JUCE_IOS || JUCE_ANDROID
+    // Keep clear of a notch or rounded corners.
+    if (auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds()))
+        area = display->safeAreaInsets.subtractedFrom (area);
    #endif
+
+    // Whole, when that is big enough to touch; else the compact layout (a phone).
+    const float whole = std::min ((float) area.getWidth() / width, (float) area.getHeight() / height);
+    compact = compactAllowed && whole < 0.72f;
+    for (int i = 0; i < numSections; ++i)
+        sectionButtons[(size_t) i].setVisible (compact);
+    if (compact)
+    {
+        auto rail = area.removeFromRight (juce::jlimit (64, 96, area.getWidth() / 12)).reduced (6, 8);
+        const int gap = 8, h = (rail.getHeight() - gap * (numSections - 1)) / numSections;
+        for (int i = 0; i < numSections; ++i)
+        {
+            sectionButtons[(size_t) i].setBounds (rail.removeFromTop (h));
+            rail.removeFromTop (gap);
+        }
+    }
+    viewArea = area;
+    panel.setBounds (0, 0, RhythmicAcidPanel::panelWidth, RhythmicAcidPanel::panelHeight);
+    viewY = targetY = topRowOf (section);
+    placePanel();
+
+   #if ! (JUCE_IOS || JUCE_ANDROID)
+    if (! compact)
+        processor.uiScale = whole;
+   #endif
+}
+
+float RhythmicAcidEditor::topRowOf (int which) const noexcept
+{
+    // The panel's row at the top of the view for each part (panel coordinates), when it fills the width.
+    const float scale = (float) viewArea.getWidth() / (float) RhythmicAcidPanel::panelWidth;
+    const float shown = scale > 0.0f ? (float) viewArea.getHeight() / scale : 0.0f;
+    const float lowest = std::max (0.0f, (float) RhythmicAcidPanel::panelHeight - shown);
+    switch (which)
+    {
+        case sectionSteps: return juce::jlimit (0.0f, lowest, 250.0f);   // the channels, the sequencer and its page
+        case sectionPlay:  return lowest;                                // down to the strip for playing
+        case sectionTop:
+        default:           return 0.0f;                                  // the transport, the screen and the patterns
+    }
+}
+
+void RhythmicAcidEditor::placePanel()
+{
+    const float width = (float) RhythmicAcidPanel::panelWidth, height = (float) RhythmicAcidPanel::panelHeight;
+    const auto area = viewArea.toFloat();
+    if (! compact || section == sectionAll)
+    {
+        // As large as fits, keeping the panel's shape, in the middle (on a desktop the window keeps the shape itself).
+        viewScale = std::min (area.getWidth() / width, area.getHeight() / height);
+        panel.setTransform (juce::AffineTransform::scale (viewScale).translated (area.getX() + 0.5f * (area.getWidth() - width * viewScale),
+                                                                                 area.getY() + 0.5f * (area.getHeight() - height * viewScale)));
+        return;
+    }
+    viewScale = area.getWidth() / width;
+    panel.setTransform (juce::AffineTransform::scale (viewScale).translated (area.getX(), area.getY() - viewY * viewScale));
+}
+
+void RhythmicAcidEditor::showSection (int which, bool animate)
+{
+    section = juce::jlimit (0, numSections - 1, which);
+    for (int i = 0; i < numSections; ++i)
+        sectionButtons[(size_t) i].setToggleState (i == section, juce::dontSendNotification);
+    targetY = topRowOf (section);
+    if (! animate || section == sectionAll || ! compact)
+    {
+        viewY = targetY;
+        stopTimer();
+        placePanel();
+        return;
+    }
+    startTimerHz (60);
+}
+
+void RhythmicAcidEditor::timerCallback()
+{
+    // Glide to the part asked for.
+    viewY += (targetY - viewY) * 0.3f;
+    if (std::abs (targetY - viewY) < 0.5f)
+    {
+        viewY = targetY;
+        stopTimer();
+    }
+    placePanel();
 }
 
 } // namespace oap::ui

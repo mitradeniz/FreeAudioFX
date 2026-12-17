@@ -1281,8 +1281,22 @@ void testEditor()
     const auto desktopSize = editor->getBounds();
     editor->setSize (800, 360);
     const auto shown = view->getPanel().getBoundsInParent();
-    check (editor->getLocalBounds().contains (shown) && shown.getHeight() >= 355 && std::abs (shown.getCentreX() - 400) <= 2,
-           "on a phone-shaped screen the whole panel fits, centred");
+    check (editor->getLocalBounds().contains (shown) && shown.getHeight() >= 355 && std::abs (shown.getCentreX() - 400) <= 2 && ! view->isCompact(),
+           "on a phone-shaped screen the whole panel fits, centred (desktop builds keep the whole panel)");
+
+    // The compact layout (phones): the panel fills the width beside a rail; TOP, STEPS and PLAY move the view, ALL shows it whole.
+    view->setCompactLayoutAllowed (true);
+    editor->setSize (915, 412);
+    const auto top = view->getPanel().getBoundsInParent();
+    view->showSection (oap::ui::RhythmicAcidEditor::sectionPlay, false);
+    const auto play = view->getPanel().getBoundsInParent();
+    view->showSection (oap::ui::RhythmicAcidEditor::sectionAll, false);
+    const auto all = view->getPanel().getBoundsInParent();
+    check (view->isCompact() && top.getY() == 0 && top.getWidth() >= 820 && top.getRight() <= 915 - 60 && std::abs (play.getBottom() - 412) <= 1
+               && editor->getLocalBounds().contains (all) && all.getWidth() < top.getWidth(),
+           "on a phone the panel fills the width, the rail moves between its parts, ALL shows it whole");
+    view->showSection (oap::ui::RhythmicAcidEditor::sectionTop, false);
+    view->setCompactLayoutAllowed (false);
     editor->setBounds (desktopSize);
 
     rig.head.playing = false;

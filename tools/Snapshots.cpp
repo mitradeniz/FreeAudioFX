@@ -339,18 +339,19 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     save ("rhythmic-acid-arrange.png");
     view->getPanel().showView (0);
 
-    // The LED screen's four scenes (faces, kaleidoscope, waves and rings, the sun and the Eye of Ra), two by two.
+    // The LED screen's five scenes (faces, kaleidoscope, waves and rings, the sun and the Eye of Ra, the tunnel,
+    // and the tunnel a moment later), two by three.
     {
         const juce::Rectangle<int> led (28, 136, 270, 76);
         const int w = (int) std::lround (led.getWidth() * scale), h = (int) std::lround (led.getHeight() * scale);
         const int gap = (int) std::lround (8.0f * scale);
-        juce::Image strip (juce::Image::ARGB, 2 * w + gap, 2 * h + gap, true);
+        juce::Image strip (juce::Image::ARGB, 2 * w + gap, 3 * h + 2 * gap, true);
         {
             juce::Graphics g (strip);
             g.fillAll (juce::Colour (0xff111111));
-            for (int scene = 0; scene < 4; ++scene)
+            for (int scene = 0; scene < 6; ++scene)
             {
-                groovebox.setScreenMode (oap::groovebox::LedScene::faces + scene);
+                groovebox.setScreenMode (oap::groovebox::LedScene::faces + std::min (scene, 4));
                 play (40 + 13 * scene);
                 const auto shot = editor->createComponentSnapshot (led, true, scale);
                 g.drawImageAt (shot, (scene % 2) * (w + gap), (scene / 2) * (h + gap));
@@ -362,6 +363,33 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
         juce::FileOutputStream o (f);
         png.writeImageToStream (strip, o);
         std::printf ("wrote %s (%dx%d)\n", f.getFullPathName().toRawUTF8(), strip.getWidth(), strip.getHeight());
+    }
+
+    // The phone layout: a phone-sized window, the panel filling its width, TOP, STEPS and PLAY one under the other.
+    {
+        const auto desktop = editor->getBounds();
+        view->setCompactLayoutAllowed (true);
+        editor->setSize (915, 412);
+        const int w = (int) std::lround (915 * scale), h = (int) std::lround (412 * scale), gap = (int) std::lround (10.0f * scale);
+        juce::Image phones (juce::Image::ARGB, w, 3 * h + 2 * gap, true);
+        {
+            juce::Graphics g (phones);
+            g.fillAll (juce::Colour (0xff111111));
+            for (int section = 0; section < 3; ++section)
+            {
+                view->showSection (section, false);
+                play (12);
+                g.drawImageAt (editor->createComponentSnapshot (editor->getLocalBounds(), true, scale), 0, section * (h + gap));
+            }
+        }
+        view->showSection (oap::ui::RhythmicAcidEditor::sectionTop, false);
+        view->setCompactLayoutAllowed (false);
+        editor->setBounds (desktop);
+        const auto f = dir.getChildFile ("rhythmic-acid-phone.png");
+        f.deleteFile();
+        juce::FileOutputStream o (f);
+        png.writeImageToStream (phones, o);
+        std::printf ("wrote %s (%dx%d)\n", f.getFullPathName().toRawUTF8(), phones.getWidth(), phones.getHeight());
     }
 
     groovebox.editorBeingDeleted (editor.get());

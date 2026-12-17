@@ -232,7 +232,7 @@ private:
     // The LED screen in the transport: the picture (one pixel per dot) and the black around round dots
     groovebox::LedScene ledScene;
     juce::Image ledFrame, ledMask;
-    std::uint64_t ledKicks = 0, ledSnares = 0;   // the kicks' and snares' triggers counted so far
+    std::uint64_t ledKicks = 0, ledSnares = 0, ledHats = 0;   // the kicks', snares' and hats' triggers counted so far
 
     // Sequencer
     juce::TextButton lengthDown { "-" }, lengthUp { "+" }, speedDown { "<" }, speedUp { ">" }, clearButton { "CLEAR" },
@@ -340,10 +340,20 @@ private:
 
 //==============================================================================
 /** The plugin window: the panel, scaled to the window's size (drag the corner). */
-class RhythmicAcidEditor : public juce::AudioProcessorEditor
+class RhythmicAcidEditor : public juce::AudioProcessorEditor,
+                           private juce::Timer
 {
 public:
     explicit RhythmicAcidEditor (RhythmicAcidProcessor&);
+
+    /** On a phone the panel fills the screen's width (big enough to touch) and a rail of buttons on the right
+        moves the view between its parts; ALL shows the whole panel. Tablets and desktops show it whole. */
+    enum Section { sectionTop, sectionSteps, sectionPlay, sectionAll, numSections };
+    void showSection (int section, bool animate = true);
+    int getSection() const noexcept                 { return section; }
+    bool isCompact() const noexcept                 { return compact; }
+    /** The compact layout is used on iOS and Android; tests switch it on elsewhere. */
+    void setCompactLayoutAllowed (bool allowed)     { compactAllowed = allowed; resized(); }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -362,8 +372,23 @@ public:
     void showBottom (int tab)                       { panel.showBottom (tab); }
 
 private:
+    void timerCallback() override;
+    void placePanel();
+    float topRowOf (int which) const noexcept;
+
     RhythmicAcidProcessor& processor;
     RhythmicAcidPanel panel;
+
+    std::array<juce::TextButton, numSections> sectionButtons;
+   #if JUCE_IOS || JUCE_ANDROID
+    bool compactAllowed = true;
+   #else
+    bool compactAllowed = false;
+   #endif
+    bool compact = false;
+    int section = sectionTop;
+    juce::Rectangle<int> viewArea;     // where the panel shows (the editor without the rail and the notch)
+    float viewScale = 1.0f, viewY = 0.0f, targetY = 0.0f;   // the panel's scale, and its row at the top of the view
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RhythmicAcidEditor)
 };
