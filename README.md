@@ -68,6 +68,32 @@ Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driv
 - **Funny mode:** it listens to your guitar and answers: follows your key, chords and tempo, builds the song on how hard you play, echoes your phrases, always in key and in time.
 - **Mix and routing:** delay and reverb sends, sidechain ducking, an insert effect per channel, 13 outputs, MIDI out, MIDI clock and CV/gate.
 
+<details>
+<summary><b>▶️ Build and run just Rhythmic Acid</b></summary>
+<br>
+
+Already built the collection once (see the [quick start](#quick-start))? This gets the latest version and rebuilds only the groovebox: VST3, Audio Unit and the standalone app. On a Mac they are copied into your plug-in folders automatically.
+
+```bash
+cd FreeAudioFX
+git pull
+cmake --build build --target RhythmicAcid_All
+```
+
+Open the standalone app (macOS), then click **PLAY**:
+
+```bash
+open "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/Standalone/OAP Rhythmic Acid.app"
+```
+
+In **Ableton Live**: restart Live (or **Settings → Plug-Ins → Rescan**), drop **OAP Rhythmic Acid** on a **MIDI track** and press Live's play: the demo groove plays. Live doesn't list the Audio Unit? Check it with `auval -v aumu Rhac Oapl`.
+
+<sub>🪟 Windows: `cmake --build build --config Release --target RhythmicAcid_All`, then copy `build\plugins\RhythmicAcid\RhythmicAcid_artefacts\Release\VST3\OAP Rhythmic Acid.vst3` into `C:\Program Files\Common Files\VST3` as administrator. 🐧 Linux: the same `cmake --build` line, then `cp -r "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/VST3/OAP Rhythmic Acid.vst3" ~/.vst3/`.</sub>
+
+Then try what's new: **MIXER**, **SESSION** and **ARRANGE** in the header, **STYLE**, the arrow on a channel (or **+ ADD**) for a second acid, and **CHORDS** and **BUILD** in the FUNNY strip with your guitar on the sidechain. A checklist for each part is in the manual: [testing it in your DAW](docs/plugins/RhythmicAcid.md#testing-it-in-your-daw).
+
+</details>
+
 > [!NOTE]
 > Rhythmic Acid is still being tested in DAWs, so things can change. 📖 [Rhythmic Acid manual](docs/plugins/RhythmicAcid.md)
 
@@ -519,7 +545,7 @@ The idea is the same in every DAW. Here's Ableton Live as the example:
 - Drag the bottom-right corner to make the window bigger or smaller.
 - Try the [tone recipes](#tone-recipes) below as starting points.
 - Loop yourself: put the **OAP Looper** last on the track, after the amp, and [build a song in layers](#looping).
-- Make a beat: put **OAP Rhythmic Acid** on a MIDI track and press play ([manual](docs/plugins/RhythmicAcid.md)).
+- Make a beat: put **OAP Rhythmic Acid** on a MIDI track and press play; open **SESSION** to launch clips, **ARRANGE** to lay out a song, **MIXER** to mix ([manual](docs/plugins/RhythmicAcid.md)).
 
 ---
 
@@ -749,7 +775,7 @@ flowchart LR
 - **Low latency:** 6 samples for the amps, up to about 1 ms for the oversampled drive pedals, always reported to your DAW for compensation.
 - **Light on the CPU** (one core at 48 kHz, measured on an x86 machine): amps 1.5-5 %, effect amps 2-8 %, pedals 0.05-3.5 %.
 - **A looper that never makes the audio wait:** the loop's memory is prepared ahead of the recording by another thread, undo copies only what an overdub touches, and saving, loading and resizing the loop talk to the audio thread without locks.
-- **Tested:** about 1,900 automated checks. DSP: stability at 44.1-192 kHz with random automation, silence, aliasing, levels, impulse responses, every effect amp knob. Looper: sample-exact playback, undo, tempo sync, the auto loop and the rhythms, and other threads working on the loop while audio runs (also under thread and memory sanitizers). Rhythmic Acid: notes on the exact sample at any buffer size, every machine, the mix, live recording, the timing help, repeats, the looper, MIDI and clock. Plugin layer: the Looper's and Rhythmic Acid's session state, audio files, host tempo, MIDI and mapped switches. And every plugin passes [pluginval](https://github.com/Tracktion/pluginval) at its strictest level.
+- **Tested:** about 2,000 automated checks. DSP: stability at 44.1-192 kHz with random automation, silence, aliasing, levels, impulse responses, every effect amp knob. Looper: sample-exact playback, undo, tempo sync, the auto loop and the rhythms, and other threads working on the loop while audio runs (also under thread and memory sanitizers). Rhythmic Acid: notes on the exact sample at any buffer size, every machine, any instrument on any channel, clips and the arrangement, the mix and its meters, live recording, the timing help, repeats, the looper, chords and the song building up with funny mode, MIDI and clock. Plugin layer: the Looper's and Rhythmic Acid's session state, audio files, host tempo, MIDI and mapped switches. And every plugin passes [pluginval](https://github.com/Tracktion/pluginval) at its strictest level.
 
 Want to dig deeper? 📚 [Plugin manuals](docs/plugins/) · [Using the plugins in your DAW](docs/DAWS.md) · [Building on every platform](docs/BUILDING.md) · [Developer guide](docs/DEVELOPMENT.md)
 
@@ -796,7 +822,7 @@ Python is used only for side jobs such as generating the README artwork, never i
 - [x] 21 effect amps.
 - [x] Artwork for every amp, with ornaments around the controls.
 - [x] Looper: overdub with undo, tempo sync, and loops saved with the project.
-- [x] Rhythmic Acid, a groovebox: sequencer, 11 sound machines, sampler, mix, live playing, looping, timing help, funny mode, MIDI clock and CV (in development, DAW testing next).
+- [x] Rhythmic Acid, a groovebox: sequencer, 11 instruments on 12 channels, sampler, mixer, session clips and arrangement, styles, live playing, looping, timing help, funny mode (key, chords, building the song), MIDI clock and CV (in development, DAW testing next).
 - [ ] Hands-on testing in Ableton Live (incl. Lite), Logic Pro, GarageBand, REAPER, FL Studio, Cubase, Studio One and Bitwig on macOS and Windows, and REAPER/Bitwig/Ardour on Linux.
 - [ ] Presets and an input level meter.
 - [ ] Pro Tools (AAX) and CLAP builds.

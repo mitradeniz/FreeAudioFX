@@ -662,6 +662,24 @@ the DAW.
     (and CLOCK OUT off) and check that the tempo shows. With a DC-coupled
     interface, choose a channel under **CV** and send the *Channel 12* output
     to your modular.
+12. **Instruments.** Click the arrow on channel 12's tile (**+ ADD**) and
+    choose ACID: ACID 1 and ACID 2 should both play their own tracks. Change
+    another channel's instrument and empty one.
+13. **Styles.** Choose **STYLE > Sounds and a starter pattern** for a few
+    styles and listen; check that nothing you made was overwritten.
+14. **Mixer.** Open **MIXER**: move faders, pans and sends, mute and solo,
+    and watch the meters; compare with SOUND > FX. Esc goes back.
+15. **Session.** Open **SESSION** with the transport running: launch a clip
+    from another row on one channel, a whole row, then STOP and STOP ALL.
+    Every change should land on the next pattern change.
+16. **Arrangement.** Open **ARRANGE**, paint a few bars (or **FROM SONG**),
+    switch on **ARRANGEMENT MODE** and play from the DAW's bar 1; move the
+    DAW's playhead and check that it follows.
+17. **Funny mode 2.** With your guitar on the sidechain and FUNNY MODE on,
+    switch on **CHORDS** and strum a few chords: the bass and pad should
+    follow on the next beat. Switch on **BUILD**, play steadily for a few
+    bars, then harder (a bar of build-up, then RAVE and SCI-FI come in),
+    then softly (it calms down).
 
 | DAW | A track for one output | Sidechain | MIDI out |
 | --- | --- | --- | --- |
