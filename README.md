@@ -54,10 +54,10 @@ Every plugin is separate, so you can mix them freely: pedals into an amp, the Lo
 #### OAP Rhythmic Acid: a groovebox for acid, rave and sci-fi
 
 <p align="center">
-  <img src="docs/assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid: eyes in the corners, PLAY, REC and LOOP, a screen with the state of everything, the patterns, twelve channels, the step sequencer, a page of knobs and the keyboard">
+  <img src="docs/assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid, a matte black panel: eyes in the corners, the Eye of Ra by the name, PLAY, REC and LOOP, a screen with the state of everything, the patterns, twelve channels, the step sequencer, a page of knobs and the keyboard">
 </p>
 
-Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driven by a step sequencer. Put it on a MIDI track, press play, and start turning knobs. A small screen shows what is going on, and two pairs of eyes in the corners keep an eye on you.
+Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driven by a step sequencer. Put it on a MIDI track, press play, and start turning knobs. A small screen shows what is going on, two pairs of eyes in the corners keep an eye on you, and the Eye of Ra watches over the matte black case.
 
 - **12 channels, 11 instruments:** kick, snare, hats, perc, acid, bass, pad, sampler, RAVE (hoover, stabs, piano, organ), SCI-FI (ring mod, lasers) and SPACE (brass, strings, choir, vocoder). Any channel can play any of them: add a second acid line next to the first.
 - **A sequencer for live playing:** parameter locks per step, trig conditions and fills, scenes with a crossfader, song mode, stutter and tape stop.
