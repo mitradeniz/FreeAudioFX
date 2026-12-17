@@ -14,3 +14,4 @@ void runFunnyTests();     // FunnyTests.cpp
 void runPerformTests();   // PerformTests.cpp
 void runExternalTests();  // ExternalTests.cpp
 void runStylesTests();    // StylesTests.cpp
+void runVisualsTests();   // VisualsTests.cpp

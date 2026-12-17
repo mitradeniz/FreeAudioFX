@@ -34,6 +34,7 @@ add_library(oap_fx STATIC
     groovebox/Live.cpp
     groovebox/Listen.cpp
     groovebox/GrooveboxEngine.cpp
+    groovebox/Visuals.cpp
     fx/Effect.cpp
     fx/Registry.cpp
     fx/DriveEffects.cpp
