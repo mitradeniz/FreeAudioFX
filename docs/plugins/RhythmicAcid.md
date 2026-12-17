@@ -288,7 +288,9 @@ dot.
 - **Click an empty cell**, or the channel's **STOP**, to stop the channel at
   the next change; **STOP ALL** stops every channel.
 - **A row's button** (right) plays the whole row: it chooses that pattern,
-  and every channel follows the pattern again.
+  and every channel follows the pattern again. Clicking a pattern in the
+  panel (or its key) does the same, so it always brings every channel back.
+  While every channel is stopped the screen says **ALL STOPPED**.
 - The playing clip is lit, with a triangle and how far its track has got;
   a clip waiting for its turn blinks. Right-click a clip to play, stop or
   clear it. Clips are edited as usual, in the panel, by choosing their
@@ -315,7 +317,9 @@ dot.
   DAW's bar 1, so it follows the playhead), and every channel plays what
   the arrangement has in that bar, changing on the bar line. It goes before
   song mode, the session grid and the Pattern parameter. A white line shows
-  where it plays.
+  where it plays, and the screen shows **ARRANGE**. With nothing arranged
+  yet it changes nothing (the screen says **ARRANGE EMPTY**): the channels
+  play the pattern as usual.
 - The arrangement is saved with the project, and Arrangement Mode is a
   parameter that can be automated.
 
@@ -562,7 +566,9 @@ Three ways to loop, all in the **LOOP** strip and on keys:
   again from its beginning, on the bar line, when the clock starts. While
   a loop of the mix plays, the pattern rests (**REPLACES PATTERN**, on by
   default), so the groove is never heard twice; you can still play live
-  over it. Switch it off to play the pattern along with the loop (after
+  over it, and the screen's loop sign reads **ONLY**. A loop that caught
+  nothing but silence (recorded with the DAW stopped, say) never silences
+  the pattern. Switch it off to play the pattern along with the loop (after
   choosing another pattern, say).
 - **Repeat** (hold **REPEAT BEAT**, **REPEAT 1/2** or **REPEAT BAR**, or
   **Ö**, **Ç**, **.**): the last beat, half bar or bar of the main mix plays
@@ -621,6 +627,11 @@ Live (C3 = MIDI note 60); some DAWs call that note C4.
 With the panel clicked, the **computer keyboard** plays the selected channel
 (see [The key map](#the-key-map)). Shortcuts with Cmd or Ctrl are left to
 the DAW.
+
+Nothing is left hanging: a key ends every note it started (a hard hit's
+key-up also ends its pad note), keys still held when the panel loses the
+keyboard (you click another window) are let go, and MIDI **All Notes Off**
+or **All Sound Off** from the DAW or a controller ends every note at once.
 
 ## Testing it in your DAW
 
