@@ -59,11 +59,12 @@ public:
     {
         mixDelayType, mixDelayTime, mixDelayFeedback, mixDelayTone, mixReverbType, mixReverbDecay, mixReverbTone,
         mixDuckRelease, mixCompressor, mixLimiter, mixInputLevel, mixInputPan, mixInputDelay, mixInputReverb, mixInputDuck,
-        numMixParams
+        mixTightLow, numMixParams
     };
     static constexpr std::array<const char*, numMixParams> mixIds {
         "delay_type", "delay_time", "delay_feedback", "delay_tone", "reverb_type", "reverb_decay", "reverb_tone",
-        "duck_release", "compressor", "limiter", "input_level", "input_pan", "input_delay", "input_reverb", "input_duck"
+        "duck_release", "compressor", "limiter", "input_level", "input_pan", "input_delay", "input_reverb", "input_duck",
+        "tight_low"
     };
     /** The outside gear's parameters (phase 11). */
     static constexpr std::array<const char*, 6> externalIds { "midi_out", "midi_thru", "clock_out", "clock_in", "cv_channel", "cv_scale" };

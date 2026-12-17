@@ -284,6 +284,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
             juce::AudioParameterFloatAttributes().withLabel ("ms").withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v)) + " ms"; })));
         mix->addChild (percent ("compressor", "Compressor", 100.0f * d.compressor));
         mix->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "limiter", 4 }, "Limiter", d.limiter));
+        mix->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "tight_low", 19 }, "Tight Low", true));
         mix->addChild (std::make_unique<juce::AudioParameterFloat> (
             juce::ParameterID { "input_level", 4 }, "Input Level", levelRange(), -60.0f,
             juce::AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction (decibelText)));
@@ -822,6 +823,7 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
     m.duckRelease = mix (mixDuckRelease) / 1000.0f;
     m.compressor = mix (mixCompressor) / 100.0f;
     m.limiter = mix (mixLimiter) > 0.5f;
+    m.tightLow = mix (mixTightLow) > 0.5f;
     m.inputLevel = gainOf (mix (mixInputLevel));
     m.inputPan = mix (mixInputPan) / 100.0f;
     m.inputDelay = mix (mixInputDelay) / 100.0f;

@@ -155,8 +155,12 @@ void testLayout()
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
     for (const auto* id : RhythmicAcidProcessor::loopIds)
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 430,
-           "430 parameters: 26 sound settings, mute, output, solo, outside-only and instrument for 12 channels, master, tempo, pattern, 15 for the mix, 5 for playing live, 9 for funny mode, 13 for performing, 6 for outside gear, 7 for looping");
+    check (allThere && p.getParameters().processor.getParameters().size() == 431,
+           "431 parameters: 26 sound settings, mute, output, solo, outside-only and instrument for 12 channels, master, tempo, pattern, 16 for the mix, 5 for playing live, 9 for funny mode, 13 for performing, 6 for outside gear, 7 for looping");
+    check (p.getParameters().getParameter ("tight_low")->getValue() > 0.5f
+               && p.getParameters().getParameter (RhythmicAcidProcessor::paramId (0, oap::groovebox::paramModel))->getCurrentValueAsText() == "Classic"
+               && p.getParameters().getParameter (RhythmicAcidProcessor::paramId (5, oap::groovebox::paramModel))->getCurrentValueAsText() == "Saw",
+           "tight lows are on from the start; the kick and the bass have models (Classic, Saw)");
 
     // The mix's defaults reach the engine as its own defaults.
     {

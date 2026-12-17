@@ -618,6 +618,11 @@ public:
         limiterAttachment = std::make_unique<ButtonAttachment> (state, "limiter", limiterButton);
         panel.controlParameters[&limiterButton] = "limiter";
         addAndMakeVisible (limiterButton);
+        styleButton (tightLowButton, lime);
+        tightLowButton.setTooltip ("Cuts what is below 28 Hz and makes the bass below 110 Hz mono: tighter lows on a big sound system");
+        tightLowAttachment = std::make_unique<ButtonAttachment> (state, "tight_low", tightLowButton);
+        panel.controlParameters[&tightLowButton] = "tight_low";
+        addAndMakeVisible (tightLowButton);
         styleButton (closeButton, text, false);
         closeButton.onClick = [this] { panel.showView (0); };
         addAndMakeVisible (closeButton);
@@ -644,6 +649,7 @@ public:
             s.output.setBounds (c.getX() + 5, 790, 69, 22);
         }
         limiterButton.setBounds (columnBounds (masterColumn).getX() + 5, 172, 69, 26);
+        tightLowButton.setBounds (columnBounds (masterColumn).getX() + 5, 292, 69, 26);
     }
 
     /** Takes the meters' levels and shows which channels play what (the panel's timer calls it). */
@@ -859,8 +865,8 @@ private:
 
     RhythmicAcidPanel& panel;
     std::array<Strip, numColumns> strips;
-    juce::TextButton limiterButton { "LIMITER" }, closeButton { "CLOSE" };
-    std::unique_ptr<ButtonAttachment> limiterAttachment;
+    juce::TextButton limiterButton { "LIMITER" }, tightLowButton { "TIGHT LOW" }, closeButton { "CLOSE" };
+    std::unique_ptr<ButtonAttachment> limiterAttachment, tightLowAttachment;
     Roles shownRoles {};
 };
 
