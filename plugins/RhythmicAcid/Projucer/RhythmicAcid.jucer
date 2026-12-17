@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- Rhythmic Acid as a standalone app for Android, where JUCE's CMake API does not
+     reach. Open it in the Projucer (or run "Projucer --resave RhythmicAcid.jucer")
+     to write Builds/Android, then open that folder in Android Studio. The JUCE
+     modules come from the CMake build's copy (build/_deps/juce-src), so build the
+     collection with CMake once first. -->
+<JUCERPROJECT id="OapRhAc1" name="OAP Rhythmic Acid" projectType="audioplug" useAppConfig="0"
+              addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" version="0.1.0"
+              companyName="Open Audio Plugins" bundleIdentifier="org.openaudioplugins.RhythmicAcid"
+              pluginFormats="buildStandalone" pluginName="OAP Rhythmic Acid"
+              pluginDesc="Acid and rave groovebox: sequencer, drum and synth machines, sampler"
+              pluginManufacturer="Open Audio Plugins" pluginManufacturerCode="Oapl" pluginCode="Rhac"
+              pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn,pluginProducesMidiOut,pluginEditorRequiresKeys"
+              cppLanguageStandard="17" displaySplashScreen="0">
+  <MAINGROUP id="oapmain" name="OAP Rhythmic Acid">
+    <GROUP id="oapf0001" name="Plugin">
+      <FILE id="oapf0002" name="RhythmicAcidPlugin.cpp" compile="1" resource="0" file="../RhythmicAcidPlugin.cpp"/>
+      <FILE id="oapf0003" name="RhythmicAcidProcessor.cpp" compile="1" resource="0" file="../../../shared/plugin/RhythmicAcidProcessor.cpp"/>
+      <FILE id="oapf0004" name="RhythmicAcidProcessor.h" compile="0" resource="0" file="../../../shared/plugin/RhythmicAcidProcessor.h"/>
+      <FILE id="oapf0005" name="KeyMap.cpp" compile="1" resource="0" file="../../../shared/plugin/KeyMap.cpp"/>
+      <FILE id="oapf0006" name="KeyMap.h" compile="0" resource="0" file="../../../shared/plugin/KeyMap.h"/>
+      <FILE id="oapf0007" name="RhythmicAcidEditor.cpp" compile="1" resource="0" file="../../../shared/ui/RhythmicAcidEditor.cpp"/>
+      <FILE id="oapf0008" name="RhythmicAcidEditor.h" compile="0" resource="0" file="../../../shared/ui/RhythmicAcidEditor.h"/>
+    </GROUP>
+    <GROUP id="oapf0009" name="Groovebox">
+      <FILE id="oapf0010" name="Channels.cpp" compile="1" resource="0" file="../../../shared/groovebox/Channels.cpp"/>
+      <FILE id="oapf0011" name="Channels.h" compile="0" resource="0" file="../../../shared/groovebox/Channels.h"/>
+      <FILE id="oapf0012" name="GrooveboxEngine.cpp" compile="1" resource="0" file="../../../shared/groovebox/GrooveboxEngine.cpp"/>
+      <FILE id="oapf0013" name="GrooveboxEngine.h" compile="0" resource="0" file="../../../shared/groovebox/GrooveboxEngine.h"/>
+      <FILE id="oapf0014" name="Listen.cpp" compile="1" resource="0" file="../../../shared/groovebox/Listen.cpp"/>
+      <FILE id="oapf0015" name="Listen.h" compile="0" resource="0" file="../../../shared/groovebox/Listen.h"/>
+      <FILE id="oapf0016" name="Live.cpp" compile="1" resource="0" file="../../../shared/groovebox/Live.cpp"/>
+      <FILE id="oapf0017" name="Live.h" compile="0" resource="0" file="../../../shared/groovebox/Live.h"/>
+      <FILE id="oapf0018" name="Machines.cpp" compile="1" resource="0" file="../../../shared/groovebox/Machines.cpp"/>
+      <FILE id="oapf0019" name="Machines.h" compile="0" resource="0" file="../../../shared/groovebox/Machines.h"/>
+      <FILE id="oapf0020" name="Mix.cpp" compile="1" resource="0" file="../../../shared/groovebox/Mix.cpp"/>
+      <FILE id="oapf0021" name="Mix.h" compile="0" resource="0" file="../../../shared/groovebox/Mix.h"/>
+      <FILE id="oapf0022" name="Pattern.cpp" compile="1" resource="0" file="../../../shared/groovebox/Pattern.cpp"/>
+      <FILE id="oapf0023" name="Pattern.h" compile="0" resource="0" file="../../../shared/groovebox/Pattern.h"/>
+      <FILE id="oapf0024" name="Sampler.cpp" compile="1" resource="0" file="../../../shared/groovebox/Sampler.cpp"/>
+      <FILE id="oapf0025" name="Sampler.h" compile="0" resource="0" file="../../../shared/groovebox/Sampler.h"/>
+      <FILE id="oapf0026" name="Sequencer.cpp" compile="1" resource="0" file="../../../shared/groovebox/Sequencer.cpp"/>
+      <FILE id="oapf0027" name="Sequencer.h" compile="0" resource="0" file="../../../shared/groovebox/Sequencer.h"/>
+      <FILE id="oapf0028" name="Styles.cpp" compile="1" resource="0" file="../../../shared/groovebox/Styles.cpp"/>
+      <FILE id="oapf0029" name="Styles.h" compile="0" resource="0" file="../../../shared/groovebox/Styles.h"/>
+      <FILE id="oapf0030" name="SynthDsp.h" compile="0" resource="0" file="../../../shared/groovebox/SynthDsp.h"/>
+      <FILE id="oapf0031" name="Visuals.cpp" compile="1" resource="0" file="../../../shared/groovebox/Visuals.cpp"/>
+      <FILE id="oapf0032" name="Visuals.h" compile="0" resource="0" file="../../../shared/groovebox/Visuals.h"/>
+    </GROUP>
+    <GROUP id="oapf0033" name="Looper">
+      <FILE id="oapf0034" name="LoopUtils.h" compile="0" resource="0" file="../../../shared/looper/LoopUtils.h"/>
+      <FILE id="oapf0035" name="LooperEngine.cpp" compile="1" resource="0" file="../../../shared/looper/LooperEngine.cpp"/>
+      <FILE id="oapf0036" name="LooperEngine.h" compile="0" resource="0" file="../../../shared/looper/LooperEngine.h"/>
+      <FILE id="oapf0037" name="Rhythm.cpp" compile="1" resource="0" file="../../../shared/looper/Rhythm.cpp"/>
+      <FILE id="oapf0038" name="Rhythm.h" compile="0" resource="0" file="../../../shared/looper/Rhythm.h"/>
+    </GROUP>
+    <GROUP id="oapf0039" name="Effects">
+      <FILE id="oapf0040" name="DriveEffects.cpp" compile="1" resource="0" file="../../../shared/fx/DriveEffects.cpp"/>
+      <FILE id="oapf0041" name="Effect.cpp" compile="1" resource="0" file="../../../shared/fx/Effect.cpp"/>
+      <FILE id="oapf0042" name="Effect.h" compile="0" resource="0" file="../../../shared/fx/Effect.h"/>
+      <FILE id="oapf0043" name="FilterPitchEffects.cpp" compile="1" resource="0" file="../../../shared/fx/FilterPitchEffects.cpp"/>
+      <FILE id="oapf0044" name="FxDsp.h" compile="0" resource="0" file="../../../shared/fx/FxDsp.h"/>
+      <FILE id="oapf0045" name="FxEngines.h" compile="0" resource="0" file="../../../shared/fx/FxEngines.h"/>
+      <FILE id="oapf0046" name="ModulationEffects.cpp" compile="1" resource="0" file="../../../shared/fx/ModulationEffects.cpp"/>
+      <FILE id="oapf0047" name="Registry.cpp" compile="1" resource="0" file="../../../shared/fx/Registry.cpp"/>
+      <FILE id="oapf0048" name="Registry.h" compile="0" resource="0" file="../../../shared/fx/Registry.h"/>
+      <FILE id="oapf0049" name="TimeEffects.cpp" compile="1" resource="0" file="../../../shared/fx/TimeEffects.cpp"/>
+    </GROUP>
+  </MAINGROUP>
+  <JUCEOPTIONS JUCE_WEB_BROWSER="0" JUCE_USE_CURL="0" JUCE_VST3_CAN_REPLACE_VST2="0" JUCE_USE_ANDROID_OBOE="1"/>
+  <EXPORTFORMATS>
+    <ANDROIDSTUDIO targetFolder="Builds/Android" androidScreenOrientation="landscape" microphonePermissionNeeded="1" androidMinimumSDK="24"
+                   androidCustomAppBuildGradleContent="    // Signed with Android Studio&#x27;s own debug key (it makes one when there is none yet).&#10;    buildTypes {&#10;        debug { signingConfig = signingConfigs.debug }&#10;        release { signingConfig = signingConfigs.debug }&#10;    }">
+      <CONFIGURATIONS>
+        <CONFIGURATION isDebug="1" name="Debug" optimisation="3" headerPath="../../../../../shared" androidArchitectures="arm64-v8a"/>
+        <CONFIGURATION isDebug="0" name="Release" optimisation="3" headerPath="../../../../../shared" androidArchitectures="arm64-v8a armeabi-v7a"/>
+      </CONFIGURATIONS>
+      <MODULEPATHS>
+        <MODULEPATH id="juce_audio_basics" path="../../../build/_deps/juce-src/modules"/>
+        <MODULEPATH id="juce_audio_devices" path="../../../build/_deps/juce-src/modules"/>
+        <MODULEPATH id="juce_audio_formats" path="../../../build/_deps/juce-src/modules"/>
+        <MODULEPATH id="juce_audio_plugin_client" path="../../../build/_deps/juce-src/modules"/>
+        <MODULEPATH id="juce_audio_processors" path="../../../build/_deps/juce-src/modules"/>
+        <MODULEPATH id="juce_audio_processors_headless" path="../../../build/_deps/juce-src/modules"/>
+        <MODULEPATH id="juce_audio_utils" path="../../../build/_deps/juce-src/modules"/>
+        <MODULEPATH id="juce_core" path="../../../build/_deps/juce-src/modules"/>
+        <MODULEPATH id="juce_data_structures" path="../../../build/_deps/juce-src/modules"/>
+        <MODULEPATH id="juce_dsp" path="../../../build/_deps/juce-src/modules"/>
+        <MODULEPATH id="juce_events" path="../../../build/_deps/juce-src/modules"/>
+        <MODULEPATH id="juce_graphics" path="../../../build/_deps/juce-src/modules"/>
+        <MODULEPATH id="juce_gui_basics" path="../../../build/_deps/juce-src/modules"/>
+        <MODULEPATH id="juce_gui_extra" path="../../../build/_deps/juce-src/modules"/>
+      </MODULEPATHS>
+    </ANDROIDSTUDIO>
+  </EXPORTFORMATS>
+  <MODULES>
+    <MODULE id="juce_audio_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_devices" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_formats" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_plugin_client" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_processors" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_processors_headless" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_audio_utils" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_core" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_data_structures" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_dsp" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_events" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_graphics" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_gui_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+    <MODULE id="juce_gui_extra" showAllCode="1" useLocalCopy="0" useGlobalPath="0"/>
+  </MODULES>
+</JUCERPROJECT>

@@ -7,6 +7,13 @@ out/
 # Demo renders from the test runner
 demos/
 
+# Rhythmic Acid for Android: what the Projucer writes for this machine only, and Gradle's work
+plugins/RhythmicAcid/Projucer/Builds/LinuxMakefile/
+plugins/RhythmicAcid/Projucer/Builds/Android/local.properties
+plugins/RhythmicAcid/Projucer/*.check.jucer
+.gradle/
+.cxx/
+
 # Files saved by the Claude desktop app
 Claude outputs/
 
