@@ -58,6 +58,7 @@ struct SeqRig
     int requested = 0;
     bool running = true, arrange = false;
     ClipRequests clips {};
+    std::uint32_t arrangeJump = 0;
     double bpm = 120.0, offsetBeats = 0.0;
     std::int64_t now = 0;
     std::vector<SeqEvent> events;   // sampleOffset holds the absolute sample
@@ -69,7 +70,7 @@ struct SeqRig
         {
             const int n = (int) std::min<std::int64_t> (blockSize(), samples);
             const double beat = offsetBeats + (double) now / rate * bpm / 60.0;
-            const int count = seq.process (*bank, requested, running, beat, bpm, n, block.data(), (int) block.size(), false, &clips, arrange);
+            const int count = seq.process (*bank, requested, running, beat, bpm, n, block.data(), (int) block.size(), false, &clips, arrange, arrangeJump);
             for (int i = 0; i < count; ++i)
             {
                 auto e = block[(size_t) i];
@@ -544,6 +545,60 @@ void testClips()
         check (rig.notes (4) == Notes { { bar + 2 * stepSamples, 69 }, { 2 * bar + 2 * stepSamples, 69 }, { 3 * bar, 57 } },
                "a channel changes pattern on the bar line");
         check (rig.notes (5) == Notes { { bar, 40 }, { 2 * bar, 43 } }, "a two-bar clip placed on bar 2 starts from its own beginning");
+    }
+
+    // The arrangement keeps its own place: it starts at its marker whatever bar the clock starts on, loops
+    // from the marker, jumps on the next bar line, and a longer arrangement does not move where it is.
+    {
+        const auto arranged = [] (SeqRig& rig)
+        {
+            rig.arrange = true;
+            for (int b = 0; b < 8; ++b)
+                trig (*rig.bank, b, 0, 0, 40 + b);   // A0b's kick plays note 40 + b
+            auto& a = rig.bank->arrangement;
+            a.length = 4;
+            for (int b = 0; b < 8; ++b)
+                a.cells[0][(size_t) b] = (std::int8_t) b;
+        };
+        const auto notesOf = [] (const SeqRig& rig)
+        {
+            std::vector<int> v;
+            for (const auto& [at, note] : rig.notes (0))
+                v.push_back (note);
+            return v;
+        };
+
+        SeqRig marked;
+        arranged (marked);
+        marked.bank->arrangement.start = 2;
+        marked.run (5 * bar);
+        check (notesOf (marked) == std::vector<int> { 42, 43, 42, 43, 42 }, "it starts at its marker, and loops from the marker to its end");
+
+        SeqRig late;
+        arranged (late);
+        late.offsetBeats = 32.0;   // the DAW starts on its bar 9
+        late.run (3 * bar);
+        check (notesOf (late) == std::vector<int> { 40, 41, 42 } && std::abs (late.seq.getArrangePosition() - 3.0) < 0.01,
+               "the DAW starting on bar 9 starts the arrangement on its bar 1 (and the position says bar 4 next)");
+
+        SeqRig jump;
+        arranged (jump);
+        jump.run (bar + bar / 2);
+        jump.arrangeJump = Sequencer::arrangeJump (3, 1);
+        jump.run (4 * bar - jump.now);
+        check (notesOf (jump) == std::vector<int> { 40, 41, 43, 40 }, "a jump lands on the next bar line, and goes on from there (round to the marker)");
+
+        SeqRig longer;
+        arranged (longer);
+        longer.run (2 * bar + bar / 2);
+        longer.bank->arrangement.length = 8;
+        longer.run (6 * bar - longer.now);
+        check (notesOf (longer) == std::vector<int> { 40, 41, 42, 43, 44, 45 }, "making it longer does not move where it plays");
+
+        Bank loaded;
+        marked.bank->arrangement.start = 3;
+        const auto data = serialise (*marked.bank);
+        check (deserialise (data.data(), data.size(), loaded) && loaded.arrangement.start == 3, "the marker is saved with the bank");
     }
 
     // Arrangement mode with nothing arranged leaves every channel to the pattern.

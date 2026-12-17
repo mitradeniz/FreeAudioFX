@@ -110,6 +110,7 @@ void Arrangement::clear() noexcept
     for (auto& row : cells)
         row.fill (-1);
     length = 0;
+    start = 0;
 }
 
 int Arrangement::at (int channel, int bar) const noexcept
@@ -442,7 +443,7 @@ std::unique_ptr<Bank> makeDefaultBank()
 namespace
 {
 constexpr std::uint8_t magic[4] = { 'R', 'A', 'P', 'B' };
-constexpr std::uint8_t formatVersion = 3;   // 2: trig conditions, scenes and the song; 3: the arrangement
+constexpr std::uint8_t formatVersion = 4;   // 2: trig conditions, scenes and the song; 3: the arrangement; 4: its start
 
 struct Writer
 {
@@ -536,6 +537,7 @@ std::vector<std::uint8_t> serialise (const Bank& bank)
     for (const auto& row : a.cells)
         for (int b = 0; b < a.length; ++b)
             w.u8 (row[(size_t) b] + 1);
+    w.u8 (a.start);
     return out;
 }
 
@@ -637,6 +639,8 @@ bool deserialise (const std::uint8_t* data, std::size_t size, Bank& out)
                 if (c < maxChannels && b < maxArrangeBars)
                     a.cells[(size_t) c][(size_t) b] = (std::int8_t) (v >= 0 && v < numPatterns ? v : -1);
             }
+        if (version >= 4 && r.ok)
+            a.start = (std::uint8_t) std::clamp (r.u8(), 0, maxArrangeBars - 1);
     }
 
     if (! r.ok)

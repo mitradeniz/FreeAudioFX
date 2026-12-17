@@ -103,20 +103,36 @@ int Sequencer::getChannelQueued (int channel) const noexcept
     return channel >= 0 && channel < maxChannels ? channelQueued[(size_t) channel].load (std::memory_order_relaxed) : clipNone;
 }
 
+int Sequencer::arrangeBarAt (const Bank& bank, double beat, double* barBeat) const noexcept
+{
+    // Bars since the anchor, from the anchor's bar; past the end, round again from the marker.
+    const auto& a = bank.arrangement;
+    const int length = std::min ((int) a.length, maxArrangeBars);
+    if (length <= 0)
+        return -1;
+    const auto k = std::max<std::int64_t> (0, (std::int64_t) std::floor ((beat - arrangeAnchorBeat) / 4.0 + 1.0e-9));
+    if (barBeat != nullptr)
+        *barBeat = arrangeAnchorBeat + 4.0 * (double) k;
+    const auto p = (std::int64_t) std::clamp (arrangeAnchorBar, 0, length - 1) + k;
+    if (p < length)
+        return (int) p;
+    const int loopStart = a.startBar();
+    return loopStart + (int) ((p - length) % (length - loopStart));
+}
+
 void Sequencer::arrangeAt (const Bank& bank, double beat) noexcept
 {
     const auto& a = bank.arrangement;
-    const auto bar = (std::int64_t) std::floor (beat / 4.0 + 1.0e-9);
+    double barBeat = 0.0;
+    const int bar = arrangeBarAt (bank, beat, &barBeat);
     for (int c = 0; c < maxChannels; ++c)
     {
         auto& s = arranged[(size_t) c];
         s = { clipStop, 0.0, 0 };
-        if (a.length == 0)
+        if (bar < 0)
             continue;
-        const auto length = (std::int64_t) std::min ((int) a.length, maxArrangeBars);
-        const int inLoop = (int) (((bar % length) + length) % length);
-        if (const int pattern = a.at (c, inLoop); pattern >= 0)
-            s = { pattern, (double) (bar - (inLoop - a.runStart (c, inLoop))) * 4.0, 0 };
+        if (const int pattern = a.at (c, bar); pattern >= 0)
+            s = { pattern, barBeat - 4.0 * (bar - a.runStart (c, bar)), 0 };
     }
 }
 
@@ -268,7 +284,8 @@ void Sequencer::playTrack (const Pattern& p, int patternIndex, int c, double ori
 }
 
 int Sequencer::process (const Bank& bank, int requestedPattern, bool running, double startBeat, double bpm,
-                        int numSamples, SeqEvent* events, int maxEvents, bool fill, const ClipRequests* clips, bool arrange) noexcept
+                        int numSamples, SeqEvent* events, int maxEvents, bool fill, const ClipRequests* clips, bool arrange,
+                        std::uint32_t arrangeJump) noexcept
 {
     static const ClipRequests following {};
     const auto& requests = clips != nullptr ? *clips : following;
@@ -289,6 +306,13 @@ int Sequencer::process (const Bank& bank, int requestedPattern, bool running, do
     fillNow = fill;
     arrange = arrange && bank.arrangement.length > 0;   // (an empty arrangement leaves the channels to the pattern)
     arranging = arrange;
+    const bool jumpAsked = (arrangeJump >> 8) != arrangeJumpSeen;
+    const int jumpBar = (int) (arrangeJump & 0x7f);
+    const auto anchor = [this, &bank] (double beat, int bar)   // the arrangement's bar `bar` starts on the bar line at `beat`
+    {
+        arrangeAnchorBeat = std::floor (beat / 4.0 + 1.0e-9) * 4.0;
+        arrangeAnchorBar = std::clamp (bar, 0, std::max (0, (int) bank.arrangement.length - 1));
+    };
     requestedPattern = std::clamp (requestedPattern, 0, numPatterns - 1);
 
     Block block;
@@ -304,8 +328,12 @@ int Sequencer::process (const Bank& bank, int requestedPattern, bool running, do
         playing = requestedPattern;
         queued = -1;
         take (0.0);
+        arrangeJumpSeen = arrangeJump >> 8;   // standing still, the marker is where it will start
+        anchor (startBeat, bank.arrangement.startBar());
+        wasArranging = false;
         if (arrange)
             arrangeAt (bank, startBeat);
+        arrangePosition.store (arrange ? (double) bank.arrangement.startBar() : -1.0, std::memory_order_relaxed);
         playingNow.store (playing, std::memory_order_relaxed);
         queuedNow.store (-1, std::memory_order_relaxed);
         for (int c = 0; c < maxChannels; ++c)
@@ -341,8 +369,15 @@ int Sequencer::process (const Bank& bank, int requestedPattern, bool running, do
         take (patternStart);
         for (auto& s : sources)   // clips start again with the pattern
             s.origin = patternStart;
+        anchor (start, bank.arrangement.startBar());   // the arrangement starts at its marker
+        arrangeJumpSeen = arrangeJump >> 8;
     }
     lastBpm = bpm;
+    if (arrange && ! wasArranging)
+        anchor (start, bank.arrangement.startBar());
+    if (! arrange)
+        arrangeJumpSeen = arrangeJump >> 8;
+    wasArranging = arrange;
 
     block.originBeat = originBeat;
     block.originSample = originSample;
@@ -403,8 +438,23 @@ int Sequencer::process (const Bank& bank, int requestedPattern, bool running, do
         }
         if (! arrange)
             take (to);
+        else if (jumpAsked && arrangeJumpSeen != (arrangeJump >> 8))
+        {
+            anchor (to, jumpBar);   // a jump: from this bar line on
+            arrangeJumpSeen = arrangeJump >> 8;
+        }
         from = to;
         fromSample = toSample;
+    }
+    if (arrange)
+    {
+        double barBeat = 0.0;
+        const int bar = arrangeBarAt (bank, end, &barBeat);
+        arrangePosition.store (bar < 0 ? -1.0 : bar + std::clamp ((end - barBeat) / 4.0, 0.0, 0.999), std::memory_order_relaxed);
+    }
+    else
+    {
+        arrangePosition.store (-1.0, std::memory_order_relaxed);
     }
 
     lastEnd = end;

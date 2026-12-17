@@ -1245,7 +1245,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
     }
     const int numEvents = bank != nullptr
                             ? sequencer.process (*bank, requested, running, start, bpm, numSamples, events.data(), (int) events.size(), settings.fill || fillNow,
-                                                 &settings.clips, settings.arrangeMode)
+                                                 &settings.clips, settings.arrangeMode, settings.arrangeJump)
                             : 0;
 
     // 5. Play the sequencer's, the MIDI and funny mode's notes in time order, rendering the audio in between.

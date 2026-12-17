@@ -18,7 +18,9 @@
 // launched) or stopped it; launches wait for the same boundary as pattern
 // changes. In arrangement mode each channel plays what the bank's
 // arrangement has in the current bar instead (unless the arrangement is
-// empty).
+// empty). The arrangement keeps its own position: it starts at its marker
+// on the bar the clock starts in, goes bar by bar to its end and on from
+// the marker; a jump (a click on its bars) moves it on the next bar line.
 
 #include "Pattern.h"
 
@@ -68,7 +70,11 @@ public:
         note and switches to `requestedPattern` straight away. */
     int process (const Bank& bank, int requestedPattern, bool running, double startBeat, double bpm,
                  int numSamples, SeqEvent* events, int maxEvents, bool fill = false,
-                 const ClipRequests* clips = nullptr, bool arrange = false) noexcept;
+                 const ClipRequests* clips = nullptr, bool arrange = false, std::uint32_t arrangeJump = 0) noexcept;
+
+    /** A jump in the arrangement, as Settings carry it: the bar (0-127) and a serial that changes with
+        every jump. */
+    static std::uint32_t arrangeJump (int bar, std::uint32_t serial) noexcept { return (serial << 8) | (std::uint32_t) (bar & 0x7f); }
 
     /** Where a moment of the clock falls on the track a channel plays, in
         steps from its start (audio thread, while the clock runs). */
@@ -85,6 +91,9 @@ public:
         clipStop, or clipNone (no change coming). */
     int getChannelPattern (int channel) const noexcept;
     int getChannelQueued (int channel) const noexcept;
+    /** Where the arrangement is, in bars from its bar 1 (its marker while the clock stands); -1 outside
+        arrangement mode. */
+    double getArrangePosition() const noexcept { return arrangePosition.load (std::memory_order_relaxed); }
 
 private:
     struct PendingOff
@@ -133,7 +142,12 @@ private:
     std::uint32_t nextId = 1;
     std::array<Source, maxChannels> sources {};    // the session's: follow, a clip or stopped
     std::array<Source, maxChannels> arranged {};   // the arrangement's, in the current bar
-    bool arranging = false;
+    bool arranging = false, wasArranging = false;
+    double arrangeAnchorBeat = 0.0;                // the arrangement's bar `arrangeAnchorBar` began on this beat
+    int arrangeAnchorBar = 0;
+    std::uint32_t arrangeJumpSeen = 0;
+    int arrangeBarAt (const Bank&, double beat, double* barBeat = nullptr) const noexcept;
+    std::atomic<double> arrangePosition { -1.0 };
 
     std::array<PendingOff, 256> offs {};
     int numOffs = 0;

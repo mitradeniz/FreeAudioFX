@@ -106,6 +106,7 @@ struct Settings
     bool songMode = false;     // the bank's song chooses the pattern, along the clock's timeline
     bool arrangeMode = false;  // the bank's arrangement chooses what every channel plays, bar by bar (before the song)
     ClipRequests clips {};     // the session grid: what each channel plays (follow the pattern, a clip, nothing)
+    std::uint32_t arrangeJump = 0;   // a jump in the arrangement (Sequencer::arrangeJump): bar and serial
     float crossfader = 0.0f;   // 0: scene A .. 1: scene B (only what differs between them moves)
     int sceneA = 0, sceneB = 1;
     PerformSettings perform;
@@ -262,6 +263,7 @@ public:
     int getTrackStep (int channel) const noexcept { return sequencer.getTrackStep (channel); }
     int getChannelPattern (int channel) const noexcept { return sequencer.getChannelPattern (channel); }
     int getChannelQueued (int channel) const noexcept  { return sequencer.getChannelQueued (channel); }
+    double getArrangePosition() const noexcept         { return sequencer.getArrangePosition(); }
 
     /** Steps recorded from live notes, for the message thread to write into the bank. */
     bool takeRecordedStep (RecordedStep& s) noexcept { return recordQueue.pop (s); }

@@ -125,14 +125,15 @@ struct SongEntry
     std::uint8_t pattern = 0, repeats = 1;
 };
 
-/** The arrangement: for each channel, the pattern whose track it plays in each bar (-1: nothing), laid
-    along the clock from its bar 1 and looping after `length` bars. A run of bars with the same pattern
-    is one clip: its track plays from its start at the run's first bar. */
+/** The arrangement: for each channel, the pattern whose track it plays in each bar (-1: nothing). It
+    plays from its start marker when the clock starts, to its end (`length` bars), then from the marker
+    again. A run of bars with the same pattern is one clip: its track plays from the run's first bar. */
 constexpr int maxArrangeBars = 128;
 struct Arrangement
 {
     std::array<std::array<std::int8_t, maxArrangeBars>, maxChannels> cells;
     std::uint8_t length = 0;   // bars (0: no arrangement)
+    std::uint8_t start = 0;    // the bar it plays from (0-based)
 
     Arrangement() noexcept { clear(); }
     void clear() noexcept;
@@ -140,7 +141,9 @@ struct Arrangement
     int at (int channel, int bar) const noexcept;
     /** The first bar of the clip playing in a bar (the run of the same pattern that bar is in). */
     int runStart (int channel, int bar) const noexcept;
-    bool operator== (const Arrangement& o) const noexcept { return cells == o.cells && length == o.length; }
+    /** The start marker, within the arrangement. */
+    int startBar() const noexcept { return length > 0 ? std::min ((int) start, (int) length - 1) : 0; }
+    bool operator== (const Arrangement& o) const noexcept { return cells == o.cells && length == o.length && start == o.start; }
 };
 
 struct Bank
