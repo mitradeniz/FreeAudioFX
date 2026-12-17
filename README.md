@@ -658,6 +658,18 @@ The **OAP Looper** turns one guitar into a band. Put it **last on your guitar tr
 </details>
 
 <details>
+<summary><b>Rhythmic Acid makes no sound, or a sound hangs on</b></summary>
+<br>
+
+- **Silent?** Start your DAW (the sequencer plays while the DAW plays), or click **PLAY** on the panel. Then look at the screen:
+  - **ALL STOPPED**: SESSION stopped every channel. Click a pattern (or a row in SESSION) to bring them back.
+  - **LOOP … ONLY**: a loop of the mix plays instead of the pattern. Clear it in the LOOP strip, or switch off **REPLACES PATTERN**.
+  - **ARRANGE**: the arrangement chooses what plays. Switch off **ARRANGEMENT MODE** on the ARRANGE page to go back to the pattern.
+- **A note hangs on after you stop?** Update and rebuild ([build just Rhythmic Acid](#instruments)): older versions left the pad sounding after a hard hit on the acid keys. Sending MIDI **All Notes Off** stops everything at once.
+
+</details>
+
+<details>
 <summary><b>I hear my guitar twice, or a clean sound under the amp</b></summary>
 <br>
 
