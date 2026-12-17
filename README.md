@@ -41,7 +41,7 @@
 
 | | What | Plugins |
 | --- | --- | --- |
-| 🎹 | **[Instruments](#instruments)** | Rhythmic Acid, a groovebox (in development) |
+| 🎹 | **[Instruments](#instruments)** | Rhythmic Acid, a groovebox (in development), also as an Android app |
 | 🔥 | **[Amps](#amps)** | Drive Amp, Clean Amp and 21 effect amps |
 | 🦶 | **[Pedals](#pedals)** | 20 pedals, and the Pedalboard to chain them |
 | 🔁 | **[Looper](#looper)** | Looper |
@@ -94,9 +94,38 @@ open "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/Standalone/OAP R
 
 In **Ableton Live**: restart Live (or **Settings → Plug-Ins → Rescan**), drop **OAP Rhythmic Acid** on a **MIDI track** and press Live's play: the demo groove plays. Live doesn't list the Audio Unit? Check it with `auval -v aumu Rhac Oapl`.
 
-<sub>🤖 Android: open `plugins/RhythmicAcid/Projucer/Builds/Android` in Android Studio, connect the phone (USB debugging on) and press **Run** (on a phone the panel fills the width; the **TOP / STEPS / PLAY / ALL** rail moves the view); the steps are in [BUILDING.md](docs/BUILDING.md#android-rhythmic-acid-as-an-app-early-test-build). 🪟 Windows: `cmake --build build --config Release --target RhythmicAcid_All`, then copy `build\plugins\RhythmicAcid\RhythmicAcid_artefacts\Release\VST3\OAP Rhythmic Acid.vst3` into `C:\Program Files\Common Files\VST3` as administrator. 🐧 Linux: the same `cmake --build` line, then `cp -r "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/VST3/OAP Rhythmic Acid.vst3" ~/.vst3/`.</sub>
+<sub>🤖 Android: see **📱 Rhythmic Acid on your phone** just below. 🪟 Windows: `cmake --build build --config Release --target RhythmicAcid_All`, then copy `build\plugins\RhythmicAcid\RhythmicAcid_artefacts\Release\VST3\OAP Rhythmic Acid.vst3` into `C:\Program Files\Common Files\VST3` as administrator. 🐧 Linux: the same `cmake --build` line, then `cp -r "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/VST3/OAP Rhythmic Acid.vst3" ~/.vst3/`.</sub>
 
 Then try what's new: click the **LED screen** under PLAY / REC / LOOP through its scenes, **STYLE > DARK TECHNO**, **INDUSTRIAL**, **CYBER NOIR** or **FRENCH ELECTRO** (on headphones or a system with a sub), the kick's and the bass's **Model** knob, **MIXER**, **SESSION** and **ARRANGE** in the header, the arrow on a channel (or **+ ADD**) for a second acid, and **CHORDS** and **BUILD** in the FUNNY strip with your guitar on the sidechain. A checklist for each part is in the manual: [testing it in your DAW](docs/plugins/RhythmicAcid.md#testing-it-in-your-daw).
+
+</details>
+
+<a id="rhythmic-acid-on-your-phone"></a>
+<details>
+<summary><b>📱 Rhythmic Acid on your phone (Android, early test build)</b></summary>
+<br>
+
+<p align="center">
+  <img src="docs/assets/rhythmic-acid-phone.png" width="70%" alt="Rhythmic Acid on a phone in landscape, three times: the panel fills the width beside a rail of TOP, STEPS, PLAY and ALL buttons, showing the transport with the LED screen and the patterns, then the channels, sequencer and knobs, then the keyboard and the playing strips">
+</p>
+
+The same groovebox runs as an app on Android phones and tablets, sound, styles, LED screen and all. On a phone the panel fills the screen's width, big enough to touch, and the rail on the right moves between its parts:
+
+| Button | What you see |
+| --- | --- |
+| **TOP** | The transport (PLAY, REC, LOOP) with the LED screen, the status screen and the patterns |
+| **STEPS** | The channels, the step sequencer and the page of knobs |
+| **PLAY** | Down to the keyboard and the strips (LOOP, PERFORM, SONG, SAMPLER, MIX, FUNNY) |
+| **ALL** | The whole panel at once (small) |
+
+On a tablet the whole panel fits and the rail stays away. To put it on your phone (you need a computer with Android Studio; there is no store version yet):
+
+1. Build the collection once with CMake (the [quick start](#quick-start)), so JUCE is downloaded.
+2. Install [Android Studio](https://developer.android.com/studio). On the phone: **Settings → About phone**, tap **Build number** seven times, then switch on **Developer options → USB debugging**, and connect it with a cable.
+3. In Android Studio, **Open** the folder `plugins/RhythmicAcid/Projucer/Builds/Android` (on a Mac: <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> in the Open window and paste the path). Wait for the Gradle sync; accept any licence or install prompt.
+4. Choose your phone at the top and press **Run** (▶). The first build takes a few minutes; then *OAP Rhythmic Acid* opens on the phone.
+
+Use headphones, and allow the microphone if you want funny mode or the loop's *Input* to hear you. Still missing on a phone: the right-click menus (MIDI learn, a few lists) and the computer keyboard's shortcuts; the PLAY strip's keyboard works by touch. All the details: [building for Android](docs/BUILDING.md#android-rhythmic-acid-as-an-app-early-test-build).
 
 </details>
 
@@ -297,7 +326,7 @@ Any DAW that loads VST3 or Audio Units should work, including:
 | Ardour · Mixbus | ✓ | ✓ | ✓ | VST3 |
 | Audacity 3.2+ | ✓ | ✓ | ✓ | VST3 |
 
-Not yet: **Pro Tools** (needs AAX) and **iPad/iPhone** (needs AUv3). **Android:** Rhythmic Acid runs as an app (an early test build from Android Studio, see [building for Android](docs/BUILDING.md#android-rhythmic-acid-as-an-app-early-test-build)).
+Not yet: **Pro Tools** (needs AAX) and **iPad/iPhone** (needs AUv3). **Android:** Rhythmic Acid runs as an app with a phone layout (an early test build from Android Studio, see [Rhythmic Acid on your phone](#rhythmic-acid-on-your-phone)).
 Every plugin passes [pluginval](https://github.com/Tracktion/pluginval) at its strictest level; hands-on testing in each DAW is ongoing.
 📖 **[Using the plugins in your DAW](docs/DAWS.md)**: rescan steps for each DAW and how to set up a guitar track.
 
