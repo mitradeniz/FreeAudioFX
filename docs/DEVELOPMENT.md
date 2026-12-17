@@ -41,6 +41,8 @@ FreeAudioFX/
 │   │   ├── Live.*              # scales, the sync quantizer, the live recorder's queue
 │   │   ├── Listen.*            # input analysis (level, onsets, YIN pitch, key) and tempo tracking
 │   │   ├── SynthDsp.h          # band-limited oscillators, ladder filter, envelopes, noise
+│   │   ├── Styles.*            # styles: sounds, mixes, scales and starter patterns
+│   │   ├── Visuals.*           # the LED screen: the main mix measured for it (SoundFeed) and its scenes (LedScene)
 │   │   └── GrooveboxEngine.*   # clock, sequencer, key zones, channel strips, outputs, sidechain, recording, mix
 │   ├── art/                    # one SVG artwork per amp (generated, embedded into the plugins)
 │   ├── plugin/                 # AmpProcessorBase, PedalProcessor, PedalboardProcessor, LooperProcessor, RhythmicAcidProcessor, KeyMap
@@ -367,6 +369,18 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   appended (the saved style is an index). The rolls are ordinary trigs with
   retrigs and the condition *4:4* (`roll()`, `rollsEveryFourth()`), placed so
   the claps on two and four stay on every bar.
+- **The LED screen** (`Visuals.*`): `SoundFeed` runs on the audio thread
+  after the looper: two-pole splits at 150 Hz and 2.5 kHz, peak followers
+  (3 ms up, 150 ms down) and the mix decimated to about 1.6 kHz into a ring
+  of atomics; any thread reads a `Picture`. `LedScene` (message thread, 30
+  frames a second) turns the picture, the beat and the kick's and snare's
+  trigger counts into a 72 x 18 frame of colours (HSV, brightest wins),
+  scene by scene, deterministic for the same input. The panel writes it
+  into a 72 x 18 image (alpha = the brightest channel, so unlit dots show
+  the dark under them) and draws it sharp, then a cached mask of black
+  around round dots (made once at four times the size), then the same
+  image again, smooth and at 40 %, as glow. `screen` in `<Play>` keeps the
+  mode.
 - **Kick and bass models:** the kick and the bass read `MachineControls::model`
   like RAVE, SCI-FI and SPACE (`hasModels()`); model 0 (Classic, Saw) is the
   old sound sample for sample. Rumble feeds the kick into four delay lines
@@ -512,7 +526,7 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   time signature, memory limits, and copying / loading / resizing the loop
   from another thread while audio runs, starts and stops) and the loop
   helpers. `oap_dsp_tests --only looper` runs just these.
-- `GrooveboxTests.cpp`, `SequencerTests.cpp`, `MachineTests.cpp`, `SamplerTests.cpp`, `MixTests.cpp`, `LiveTests.cpp`, `FunnyTests.cpp`, `PerformTests.cpp`, `ExternalTests.cpp` and `StylesTests.cpp`:
+- `GrooveboxTests.cpp`, `SequencerTests.cpp`, `MachineTests.cpp`, `SamplerTests.cpp`, `MixTests.cpp`, `LiveTests.cpp`, `FunnyTests.cpp`, `PerformTests.cpp`, `ExternalTests.cpp`, `StylesTests.cpp` and `VisualsTests.cpp`:
   Rhythmic Acid's engine, sequencer and machines (steps on the exact sample at any block size and on half samples,
   odd tempos and sample rates, swing, micro timing, retrigs, probability,
   polymeters and speeds, pattern changes on the bar, transport stops, loops
@@ -528,7 +542,10 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   resampling, and swapping samples while one plays; the delay's timing and
   ping-pong, the reverb's tail, rest and wake, dry own outputs, ducking,
   solo, the input channel and its sends, the tight lows (sub-sonic cut, mono
-  bass, stereo kept above, exact rest), compressor, limiter, and all of the
+  bass, stereo kept above, exact rest), the LED screen (bands heard where
+  they are, every scene in range, dim at rest and bright with the music,
+  faces smiling with the bass, rings on the kick, AUTO every eight bars,
+  OFF dark, the same frame for the same input), compressor, limiter, and all of the
   mix at any block size; scales, the sync quantizer learning a late player
   and keeping swing, live recording's steps, micro timing and lengths, scale
   lock and notes sent to a channel; pitch, note starts, key and tempo heard

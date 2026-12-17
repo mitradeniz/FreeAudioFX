@@ -32,7 +32,8 @@ mode**).
 > **dark and hard styles** (dark techno, industrial, cyber noir, French
 > electro; harder, faster techno, acid and rave), **kick and bass models**
 > for a low end you feel on a big system (rumble, hard and boom kicks; sub,
-> grit and reese basses) and **TIGHT LOW** on the master.
+> grit and reese basses) and **TIGHT LOW** on the master; and a small
+> psychedelic **LED screen** that draws the sound.
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
@@ -44,6 +45,7 @@ mode**).
 - [The mixer page](#the-mixer-page)
 - [Session and arrangement](#session-and-arrangement)
 - [The working panel](#the-working-panel)
+- [The LED screen](#the-led-screen)
 - [Playing live](#playing-live)
 - [MIDI learn and projects](#midi-learn-and-projects)
 - [Funny mode and the tempo lock](#funny-mode-and-the-tempo-lock)
@@ -347,7 +349,7 @@ strip for playing. Only one page and one strip show at a time.
 
 | Part | What it does |
 | --- | --- |
-| **Transport** | **PLAY** runs the own clock (the standalone app, or with the DAW stopped), **REC** records what you play into the playing pattern (with nothing running, it starts the clock too), **LOOP** records a loop, plays it, stops it (it shows what a click does next: *STOP LOOP*, *PLAY LOOP*; see [Looping](#looping)). Below: the tempo, where the clock comes from (*HOST*, *OWN CLOCK*, *MIDI CLOCK*), the bar and beat. |
+| **Transport** | **PLAY** runs the own clock (the standalone app, or with the DAW stopped), **REC** records what you play into the playing pattern (with nothing running, it starts the clock too), **LOOP** records a loop, plays it, stops it (it shows what a click does next: *STOP LOOP*, *PLAY LOOP*; see [Looping](#looping)). By the title: who keeps time (*HOST PLAYS*, *OWN CLOCK*, *MIDI CLOCK*, *STOPPED*). Below: the **LED screen** (see [The LED screen](#the-led-screen)). |
 | **Screen** | Everything at a glance: the playing pattern (and the next one), the tempo, bar and beat; a bar for each channel that jumps when it plays (hollow: muted); what runs (PLAY, REC, the loop, a repeat, FILL, the song, funny mode); how early or late your last notes were, in ms; the sidechain input's level and whether the keys reach the panel; the loop's progress. What you just did (REC ON, UNDO ...) shows on it for a moment. |
 | **Patterns** | 16 buttons: the playing one is lit, the next one blinks until the bar ends, the one you edit has a white frame. |
 | **Channels** | Twelve tiles, named by their instrument: a light when the channel plays, solo (**S**) and mute (**M**); *OWN* when it plays on its own output. Click a channel to edit it (or press **1-9**, **0**); its arrow (or a right-click) changes its instrument, **+ ADD** puts one on an empty channel. |
@@ -357,6 +359,28 @@ strip for playing. Only one page and one strip show at a time.
 | **TRACK** | The track's **LENGTH**, **SPEED** and the pattern's **SWING**, **EVERY TRACK** **16**, **32** or **64** (every channel's track at that length at once; new steps repeat what is there, and the pattern then changes every 2 or 4 bars), and **EUCLID** (pulses, steps, rotation). |
 | **Strip** | **PLAY** (keyboard, recording, timing help), **LOOP** (the looper, repeats), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER**, **MIX**, **FUNNY** and **EXT** (outside gear and the host checks). |
 | **Header** | The Eye of Ra and the name (the Eye is also printed faintly all over the case). **MIXER**, **SESSION** and **ARRANGE** (pages over the panel: see [The mixer page](#the-mixer-page) and [Session and arrangement](#session-and-arrangement)), **STYLE** (see [Styles](#styles)), **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners Ra's sun disk burns: its flames flicker softly, it flares on the kick and burns red while recording. |
+
+## The LED screen
+
+<p align="center"><img src="../assets/rhythmic-acid-screen.png" width="100%" alt="Rhythmic Acid's LED screen in its four scenes: three geometric smiling faces (a circle, a square and a hexagon), a kaleidoscope, a wave with a ring bursting out, and two sun disks around the Eye of Ra"></p>
+
+Under the transport buttons sits a small matrix of colour LEDs (72 by 18
+dots) that draws the sound of the main output, after everything:
+
+| Scene | What moves it |
+| --- | --- |
+| **FACES** | Three geometric heads (a circle, a square and a hexagon) bounce one after the other on every kick, blink now and then, wink on the snare, and smile wider with the bass; on a big bass hit they open their mouths. Sparkles come with the highs. |
+| **KALEIDOSCOPE** | A mirrored pattern of six (or eight) that turns faster when it gets loud, zooms in on the kick and changes colour with the bass. |
+| **WAVES** | The wave of the sound itself across the screen, a plasma that moves with the mids, and rings that burst out on the kick (and on the snare). |
+| **SUN** | Two sun disks whose rays grow with the level, and between them the Eye of Ra: its colours melt, its pupil wanders and widens with the bass, and now and then it blinks. |
+
+**Click** the screen for the next mode, **right-click** for the list:
+**AUTO** (the default: the scene changes every eight bars while the music
+runs, every 16 seconds while it rests), one of the four scenes, or **OFF**.
+With nothing playing it glows softly; while you record, its edges pulse
+red. The mode is saved with the project. It measures the main output on
+the audio thread with a few filters (lows below 150 Hz, highs above
+2.5 kHz) and draws 30 frames a second, so it costs next to nothing.
 
 ## Playing live
 
@@ -708,7 +732,8 @@ or **All Sound Off** from the DAW or a controller ends every note at once.
     styles and listen; check that nothing you made was overwritten. Try
     DARK TECHNO, INDUSTRIAL, CYBER NOIR and FRENCH ELECTRO on headphones or
     a system with a sub, switch **TIGHT LOW** off and on in the mixer, and
-    turn the kick's and the bass's **Model** knob.
+    turn the kick's and the bass's **Model** knob. Click the **LED screen**
+    through its scenes and watch it follow the kick and the bass.
 14. **Mixer.** Open **MIXER**: move faders, pans and sends, mute and solo,
     and watch the meters; compare with SOUND > FX. Esc goes back.
 15. **Session.** Open **SESSION** with the transport running: launch a clip
@@ -758,3 +783,4 @@ results decide how the finished panel and routing will work.
 | 17 | Clips and an arrangement: launch each channel's patterns as clips (session), and a timeline of bars per channel (done) |
 | 18 | Funny mode 2: follows your chords, builds the song on your energy, always in key and in time (done) |
 | - | Dark and hard: dark techno, industrial, cyber noir and French electro; harder, faster techno, acid and rave with blasts; rumble, hard and boom kicks; sub, grit and reese basses; tight lows on the master (done) |
+| - | A psychedelic LED screen that draws the sound: faces, kaleidoscope, waves and rings, the sun and the Eye of Ra (done) |
