@@ -1147,13 +1147,24 @@ public:
         g.setFont (font (11.0f, true));
         g.drawText ("BARS " + juce::String (firstBar + 1) + "-" + juce::String (firstBar + barsShown), 1042, 35, 96, 24, juce::Justification::centred);
 
-        // The bar numbers, and the end of the arrangement.
+        // The bar numbers (click one: play from there), the start marker.
+        g.setColour (juce::Colour (0xff191919));
+        g.fillRoundedRectangle ((float) gridX, 70.0f, (float) (barsShown * barWidth), 22.0f, 4.0f);
         for (int b = firstBar; b < firstBar + barsShown; ++b)
         {
             const auto x = gridX + (b - firstBar) * barWidth;
             g.setColour (b % 4 == 0 ? text : dim);
             g.setFont (font (b % 4 == 0 ? 10.0f : 8.5f, b % 4 == 0));
             g.drawText (juce::String (b + 1), x, 74, barWidth, 16, juce::Justification::centred);
+        }
+        if (const int start = arrangement.startBar(); arrangement.length > 0 && start >= firstBar && start < firstBar + barsShown)
+        {
+            const float x = (float) (gridX + (start - firstBar) * barWidth);
+            juce::Path flag;
+            flag.addTriangle (x, 70.0f, x + 10.0f, 70.0f, x, 80.0f);
+            g.setColour (gold);
+            g.fillPath (flag);
+            g.fillRect (x, 70.0f, 2.0f, (float) (gridY - 70 + maxChannels * rowHeight - 4));
         }
 
         for (int c = 0; c < maxChannels; ++c)
@@ -1205,7 +1216,7 @@ public:
         }
         if (panel.processor.isArranging() && panel.processor.isClockRunning() && arrangement.length > 0)
         {
-            const double bars = std::fmod (std::max (0.0, panel.processor.getBeat()) / 4.0, (double) arrangement.length);
+            const double bars = panel.processor.getArrangePosition();
             if (bars >= firstBar && bars < firstBar + barsShown)
             {
                 const float x = (float) gridX + (float) ((bars - firstBar) * barWidth);
@@ -1216,8 +1227,8 @@ public:
 
         g.setColour (dim);
         g.setFont (font (10.5f));
-        g.drawText ("A run of bars with the same pattern is one clip: its track plays from its start. The pink line is the end: it loops from there.",
-                    26, 800, 1120, 16, juce::Justification::centredLeft);
+        g.drawFittedText ("Click a bar number to play from there (the gold marker); right-click one to end there (the pink line). It plays from the marker to the end, round and round.",
+                          26, 800, 1130, 16, juce::Justification::centredLeft, 1, 0.8f);
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -1226,6 +1237,18 @@ public:
             return;
         painting = false;
         const auto pos = e.getPosition();
+
+        // The bar numbers: play from that bar (the start marker moves there); right-click: the end is there.
+        if (juce::Rectangle<int> (gridX, 68, barsShown * barWidth, 26).contains (pos))
+        {
+            const int bar = firstBar + juce::jlimit (0, barsShown - 1, (pos.x - gridX) / barWidth);
+            if (e.mods.isPopupMenu() || e.mods.isShiftDown())
+                panel.processor.setArrangeLength (bar + 1);
+            else
+                panel.processor.playArrangementFrom (bar);
+            update();
+            return;
+        }
         for (int c = 0; c < maxChannels; ++c)
         {
             if (juce::Rectangle<int> (26, gridY + c * rowHeight, 90, rowHeight - 6).contains (pos))
@@ -1815,7 +1838,7 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
             };
         };
         using Switch = RhythmicAcidProcessor::LoopSwitch;
-        momentary (loopButton, Switch::down, Switch::up);
+        loopButton.onClick = [this] { pressLoop(); };
         momentary (loopMain, Switch::down, Switch::up);
         momentary (loopStop, Switch::stopDown, Switch::stopUp);
         for (auto* b : { &loopUndo, &loopClear, &loopToSampler, &undoRecButton })
@@ -1914,8 +1937,9 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
         row.param.setVisible (false);
         row.slider.setVisible (false);
     }
-    eyes[0].centre = { 50.0f, 30.0f };
-    eyes[1].centre = { 1150.0f, 30.0f };
+    suns[0].centre = { 50.0f, 30.0f };
+    suns[1].centre = { 1150.0f, 30.0f };
+    suns[1].time = 7.3f;   // (the two flicker differently)
 
     // Outside gear
     styleButton (externalTab, cyan);
@@ -2579,14 +2603,16 @@ void RhythmicAcidPanel::refresh()
         const juce::String word = state == State::Armed ? "LOOP WAIT" : state == State::Recording ? "LOOP REC" : state == State::Playing ? "LOOP PLAY"
                                 : state == State::Overdubbing ? "LOOP DUB" : state == State::Stopped ? "LOOP STOP" : "LOOP";
         const bool busy = state == State::Recording || state == State::Overdubbing;
+        // The transport's LOOP says what a click does next; the strip's is the full loop switch.
+        loopButton.setButtonText (state == State::Playing || state == State::Overdubbing ? "STOP LOOP" : state == State::Stopped ? "PLAY LOOP" : word);
+        loopMain.setButtonText (word);
         for (auto* b : { &loopButton, &loopMain })
         {
-            b->setButtonText (word);
             b->setColour (juce::TextButton::buttonColourId, busy ? pink.withAlpha (0.35f) : state == State::Playing ? cyan.withAlpha (0.25f)
                                                                                          : juce::Colour (0xff1f1f1f));
         }
     }
-    updateEyes();
+    updateSuns();
     updateInspector();
     refreshSampler();
     listening = processor.getListening();
@@ -3367,8 +3393,7 @@ void RhythmicAcidPanel::triggerKey (const juce::String& name, int keyCode, bool 
             flash (what.toUpperCase());
             break;
         case KeyAction::loop:
-            processor.sendLoopSwitch (RhythmicAcidProcessor::LoopSwitch::down);
-            held.release = 1;
+            pressLoop();
             what = "loop";
             break;
         case KeyAction::repeat:
@@ -3440,6 +3465,26 @@ bool RhythmicAcidPanel::keyStateChanged (bool isKeyDown)
     if (! isKeyDown)
         releaseKeys();
     return false;
+}
+
+void RhythmicAcidPanel::pressLoop()
+{
+    // Record, play, stop: a second press never layers the loop on itself (OVERDUB is in the LOOP strip).
+    using State = looper::State;
+    using Switch = RhythmicAcidProcessor::LoopSwitch;
+    const auto state = processor.getLoopStatus().state;
+    if (state == State::Playing || state == State::Overdubbing)
+    {
+        processor.sendLoopSwitch (Switch::stopDown);
+        processor.sendLoopSwitch (Switch::stopUp);
+        flash ("LOOP STOPPED");
+    }
+    else
+    {
+        processor.sendLoopSwitch (Switch::down);
+        processor.sendLoopSwitch (Switch::up);
+        flash (state == State::Recording ? "LOOP PLAYS" : state == State::Stopped ? "LOOP PLAYS AGAIN" : "LOOP RECORDS");
+    }
 }
 
 void RhythmicAcidPanel::focusLost (FocusChangeType)
@@ -3849,115 +3894,74 @@ void RhythmicAcidPanel::paintLoop (juce::Graphics& g)
     }
 }
 
-void RhythmicAcidPanel::updateEyes()
+void RhythmicAcidPanel::updateSuns()
 {
-    // Where to look: at the mouse while it is over the panel, else at whichever channel just
-    // played, else somewhere of their own choosing.
-    const auto mouse = getMouseXYRelative().toFloat();
-    const bool mouseHere = isMouseOver (true) && getLocalBounds().toFloat().contains (mouse);
-    int loudest = -1;
-    for (int c = 0; c < maxChannels; ++c)
-        if (channels[(size_t) c].light > 0.85f && (loudest < 0 || c == 0))
-            loudest = c;
-
-    for (auto& e : eyes)
+    for (auto& sun : suns)
     {
-        juce::Point<float> towards;
-        bool aim = false;
-        if (mouseHere)
-        {
-            towards = mouse;
-            aim = true;
-        }
-        else if (loudest >= 0 && transport.clockRunning)
-        {
-            towards = tileBounds (loudest).getCentre().toFloat();
-            aim = true;
-        }
-        if (aim)
-        {
-            const auto d = towards - e.centre;
-            const float length = std::max (1.0f, d.getDistanceFromOrigin());
-            e.target = d / length * juce::jmin (1.0f, length / 160.0f);
-        }
-        else if (--e.framesToWander <= 0)
-        {
-            const float angle = random.nextFloat() * juce::MathConstants<float>::twoPi;
-            const float reach = random.nextFloat() * 0.9f;
-            e.target = { std::cos (angle) * reach, std::sin (angle) * reach * 0.6f };
-            e.framesToWander = 25 + random.nextInt (50);
-        }
-        e.look += (e.target - e.look) * 0.3f;
-
-        if (e.blink > 0.0f)
-            e.blink = e.blink >= 1.0f ? -1.0f : e.blink + 0.34f;   // closing, then (negative) opening
-        else if (e.blink < 0.0f)
-            e.blink = std::min (0.0f, e.blink + 0.34f);
-        else if (--e.framesToBlink <= 0)
-        {
-            e.blink = 0.01f;
-            e.framesToBlink = 70 + random.nextInt (110);
-        }
-        e.pulse = channels[0].light > 0.95f ? 1.0f : e.pulse * 0.8f;
+        sun.time += 1.0f / 30.0f;
+        sun.pulse = channels[0].light > 0.95f ? 1.0f : sun.pulse * 0.85f;   // a flare on every kick
     }
 }
 
-void RhythmicAcidPanel::paintEyes (juce::Graphics& g, const Eyes& e) const
+void RhythmicAcidPanel::paintSun (juce::Graphics& g, const Sun& sun) const
 {
+    // The disk of Ra: a molten gold disk with a soft glow and a ring of small flames that flicker a little.
     const bool recording = processor.isRecording() || loopStatus.state == looper::State::Recording;
-    const bool left = e.centre.x < 600.0f;
-    const auto iris = recording ? pink : (left ? lime : cyan);
-    const float closed = std::abs (e.blink) >= 1.0f ? 1.0f : std::abs (e.blink);
+    const auto core = juce::Colour (0xfff2d27c), edge = recording ? juce::Colour (0xffd0463a) : juce::Colour (0xffc9672c);
+    const auto c = sun.centre;
+    const float radius = 14.0f, t = sun.time, flare = sun.pulse;
 
-    for (int side = 0; side < 2; ++side)
+    // The glow.
     {
-        const juce::Point<float> c (e.centre.x + (side == 0 ? -15.0f : 15.0f), e.centre.y);
-        const auto ball = juce::Rectangle<float> (26.0f, 24.0f).withCentre (c);
-
-        g.setColour (juce::Colour (0xff0c0c0c));
-        g.fillEllipse (ball.expanded (3.0f));
-        g.setColour (juce::Colour (0xfff1ede4));
-        g.fillEllipse (ball);
-
-        {
-            juce::Graphics::ScopedSaveState state (g);
-            juce::Path clip;
-            clip.addEllipse (ball);
-            g.reduceClipRegion (clip);
-
-            const auto at = c + e.look * 6.5f;
-            g.setColour (iris);
-            g.fillEllipse (juce::Rectangle<float> (13.0f, 13.0f).withCentre (at));
-            const float pupil = 5.0f + 2.5f * e.pulse;
-            g.setColour (juce::Colour (0xff0c0c0c));
-            g.fillEllipse (juce::Rectangle<float> (pupil, pupil).withCentre (at));
-            g.setColour (juce::Colours::white.withAlpha (0.85f));
-            g.fillEllipse (at.x - 4.0f, at.y - 5.0f, 3.0f, 3.0f);
-
-            // The lids: closing from above and below while blinking.
-            if (closed > 0.0f)
-            {
-                g.setColour (juce::Colour (0xff272727));
-                const float h = ball.getHeight() * 0.5f * closed;
-                g.fillRect (ball.withHeight (h));
-                g.fillRect (ball.withTrimmedTop (ball.getHeight() - h));
-            }
-        }
-        g.setColour (juce::Colour (0xff383838));
-        g.drawEllipse (ball, 1.5f);
+        juce::ColourGradient glow (edge.withAlpha (0.28f + 0.18f * flare), c.x, c.y, edge.withAlpha (0.0f), c.x + radius + 14.0f, c.y, true);
+        g.setGradientFill (glow);
+        g.fillEllipse (juce::Rectangle<float> (2.0f * (radius + 14.0f), 2.0f * (radius + 14.0f)).withCentre (c));
     }
+
+    // The flames: sixteen tongues, each flickering at its own pace.
+    constexpr int tongues = 16;
+    for (int i = 0; i < tongues; ++i)
+    {
+        const float angle = juce::MathConstants<float>::twoPi * ((float) i + 0.5f * std::sin (t * 0.7f + (float) i)) / (float) tongues;
+        const float flicker = 0.5f + 0.25f * std::sin (t * (5.0f + 0.37f * (float) i) + 1.7f * (float) i)
+                                   + 0.25f * std::sin (t * (8.3f + 0.21f * (float) i) + 0.9f * (float) i);
+        const float length = 3.5f + 5.0f * flicker + 4.0f * flare;
+        const float width = 0.24f;
+        const juce::Point<float> dir (std::cos (angle), std::sin (angle));
+        const juce::Point<float> side (std::cos (angle + width), std::sin (angle + width)), other (std::cos (angle - width), std::sin (angle - width));
+        juce::Path tongue;
+        tongue.startNewSubPath (c + side * (radius - 1.0f));
+        tongue.quadraticTo (c + dir * (radius + length * 0.5f) + side * 2.0f, c + dir * (radius + length));
+        tongue.quadraticTo (c + dir * (radius + length * 0.5f) + other * 2.0f, c + other * (radius - 1.0f));
+        tongue.closeSubPath();
+        juce::ColourGradient fire (juce::Colour (0xffffc860).withAlpha (0.7f), c.x + dir.x * radius, c.y + dir.y * radius,
+                                   edge.withAlpha (0.0f), c.x + dir.x * (radius + length), c.y + dir.y * (radius + length), false);
+        fire.addColour (0.45, edge.brighter (0.2f).withAlpha (0.45f));
+        g.setGradientFill (fire);
+        g.fillPath (tongue);
+    }
+
+    // The disk, lit from above.
+    const auto disk = juce::Rectangle<float> (2.0f * radius, 2.0f * radius).withCentre (c);
+    juce::ColourGradient fill (core.brighter (0.15f * flare), c.x - 4.0f, c.y - 5.0f, edge, c.x + radius, c.y + radius, true);
+    g.setGradientFill (fill);
+    g.fillEllipse (disk);
+    g.setColour (gold.withAlpha (0.9f));
+    g.drawEllipse (disk.reduced (0.5f), 1.2f);
+    g.setColour (juce::Colours::white.withAlpha (0.35f));
+    g.fillEllipse (c.x - 7.0f, c.y - 9.0f, 7.0f, 4.0f);
 }
 
 void RhythmicAcidPanel::paint (juce::Graphics& g)
 {
     paintCase (g, getLocalBounds());
 
-    // Header: the eyes in the corners, the Eye of Ra and the name, the pages, the files and the key map
+    // Header: the suns in the corners, the Eye of Ra and the name, the pages, the files and the key map
     {
         g.setColour (background);
         g.fillRect (0, 0, getWidth(), 58);
-        for (const auto& e : eyes)
-            paintEyes (g, e);
+        for (const auto& sun : suns)
+            paintSun (g, sun);
         drawEyeOfRa (g, { 94.0f, 13.0f, 46.0f, 32.0f }, gold, 2.2f);
         g.setFont (font (27.0f, true));
         const juce::String first ("RHYTHMIC "), second ("ACID");

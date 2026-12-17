@@ -20,7 +20,7 @@ namespace oap::ui
     channels; the step sequencer of the selected channel; one page at a time
     for that channel (SOUND in four pages of knobs, STEP, TRACK); and a strip
     for playing (PLAY, LOOP, PERFORM, SONG, SAMPLER, MIX, FUNNY, EXT). Two
-    pairs of eyes in the top corners watch the mouse and the beat. */
+    sun disks of Ra burn softly in the top corners and flare on the beat. */
 class RhythmicAcidPanel : public juce::Component,
                           public juce::FileDragAndDropTarget,
                           private juce::Timer
@@ -113,12 +113,11 @@ private:
         float restore = 0.0f;
     };
 
-    /** A pair of eyes in a corner: where they look, blinking, the pupils on the kick. */
-    struct Eyes
+    /** The sun disk of Ra in a corner: its flames flicker, it flares on the kick and burns red while recording. */
+    struct Sun
     {
-        juce::Point<float> centre, look, target;
-        float blink = 0.0f, pulse = 0.0f;
-        int framesToBlink = 60, framesToWander = 20;
+        juce::Point<float> centre;
+        float pulse = 0.0f, time = 0.0f;
     };
 
     class Keyboard;
@@ -145,6 +144,8 @@ private:
     void timerCallback() override { refresh(); }
     /** Lets go of the keys that came up (all of them: also those whose key-up went to another window). */
     void releaseKeys (bool all = false);
+    /** The transport's LOOP and its key: record, play, stop. */
+    void pressLoop();
     void updateInspector();
     void editStep (const std::function<void (groovebox::Step&)>&);
     void editTrack (const std::function<void (groovebox::Track&)>&);
@@ -164,8 +165,8 @@ private:
     void paintLoop (juce::Graphics&);
     void paintScreen (juce::Graphics&, juce::Rectangle<int>);
     void paintMiddle (juce::Graphics&);
-    void paintEyes (juce::Graphics&, const Eyes&) const;
-    void updateEyes();
+    void paintSun (juce::Graphics&, const Sun&) const;
+    void updateSuns();
     void flash (const juce::String& message);
     void layoutMiddle();
     void showStyleMenu();
@@ -219,8 +220,8 @@ private:
     juce::String keyLearnWhat;
     bool learningKey = false;
 
-    // The eyes in the top corners
-    std::array<Eyes, 2> eyes;
+    // The suns of Ra in the top corners
+    std::array<Sun, 2> suns;
     juce::Random random;
 
     // Sequencer

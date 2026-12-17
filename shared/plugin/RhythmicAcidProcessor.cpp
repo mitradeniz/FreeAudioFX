@@ -715,6 +715,13 @@ void RhythmicAcidProcessor::setArrangeCells (int channel, int firstBar, int last
     });
 }
 
+void RhythmicAcidProcessor::playArrangementFrom (int bar)
+{
+    bar = juce::jlimit (0, groovebox::maxArrangeBars - 1, bar);
+    editBank ([bar] (groovebox::Bank& b) { b.arrangement.start = (std::uint8_t) bar; });
+    arrangeJumpWord.store (groovebox::Sequencer::arrangeJump (bar, ++arrangeJumps), std::memory_order_release);
+}
+
 void RhythmicAcidProcessor::setArrangeLength (int bars)
 {
     editBank ([bars] (groovebox::Bank& b) { b.arrangement.length = (std::uint8_t) juce::jlimit (0, groovebox::maxArrangeBars, bars); });
@@ -841,6 +848,7 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
     s.fill = perform (0) > 0.5f;
     s.songMode = perform (1) > 0.5f;
     s.arrangeMode = arrangeMode->load() > 0.5f;
+    s.arrangeJump = arrangeJumpWord.load (std::memory_order_acquire);
     for (int c = 0; c < numChannels; ++c)
         s.clips[(size_t) c] = { clipSources[(size_t) c].load (std::memory_order_relaxed), clipSerials[(size_t) c].load (std::memory_order_relaxed) };
     s.crossfader = perform (2) / 100.0f;

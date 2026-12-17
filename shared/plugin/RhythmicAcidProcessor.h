@@ -172,6 +172,11 @@ public:
         (below 0: every channel); painting past the end makes the arrangement longer. */
     void setArrangeCells (int channel, int firstBar, int lastBar, int pattern);
     void setArrangeLength (int bars);
+    /** Plays the arrangement from a bar (0-based): its start marker moves there, and while it plays it jumps
+        there on the next bar line. */
+    void playArrangementFrom (int bar);
+    /** Where the arrangement plays, in bars from its bar 1 (-1: not in arrangement mode). */
+    double getArrangePosition() const noexcept { return engine.getArrangePosition(); }
     /** The song (SONG strip) laid out as the arrangement, every channel playing each entry's pattern. */
     void arrangeSong();
     void clearArrangement();
@@ -409,6 +414,8 @@ private:
     std::atomic<float>* funnyBuild = nullptr;
     std::array<std::atomic<int>, numChannels> clipSources;            // the session grid's requests (message thread writes)
     std::array<std::atomic<std::uint32_t>, numChannels> clipSerials;
+    std::atomic<std::uint32_t> arrangeJumpWord { 0 };
+    std::uint32_t arrangeJumps = 0;   // (message thread)
 
     // The bank: edited on the message thread, copied to the audio thread.
     juce::CriticalSection bankLock;

@@ -1095,11 +1095,21 @@ void testSession()
     check (p.isArranging() && firstBar == 0 && p.getChannelPattern (4) == 1 && p.getChannelPattern (0) == 0,
            "ARRANGEMENT MODE plays it bar by bar (over the stopped clips)");
 
+    // A click on its bars plays it from there: on the next bar line while it plays.
+    p.setArrangeCells (-1, 2, 3, 2);
+    rig.run (0.3);
+    p.playArrangementFrom (2);
+    rig.run (0.1);
+    const double before = p.getArrangePosition();
+    rig.run (2.0);
+    check (before < 2.0 && std::floor (p.getArrangePosition()) == 2.0 && p.getChannelPattern (0) == 2 && p.getArrangement().start == 2,
+           "a click on bar 3 plays the arrangement from there, from the next bar line");
+
     juce::MemoryBlock state;
     p.getStateInformation (state);
     RhythmicAcidProcessor q;
     q.setStateInformation (state.getData(), (int) state.getSize());
-    check (q.getArrangement() == a && parameterValue (q, "arrange_mode") > 0.5f, "the arrangement is saved with the project");
+    check (q.getArrangement() == p.getArrangement() && parameterValue (q, "arrange_mode") > 0.5f, "the arrangement is saved with the project");
 
     std::unique_ptr<juce::AudioProcessorEditor> editor (q.createEditorAndMakeActive());
     if (auto* view = dynamic_cast<oap::ui::RhythmicAcidEditor*> (editor.get()))
@@ -1253,6 +1263,22 @@ void testEditor()
     check (view->keyPressed (juce::KeyPress ('q', juce::ModifierKeys(), 'q')), "Q is the loop switch");
     rig.run (0.2);
     check (p.getLoopStatus().state == oap::looper::State::Recording, "and starts recording a loop (no clock: at once)");
+    view->getPanel().keyStateChanged (false);   // (the key comes up)
+    rig.run (0.6);
+    view->keyPressed (juce::KeyPress ('q', juce::ModifierKeys(), 'q'));
+    view->getPanel().keyStateChanged (false);
+    rig.run (0.2);
+    view->refresh();
+    const auto afterSecond = p.getLoopStatus().state;
+    rig.run (0.6);
+    view->keyPressed (juce::KeyPress ('q', juce::ModifierKeys(), 'q'));
+    view->getPanel().keyStateChanged (false);
+    rig.run (0.2);
+    view->refresh();
+    check (afterSecond == oap::looper::State::Playing && p.getLoopStatus().state == oap::looper::State::Stopped,
+           "Q again plays the loop, and once more stops it (it never layers the loop on itself)");
+    p.sendLoopSwitch (RhythmicAcidProcessor::LoopSwitch::clear);
+    rig.run (0.1);
 
     // Key learn: a key for FILL (held), for a pattern and for a knob (to the top while held).
     using oap::KeyAction;
