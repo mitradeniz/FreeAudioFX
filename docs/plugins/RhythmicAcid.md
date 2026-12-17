@@ -28,7 +28,11 @@ mode**).
 > instrument on any channel** (two acid lines on one screen, say), phase 16
 > the **mixer** page, phase 17 the **session** grid of clips and the
 > **arrangement**, phase 18 **funny mode 2** (it follows your chords and
-> builds the song on your energy, always in key and in time).
+> builds the song on your energy, always in key and in time). Since then:
+> **dark and hard styles** (dark techno, industrial, cyber noir, French
+> electro; harder, faster techno, acid and rave), **kick and bass models**
+> for a low end you feel on a big system (rumble, hard and boom kicks; sub,
+> grit and reese basses) and **TIGHT LOW** on the master.
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
@@ -68,7 +72,7 @@ routing, automation and patterns:
 - **MIDI in and MIDI out** (notes, and MIDI clock both ways).
 - **Parameters:** for each of the 12 channels its 26 sound settings (below),
   Mute, Output, Solo, Outside Only and Instrument; then Master Level, Tempo (the tempo of the own clock
-  when the DAW gives none), **Pattern**, the mix's 15 settings, Record,
+  when the DAW gives none), **Pattern**, the mix's 16 settings, Record,
   Quantize, Scale Lock, Scale Root and Scale, funny mode's 9, the 13 of
   performing (Arrangement Mode among them), the 6 of outside gear and the 7 of looping. Every one
   can be automated, and every sound setting can also be locked on a step
@@ -108,12 +112,12 @@ sound. **Color** and **Shape** do something different on each:
 
 | Instrument | Machine | Color | Shape |
 | --- | --- | --- | --- |
-| KICK | A sine whose pitch falls fast, with a click on top | **Click** | **Punch** (how far the pitch falls) |
+| KICK | Four models (the **Model** knob): **Classic** (a sine whose pitch falls fast, with a click on top), **Rumble** (the kick and the dark low roar of underground techno behind it: the kick in a small dark room, filtered down to the lows and ducked under every new kick), **Hard** (the kick and its rumble driven into distortion, for industrial and hard techno), **Boom** (a long, nearly pure sub that falls a little in pitch, the 808 kind) | **Click** | **Punch** (how far the pitch falls) |
 | SNARE | Two tuned heads and a burst of filtered noise | **Noise** (heads or noise) | **Snap** (how long the noise lasts) |
 | HATS | Six detuned square waves and noise through a band-pass; a new hit cuts the last | **Tone** | **Open** (closed to open) |
 | PERC | Two-operator FM: toms, bells, wood | **Ratio** of the modulator | **FM** amount |
 | ACID | Saw or square into a resonant ladder filter (run at twice the sample rate), swept by an envelope; slides glide without starting the envelope again; accents open the filter further and build up over a run of accents | **Wave** (saw to square) | **Growl** (drive into the filter) |
-| BASS | Mono synth: a saw, a second detuned saw and a square sub an octave down; glides on slides | **Sub** | **Detune** (towards a reese) |
+| BASS | A mono synth that glides on slides, in four models: **Saw** (a saw, a second detuned saw and a square sub an octave down), **Sub** (a pure sine: the bass you feel on a big system more than you hear on laptop speakers), **Grit** (a saw and a square driven hard, the dark techno / EBM bass, with a clean sine under the dirt), **Reese** (three detuned saws beating against each other, with a clean sine under them) | **Sub**: the sub an octave down (Saw), the sine from the note to the octave below (Sub), the clean sine under Grit and Reese. The sines never go below 34 Hz, the lowest a big system plays with force: lower, they stay on the note | **Detune** (towards a reese; Grit: spreads its two waves; Reese: how far its saws beat); on **Sub** it warms the sine with a little overdrive so it also reads on small speakers |
 | PAD | Eight voices of two detuned oscillators, saw or slowly moving pulse, with a stereo chorus | **Pulse** | **Spread** |
 | SAMPLER | Plays its sample, or a slice of it (see [The sampler](#the-sampler)) | **Start** (a later start point in the slice) | **Lo-Fi** (fewer samples and bits, down to 2 kHz and 4 bits) |
 | RAVE | Four models (the **Model** knob): **Hoover** (seven detuned saws and a sub an octave down that dive into the note, with vibrato), **Stab** (a decaying chord of saws), **Piano** (a bright house piano that decays), **Organ** (drawbars, percussion and key click) | **Bright** (spread of the hoover's saws, brightness of the others) | **Chord**: chord memory for Stab, Piano and Organ (single note, octave, minor, minor 7, major 7, sus); how far the Hoover dives |
@@ -234,6 +238,12 @@ so you can add your DAW's effects to it instead.
 - **Compressor:** one knob of glue for the main mix (0 = off).
 - **Limiter:** keeps the main mix under -0.2 dBFS (on by default; it adds no
   latency and does nothing until the mix gets that loud).
+- **Tight Low** (**TIGHT LOW** on the mixer's master, on by default) tidies
+  the main mix's lows for a big sound system: it cuts what is below 28 Hz
+  (rumble the speakers can't play but still have to push) and makes
+  everything below 110 Hz mono, so the bass hits the middle of the room in
+  one piece. The stereo above stays as it was, and the channels' own
+  outputs are left alone.
 - **Input:** the sidechain input as a channel of its own: **Level** and
   **Pan** put it into the main mix (off by default, so nothing is doubled),
   **Delay** and **Reverb** send it to the effects even with its level at zero
@@ -261,8 +271,8 @@ master. **MIXER** again, **CLOSE** or **Esc** goes back to the panel.
 - **INPUT:** the sidechain as a channel (its Delay, Reverb, Duck, Pan and
   Level), with its meter.
 - **MASTER:** the compressor (**COMP**), the **LIMITER**, the duck's
-  release (**DUCK REL**) and the master fader, with the meter of the main
-  output (after the looper and the limiter).
+  release (**DUCK REL**), **TIGHT LOW** and the master fader, with the meter
+  of the main output (after the looper and the limiter).
 - These are the same settings as in SOUND > FX and the MIX strip, so
   everything moves together and can be automated. Double-click a knob or
   fader to reset it, right-click it for MIDI learn or a computer key. Click
@@ -593,9 +603,9 @@ mix and the scale, and can write a starter pattern:
 
 | Style | Usual tempo | What you get |
 | --- | --- | --- |
-| **TECHNO** | 130 | a driven kick, clap, off-beat hats, a rolling bass between the kicks, metal blips, a quiet pad |
-| **ACID** | 128 | a screaming acid line (high resonance, accents, slides) over a four-to-the-floor kit, Phrygian |
-| **RAVE** | 138 | minor-chord stabs, a hard kick, off-beat bass, lasers, two bars |
+| **TECHNO** | 134 | a rumble kick, clap, off-beat hats with ratchets, a rolling sub bass between the kicks, metal blips, a quiet pad; the snare blasts into every fourth bar |
+| **ACID** | 132 | a screaming acid line (high resonance, accents, slides, distortion) over a rumble kick and a sub bass on the off-beats, Phrygian; snare blasts every fourth bar |
+| **RAVE** | 145 | minor-chord stabs, a hard kick, a reese bass, lasers, two bars; the snare rolls from sixteenths into 64ths |
 | **SCI-FI** | 124 | ring-modulated lines, a choir, a half-time kit, tape echo and shimmer, Phrygian dominant |
 | **DEEP HOUSE** | 122 | swung, minor-seventh piano stabs, a warm bass line, congas, Dorian, two bars |
 | **MINIMAL** | 126 | a tight kick, ticking hats, a 13-step perc loop that drifts, a sparse bass |
@@ -603,6 +613,10 @@ mix and the scale, and can write a starter pattern:
 | **BREAKBEAT** | 132 | the break, chopped into 16 slices and fitted to a bar, a wobbling bass, stabs |
 | **DRUM & BASS** | 174 | the chopped break, a reese bass, a pad |
 | **AMBIENT** | 90 | strings, a slow pad, distant blips, no kick, long reverb and tape echo |
+| **DARK TECHNO** | 126 | a rumble kick, a dirty rolling bass with a clean sub under it (Grit), a big dark clap, metallic perc and metal hits, a distorted stab every four bars, Phrygian |
+| **INDUSTRIAL** | 148 | a hard, distorted rumble kick, a sub on the off-beats, crushed metal perc, thirty-second hats, alarms; the clap blasts into every fourth bar |
+| **CYBER NOIR** | 100 | half time: a long boom kick, a huge snare, brass that swells and a string pad, pulsing sub eighths, a slow arpeggio with tape echo in the rain, long hall reverb |
+| **FRENCH ELECTRO** | 125 | a crunchy kick, a filthy octave-jumping bass that pumps hard under the kick (Grit, distortion, heavy ducking), distorted stabs, open off-beat hats, a squashed mix |
 
 Each style has two ways: **Sounds and a starter pattern** writes the
 pattern into the first empty pattern (from the one you edit on) and
@@ -612,6 +626,12 @@ lock's root (A by default). The style does not change the tempo (the
 menu shows the usual one), and channels the style does not use are turned
 down. Everything it sets is an ordinary knob, so carry on from there; the
 style's name is saved with the project.
+
+The dark and hard styles live in the lows: most of their energy is below
+100 Hz, so on laptop speakers they sound thin, and on a big system you feel
+them. Check them on headphones or monitors with a sub (or watch a spectrum
+analyser on the master). The rolls ("blasts") are trigs with retrigs and the
+condition *4:4*, so they come every fourth bar; change them on the STEP page.
 
 ## Notes and keys
 
@@ -685,7 +705,10 @@ or **All Sound Off** from the DAW or a controller ends every note at once.
     choose ACID: ACID 1 and ACID 2 should both play their own tracks. Change
     another channel's instrument and empty one.
 13. **Styles.** Choose **STYLE > Sounds and a starter pattern** for a few
-    styles and listen; check that nothing you made was overwritten.
+    styles and listen; check that nothing you made was overwritten. Try
+    DARK TECHNO, INDUSTRIAL, CYBER NOIR and FRENCH ELECTRO on headphones or
+    a system with a sub, switch **TIGHT LOW** off and on in the mixer, and
+    turn the kick's and the bass's **Model** knob.
 14. **Mixer.** Open **MIXER**: move faders, pans and sends, mute and solo,
     and watch the meters; compare with SOUND > FX. Esc goes back.
 15. **Session.** Open **SESSION** with the transport running: launch a clip
@@ -734,3 +757,4 @@ results decide how the finished panel and routing will work.
 | 16 | A mixer page: a fader, pan, sends, mute, solo and a meter for every channel, the input and the master (done) |
 | 17 | Clips and an arrangement: launch each channel's patterns as clips (session), and a timeline of bars per channel (done) |
 | 18 | Funny mode 2: follows your chords, builds the song on your energy, always in key and in time (done) |
+| - | Dark and hard: dark techno, industrial, cyber noir and French electro; harder, faster techno, acid and rave with blasts; rumble, hard and boom kicks; sub, grit and reese basses; tight lows on the master (done) |

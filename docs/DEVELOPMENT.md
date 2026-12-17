@@ -35,9 +35,9 @@ FreeAudioFX/
 │   │   ├── Channels.*          # channels, their sound parameters and units
 │   │   ├── Pattern.*           # banks, patterns, tracks, steps, locks; Euclid; saving
 │   │   ├── Sequencer.*         # patterns + clock -> the notes of one block
-│   │   ├── Machines.*          # kick, snare, hats, FM perc, acid, bass, pad, sampler, rave, sci-fi, space
+│   │   ├── Machines.*          # kick and bass (four models each), snare, hats, FM perc, acid, pad, sampler, rave, sci-fi, space
 │   │   ├── Sampler.*           # samples, slices, the default break, the clock-synced recorder
-│   │   ├── Mix.*               # delay/reverb send buses, kick ducking, glue compressor, limiter, performance effects
+│   │   ├── Mix.*               # delay/reverb send buses, kick ducking, tight lows, glue compressor, limiter, performance effects
 │   │   ├── Live.*              # scales, the sync quantizer, the live recorder's queue
 │   │   ├── Listen.*            # input analysis (level, onsets, YIN pitch, key) and tempo tracking
 │   │   ├── SynthDsp.h          # band-limited oscillators, ladder filter, envelopes, noise
@@ -253,8 +253,14 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
 - **The mix** (`Mix.*`): every strip on the main mix adds into the delay and
   reverb `SendBus`es after its fader, pan and ducking; the buses run the
   collection's own Delay / Tape Echo and Reverb / Shimmer at 100 % wet and
-  add their returns to the main mix, then the `BusCompressor` and the
-  `Limiter` (no look-ahead, exactly transparent below its ceiling) work on it.
+  add their returns to the main mix, then `TightLow` (when on: a 4th-order
+  Butterworth high-pass at 28 Hz on both sides, and a Linkwitz-Riley
+  high-pass at 110 Hz on the side, with the all-pass it sums to on the
+  middle, so the stereo above is kept; it rests after half a second of exact
+  silence, found per sample), the `BusCompressor` and the `Limiter` (no
+  look-ahead, exactly transparent below its ceiling) work on it. `MixSettings`
+  starts with the tight lows off, so the engine is neutral; the plugin's
+  `tight_low` parameter starts on.
   A bus wakes on the first non-zero sample sent to it (setting the effect's
   parameters before its reset, so its smoothing starts there) and rests after
   a second of silence in and out, both found per sample: with the effects
@@ -357,7 +363,21 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   mix, a scale, and a starter pattern written per instrument with a seeded
   random source, for the channels' instruments as they are (two acid channels
   get different lines). `RhythmicAcidProcessor::applyStyle()` sets the host
-  parameters and writes the pattern into the first empty one.
+  parameters and writes the pattern into the first empty one. Styles are
+  appended (the saved style is an index). The rolls are ordinary trigs with
+  retrigs and the condition *4:4* (`roll()`, `rollsEveryFourth()`), placed so
+  the claps on two and four stay on every bar.
+- **Kick and bass models:** the kick and the bass read `MachineControls::model`
+  like RAVE, SCI-FI and SPACE (`hasModels()`); model 0 (Classic, Saw) is the
+  old sound sample for sample. Rumble feeds the kick into four delay lines
+  (21-39 ms) mixed by a Hadamard matrix with a 240 Hz pole in the loop and a
+  feedback for a T60 of 1.3 s times Decay, low-passes the result twice at
+  110 Hz and ducks it for 50 ms on every kick. Hard drives the kick plus its
+  rumble through a waveshaper whose input is divided by its own envelope
+  (so every part is driven alike and still decays). Boom is a slow sine with
+  a little saturation. The non-classic kicks fade the old kick out over a
+  few ms instead of resetting its phase. The bass's sine subs use `subOf()`:
+  an octave down only while that stays at or above 34 Hz.
 - **Instruments on the channels:** `Role` is a channel's instrument
   (`reserved` = empty); `roleOf (c)` is only the one it starts with, and the
   names, defaults and models in `Channels.h` take a `Role`. Each channel
@@ -500,13 +520,15 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   outputs and the fallback to the main mix, MIDI notes through the key zones,
   the sidechain, silence, Euclidean rhythms and saving banks; every machine
   sounding and falling exactly silent, wild settings, acid pitch, slides and
-  accents, kick pitch drop, open hats, the pad's chord and chorus, filter
+  accents, kick pitch drop, the kick's rumble (low, ducked), hard and boom
+  models, the sub's pitch and floor, grit and reese, open hats, the pad's chord and chorus, filter
   types, drive, both LFOs, and CPU; slices played sample for sample, pitch,
   reverse, Start, Decay, Lo-Fi, the stretch's length, pitch and evenness,
   other sample rates, the choke, recording on the bar line, free recording,
   resampling, and swapping samples while one plays; the delay's timing and
   ping-pong, the reverb's tail, rest and wake, dry own outputs, ducking,
-  solo, the input channel and its sends, compressor, limiter, and all of the
+  solo, the input channel and its sends, the tight lows (sub-sonic cut, mono
+  bass, stereo kept above, exact rest), compressor, limiter, and all of the
   mix at any block size; scales, the sync quantizer learning a late player
   and keeping swing, live recording's steps, micro timing and lengths, scale
   lock and notes sent to a channel; pitch, note starts, key and tempo heard

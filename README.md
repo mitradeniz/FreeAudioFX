@@ -51,7 +51,7 @@ Every plugin is separate, so you can mix them freely: pedals into an amp, the Lo
 <a id="instruments"></a>
 ### 🎹 Instruments
 
-#### OAP Rhythmic Acid: a groovebox for acid, rave and sci-fi
+#### OAP Rhythmic Acid: a groovebox for acid, rave, dark techno and sci-fi
 
 <p align="center">
   <img src="docs/assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid, a matte black panel: Ra's sun disk in the corners, the Eye of Ra by the name, PLAY, REC and LOOP, a screen with the state of everything, the patterns, twelve channels, the step sequencer, a page of knobs and the keyboard">
@@ -60,11 +60,12 @@ Every plugin is separate, so you can mix them freely: pedals into an amp, the Lo
 Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driven by a step sequencer. Put it on a MIDI track, press play, and start turning knobs. A small screen shows what is going on, Ra's sun disk burns softly in the corners and flares on the beat, and the Eye of Ra watches over the matte black case.
 
 - **12 channels, 11 instruments:** kick, snare, hats, perc, acid, bass, pad, sampler, RAVE (hoover, stabs, piano, organ), SCI-FI (ring mod, lasers) and SPACE (brass, strings, choir, vocoder). Any channel can play any of them: add a second acid line next to the first.
+- **A low end you feel:** rumble, hard and boom kicks; sub, grit and reese basses. Most of it sits below 100 Hz: thin on laptop speakers, a punch in the chest on a big system. **TIGHT LOW** on the master cuts the useless rumble under 28 Hz and keeps the bass mono.
 - **A sequencer for live playing:** parameter locks per step, trig conditions and fills, scenes with a crossfader, song mode, stutter and tape stop.
 - **Session, arrangement and mixer pages:** launch each channel's patterns as clips, paint them along the bars, and mix with faders and meters.
 - **Looping, from the keyboard:** **Return** records what you play into the looping pattern (**R** undoes it), **Q** loops the mix or your guitar in bars (again: play, again: stop), and held keys repeat the last beat, half bar or bar.
 - **Timing help:** notes you play a little early land on the beat, and the screen shows how early or late you were, in ms.
-- **Styles:** techno, acid, rave, sci-fi, deep house, minimal, trance, breakbeat, drum & bass and ambient: one click sets every sound and writes a starter pattern.
+- **Styles:** techno, acid, rave, sci-fi, deep house, minimal, trance, breakbeat, drum & bass, ambient, dark techno, industrial, cyber noir and French electro: one click sets every sound and writes a starter pattern, with snare blasts into every fourth bar in the hard ones.
 - **Funny mode:** it listens to your guitar and answers: follows your key, chords and tempo, builds the song on how hard you play, echoes your phrases, always in key and in time.
 - **Mix and routing:** delay and reverb sends, sidechain ducking, an insert effect per channel, 13 outputs, MIDI out, MIDI clock and CV/gate.
 
@@ -90,7 +91,7 @@ In **Ableton Live**: restart Live (or **Settings → Plug-Ins → Rescan**), dro
 
 <sub>🪟 Windows: `cmake --build build --config Release --target RhythmicAcid_All`, then copy `build\plugins\RhythmicAcid\RhythmicAcid_artefacts\Release\VST3\OAP Rhythmic Acid.vst3` into `C:\Program Files\Common Files\VST3` as administrator. 🐧 Linux: the same `cmake --build` line, then `cp -r "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/VST3/OAP Rhythmic Acid.vst3" ~/.vst3/`.</sub>
 
-Then try what's new: **MIXER**, **SESSION** and **ARRANGE** in the header, **STYLE**, the arrow on a channel (or **+ ADD**) for a second acid, and **CHORDS** and **BUILD** in the FUNNY strip with your guitar on the sidechain. A checklist for each part is in the manual: [testing it in your DAW](docs/plugins/RhythmicAcid.md#testing-it-in-your-daw).
+Then try what's new: **STYLE > DARK TECHNO**, **INDUSTRIAL**, **CYBER NOIR** or **FRENCH ELECTRO** (on headphones or a system with a sub), the kick's and the bass's **Model** knob, **MIXER**, **SESSION** and **ARRANGE** in the header, the arrow on a channel (or **+ ADD**) for a second acid, and **CHORDS** and **BUILD** in the FUNNY strip with your guitar on the sidechain. A checklist for each part is in the manual: [testing it in your DAW](docs/plugins/RhythmicAcid.md#testing-it-in-your-daw).
 
 </details>
 
