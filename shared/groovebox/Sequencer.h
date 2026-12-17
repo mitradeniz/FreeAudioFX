@@ -17,7 +17,8 @@
 // launched a clip on it (another pattern's track, counted from where it was
 // launched) or stopped it; launches wait for the same boundary as pattern
 // changes. In arrangement mode each channel plays what the bank's
-// arrangement has in the current bar instead.
+// arrangement has in the current bar instead (unless the arrangement is
+// empty).
 
 #include "Pattern.h"
 

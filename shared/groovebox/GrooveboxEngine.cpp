@@ -157,6 +157,32 @@ void Engine::switchInstrument (int c, Role role) noexcept
     livePitchShift[(size_t) c].fill (0);
 }
 
+void Engine::releaseAll() noexcept
+{
+    for (int slot = 0; slot <= maxChannels; ++slot)
+        for (int key = 0; key < 128; ++key)
+        {
+            auto& started = liveTargets[(size_t) slot][(size_t) key];
+            for (const int c : { (int) started.channel, (int) started.layer })
+                if (c >= 0 && c < maxChannels)
+                    endNote (c, 0, key + livePitchShift[(size_t) c][(size_t) key]);
+            started = {};
+        }
+    for (int c = 0; c < maxChannels; ++c)
+    {
+        for (auto& slot : sounding[(size_t) c])
+            if (slot.id != 0)
+            {
+                endNote (c, slot.id, slot.note);
+                slot.id = 0;
+            }
+        heldLive[(size_t) c] = 0;
+    }
+    numGenerated = 0;
+    for (auto& keys : deferred)
+        keys.fill (0.0f);
+}
+
 int Engine::tierOf (Role role) noexcept
 {
     switch (role)
@@ -224,6 +250,8 @@ void Engine::reset() noexcept
         keys.fill (0.0f);
     for (auto& shifts : livePitchShift)
         shifts.fill (0);
+    for (auto& keys : liveTargets)
+        keys.fill (LiveTarget {});
     clockWasRunning = false;
     analyzer.reset();
     chordListener.reset();
@@ -1304,8 +1332,18 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
             auto target = noteTarget (n.number, n.velocity, roles);
             if (n.channel >= 0 && n.channel < maxChannels)
                 target = { n.channel, n.number, -1 };
+            auto& started = liveTargets[(size_t) std::clamp (n.channel + 1, 0, maxChannels)][(size_t) std::clamp (n.number, 0, 127)];
+            const bool keyDown = n.on && n.velocity > 0.0f;
+            if (! keyDown && (started.channel >= 0 || started.layer >= 0))
+            {
+                target.channel = started.channel;   // a key ends where it started
+                target.layer = started.layer;
+                started = {};
+            }
             if (running && helpTiming (settings, bank, n, target, offset, bpm, numMerged, numSamples))
                 continue;   // it plays a little later, on its step
+            if (keyDown)
+                started = { (std::int8_t) target.channel, (std::int8_t) target.layer };
 
             for (const int c : { target.channel, target.layer })
             {

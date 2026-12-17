@@ -546,6 +546,16 @@ void testClips()
         check (rig.notes (5) == Notes { { bar, 40 }, { 2 * bar, 43 } }, "a two-bar clip placed on bar 2 starts from its own beginning");
     }
 
+    // Arrangement mode with nothing arranged leaves every channel to the pattern.
+    {
+        SeqRig rig;
+        rig.arrange = true;
+        trig (*rig.bank, 0, 0, 0, 36);
+        rig.run (2 * bar);
+        check (rig.onsets (0) == std::vector<int> { 0, bar } && rig.seq.getChannelPattern (0) == 0,
+               "an empty arrangement plays the pattern instead of silence");
+    }
+
     // Saving, and laying out the song.
     {
         auto bank = emptyBank();

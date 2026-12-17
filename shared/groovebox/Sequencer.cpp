@@ -287,6 +287,7 @@ int Sequencer::process (const Bank& bank, int requestedPattern, bool running, do
     };
 
     fillNow = fill;
+    arrange = arrange && bank.arrangement.length > 0;   // (an empty arrangement leaves the channels to the pattern)
     arranging = arrange;
     requestedPattern = std::clamp (requestedPattern, 0, numPatterns - 1);
 

@@ -388,6 +388,15 @@ void testNotes()
     layered.run (1000);
     check (layered.triggers.size() == 2 && layered.triggers[1].channel == 6, "a hard hit on the acid zone plays the pad too");
 
+    // Its key-up ends the pad as well (a note-off has no velocity to say it was a hard hit).
+    Rig hard;
+    hard.playing = false;
+    hard.settings.channels[6].ownOutput = true;
+    hard.pendingNotes = { { 0, 64, 1.0f, true }, { 4800, 64, 0.0f, false } };
+    hard.run (48000 * 3);
+    check (peakOf (hard.left[6], 0, 4800) > 0.01 && peakOf (hard.left[6], 48000 * 2) < 1.0e-4,
+           "and the key-up ends the pad's note too, so nothing hangs on");
+
     // Note-off shortens a pitched note
     Rig held, released;
     for (auto* r : { &held, &released })

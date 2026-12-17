@@ -121,8 +121,9 @@ void testReleases()
     live.playing = false;
     live.notes = { { 100, 64, 0.8f, true }, { 5000, 64, 0.0f, false } };
     live.run (6000);
-    check (live.releases.size() == 1 && live.releases[0].sampleOffset == 5000 && live.releases[0].note == 64 && ! live.releases[0].fromSequencer,
-           "a live note's key-up is reported");
+    check (live.releases.size() == 2 && live.releases[0].sampleOffset == 5000 && live.releases[0].note == 64 && ! live.releases[0].fromSequencer
+               && live.releases[1].sampleOffset == 5000 && live.releases[1].channel == 6,
+           "a live note's key-up is reported (a hard hit's on the acid line and on the pad layer it played)");
 }
 
 void testCv()

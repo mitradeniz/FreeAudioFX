@@ -245,6 +245,9 @@ public:
     /** Highest sidechain level since the last call (linear). */
     float takeSidechainPeak() noexcept { return sidechainPeak.exchange (0.0f); }
 
+    /** Ends every note now (the keys held, the sequencer's, funny mode's): a panic. Audio thread. */
+    void releaseAll() noexcept;
+
     /** A channel's highest level since the last call, after its fader, pan and ducking (linear; for meters). */
     float takeChannelPeak (int channel) noexcept;
 
@@ -374,6 +377,13 @@ private:
     RecordQueue recordQueue;
     std::array<OpenNote, 32> openNotes {};
     std::array<std::array<std::int8_t, 128>, maxChannels> livePitchShift {};   // what scale lock did to each held key
+    struct LiveTarget
+    {
+        std::int8_t channel = -1, layer = -1;
+    };
+    /** Where each held key started (by MIDI channel + 1, then key), so it ends there: a hard hit's pad layer
+        too (its note-off has no velocity to tell), and wherever the zones point by then. */
+    std::array<std::array<LiveTarget, 128>, maxChannels + 1> liveTargets {};
     // Timing help: how far (in beats) each live key's note-on was moved, so its note-off moves as far
     std::array<std::array<float, 128>, maxChannels + 1> deferred {};   // [note's channel + 1][key]
     bool helpTiming (const Settings&, const Bank*, const Note&, const Target&, int offset, double bpm, int& numMerged, int numSamples) noexcept;
