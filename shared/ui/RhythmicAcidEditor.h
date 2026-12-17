@@ -138,6 +138,7 @@ private:
     /** Smaller, bold button text. */
     struct Look : juce::LookAndFeel_V4
     {
+        Look();
         juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
     };
 

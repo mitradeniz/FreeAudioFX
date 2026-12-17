@@ -8,13 +8,15 @@ namespace
 {
 using namespace groovebox;
 
-const juce::Colour background (0xff0b0f18), panelTop (0xff111827), panelBottom (0xff0a0e16), line (0xff1f2a3d);
-const juce::Colour text (0xffd9e1f2), dim (0xff7d8aa6), lime (0xffb6ff2e), cyan (0xff2ec5ff), pink (0xffff2e88);
+// A matte black instrument: charcoal panels, warm off-white print, and a few soft LED colours.
+const juce::Colour background (0xff111111), panelTop (0xff1c1c1c), panelBottom (0xff161616), line (0xff2c2c2c);
+const juce::Colour text (0xffe8e4da), dim (0xff8c877d), lime (0xff95c96b), cyan (0xff6fb7c8), pink (0xffe0646f);
+const juce::Colour gold (0xffd9b264);   // the Eye of Ra
 
 const juce::Colour channelColours[activeChannels] = {
-    juce::Colour (0xffff5a36), juce::Colour (0xffff2e88), juce::Colour (0xffffd23f), juce::Colour (0xffff9f1c),
-    juce::Colour (0xffb6ff2e), juce::Colour (0xff2ec5ff), juce::Colour (0xff9b6bff), juce::Colour (0xff2effc4),
-    juce::Colour (0xffff6ad5), juce::Colour (0xffd4ff5a), juce::Colour (0xff6f8dff)
+    juce::Colour (0xffe0705a), juce::Colour (0xffd9668a), juce::Colour (0xffe2b85a), juce::Colour (0xffde9355),
+    juce::Colour (0xff9ccb6c), juce::Colour (0xff69aed6), juce::Colour (0xff9d8ad6), juce::Colour (0xff62bfa7),
+    juce::Colour (0xffcf7fb8), juce::Colour (0xffc2cf78), juce::Colour (0xff8294d6)
 };   // by instrument (KICK ... SPACE): a channel takes its instrument's colour
 
 juce::Colour colourOfRole (Role role)
@@ -50,11 +52,14 @@ juce::String noteName (int note)
 
 void drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, juce::Colour accent)
 {
+    // A slightly raised plate: the case's print shows through faintly, a highlight along its top edge.
     const auto rf = r.toFloat();
-    g.setGradientFill (juce::ColourGradient (panelTop, rf.getX(), rf.getY(), panelBottom, rf.getX(), rf.getBottom(), false));
+    g.setGradientFill (juce::ColourGradient (panelTop.withAlpha (0.86f), rf.getX(), rf.getY(), panelBottom.withAlpha (0.88f), rf.getX(), rf.getBottom(), false));
     g.fillRoundedRectangle (rf, 10.0f);
     g.setColour (line);
     g.drawRoundedRectangle (rf.reduced (0.5f), 10.0f, 1.5f);
+    g.setColour (juce::Colours::white.withAlpha (0.05f));
+    g.drawHorizontalLine ((int) rf.getY() + 1, rf.getX() + 10.0f, rf.getRight() - 10.0f);
 
     if (title.isNotEmpty())
     {
@@ -64,6 +69,56 @@ void drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& t
         g.setFont (font (11.0f, true));
         g.drawText (title, r.getX() + 34, r.getY() + 10, r.getWidth() - 50, 18, juce::Justification::centredLeft);
     }
+}
+
+/** The Eye of Ra (the wedjat), drawn in strokes into `area` (about 3:2): the brow, the eye with its
+    long outer line, the pupil, the falcon's drop below it and the spiral. */
+void drawEyeOfRa (juce::Graphics& g, juce::Rectangle<float> area, juce::Colour colour, float stroke)
+{
+    const float w = area.getWidth(), h = area.getHeight(), x = area.getX(), y = area.getY();
+    const auto at = [x, y, w, h] (float u, float v) { return juce::Point<float> (x + u * w, y + v * h); };
+    juce::Path lines;
+
+    // The brow, thick at the nose and thinning out.
+    juce::Path brow;
+    brow.startNewSubPath (at (0.06f, 0.20f));
+    brow.quadraticTo (at (0.45f, 0.00f), at (0.94f, 0.14f));
+    brow.lineTo (at (0.92f, 0.22f));
+    brow.quadraticTo (at (0.45f, 0.10f), at (0.08f, 0.30f));
+    brow.closeSubPath();
+
+    // The eye, and its line out past the corner.
+    lines.startNewSubPath (at (0.10f, 0.50f));
+    lines.quadraticTo (at (0.40f, 0.24f), at (0.78f, 0.44f));
+    lines.lineTo (at (1.00f, 0.46f));
+    lines.startNewSubPath (at (0.10f, 0.50f));
+    lines.quadraticTo (at (0.42f, 0.70f), at (0.78f, 0.44f));
+
+    // The drop straight down, and the spiral.
+    lines.startNewSubPath (at (0.34f, 0.64f));
+    lines.quadraticTo (at (0.30f, 0.82f), at (0.30f, 0.98f));
+    lines.startNewSubPath (at (0.50f, 0.66f));
+    lines.quadraticTo (at (0.62f, 0.86f), at (0.74f, 0.88f));
+    lines.quadraticTo (at (0.86f, 0.88f), at (0.84f, 0.76f));
+    lines.quadraticTo (at (0.81f, 0.68f), at (0.74f, 0.72f));
+
+    g.setColour (colour);
+    g.fillPath (brow);
+    g.strokePath (lines, juce::PathStrokeType (stroke, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    const float r = 0.11f * h;
+    g.fillEllipse (juce::Rectangle<float> (2.0f * r, 2.0f * r).withCentre (at (0.43f, 0.47f)));
+}
+
+/** The case: matte black with eyes of Ra printed faintly over it in rows (the panels let them show through). */
+void paintCase (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    g.setColour (background);
+    g.fillRect (area);
+    const auto faintGold = gold.withAlpha (0.10f);
+    for (int row = 0; row * 64 < area.getHeight(); ++row)
+        for (int col = -1; col * 120 < area.getWidth(); ++col)
+            drawEyeOfRa (g, { (float) (area.getX() + col * 120 + (row % 2) * 60 + 18), (float) (area.getY() + row * 64 + 14), 42.0f, 28.0f },
+                         faintGold, 1.4f);
 }
 
 void label (juce::Graphics& g, const juce::String& s, int x, int y, int w = 90)
@@ -77,7 +132,7 @@ void styleButton (juce::TextButton& b, juce::Colour on, bool toggles = true)
 {
     b.setClickingTogglesState (toggles);
     b.setWantsKeyboardFocus (false);
-    b.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff111724));
+    b.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1f1f1f));
     b.setColour (juce::TextButton::buttonOnColourId, on.withAlpha (0.28f));
     b.setColour (juce::TextButton::textColourOffId, toggles ? dim : text);
     b.setColour (juce::TextButton::textColourOnId, on);
@@ -91,7 +146,7 @@ void styleSlider (juce::Slider& s, double min, double max, double interval, std:
     s.textFromValueFunction = std::move (toText);
     s.setWantsKeyboardFocus (false);
     s.setColour (juce::Slider::trackColourId, lime.withAlpha (0.6f));
-    s.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff1a2232));
+    s.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff2b2b2b));
     s.setColour (juce::Slider::thumbColourId, text);
     s.setColour (juce::Slider::textBoxTextColourId, text);
     s.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
@@ -100,6 +155,21 @@ void styleSlider (juce::Slider& s, double min, double max, double interval, std:
 } // namespace
 
 //==============================================================================
+RhythmicAcidPanel::Look::Look()
+{
+    // Menus, boxes and text fields in the same matte greys (the standard scheme is blue-grey).
+    setColourScheme ({ juce::Colour (0xff1a1a1a), juce::Colour (0xff111111), juce::Colour (0xff1f1f1f), juce::Colour (0xff3a3a3a),
+                       text, juce::Colour (0xff2b2b2b), juce::Colour (0xff111111), gold, text });
+    setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff1f1f1f));
+    setColour (juce::ComboBox::outlineColourId, juce::Colour (0xff3a3a3a));
+    setColour (juce::ComboBox::arrowColourId, dim);
+    setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff1c1c1c));
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, gold.withAlpha (0.25f));
+    setColour (juce::PopupMenu::highlightedTextColourId, text);
+    setColour (juce::BubbleComponent::backgroundColourId, juce::Colour (0xff1c1c1c));
+    setColour (juce::BubbleComponent::outlineColourId, juce::Colour (0xff3a3a3a));
+}
+
 juce::Font RhythmicAcidPanel::Look::getTextButtonFont (juce::TextButton&, int buttonHeight)
 {
     return font (juce::jmin (12.0f, (float) buttonHeight * 0.45f), true);
@@ -153,11 +223,11 @@ public:
                     continue;
                 const auto r = keyBounds (k).reduced (1.0f, 0.0f);
                 const bool lit = k == pressed || isHeld (k);
-                g.setColour (lit ? colour : (isBlack (k) ? juce::Colour (0xff0b0f18) : juce::Colour (0xff1c2434)));
+                g.setColour (lit ? colour : (isBlack (k) ? juce::Colour (0xff111111) : juce::Colour (0xff262626)));
                 g.fillRoundedRectangle (r, 3.0f);
                 g.setColour (colour.withAlpha (0.35f));
                 g.drawRoundedRectangle (r, 3.0f, 1.0f);
-                g.setColour (lit ? juce::Colour (0xff05070b) : dim);
+                g.setColour (lit ? juce::Colour (0xff0c0c0c) : dim);
                 g.setFont (font (9.0f, true));
                 if (const auto it = letters.find (k); it != letters.end())
                     g.drawText (it->second, r.toNearestInt().removeFromBottom (16), juce::Justification::centred);
@@ -218,7 +288,7 @@ public:
         {
             g.setColour (b.colour);
             g.fillRoundedRectangle (b.area.toFloat(), 4.0f);
-            g.setColour (juce::Colour (0xff05070b));
+            g.setColour (juce::Colour (0xff0c0c0c));
             g.setFont (font (10.0f, true));
             g.drawText (b.text, b.area, juce::Justification::centred);
         }
@@ -288,9 +358,9 @@ public:
         {
             const auto action = key.name == "tab" ? KeyAction {} : panel.processor.keyMap.find (key.name);
             const auto colour = colourOf (action);
-            g.setColour (action.type == KeyAction::none ? juce::Colour (0xff111724) : colour.withAlpha (0.3f));
+            g.setColour (action.type == KeyAction::none ? juce::Colour (0xff1f1f1f) : colour.withAlpha (0.3f));
             g.fillRoundedRectangle (key.area.toFloat(), 7.0f);
-            g.setColour (action.type == KeyAction::none ? juce::Colour (0xff2a3346) : colour);
+            g.setColour (action.type == KeyAction::none ? juce::Colour (0xff3a3a3a) : colour);
             g.drawRoundedRectangle (key.area.toFloat().reduced (0.5f), 7.0f, 1.5f);
             g.setColour (text);
             g.setFont (font (key.name.length() > 1 ? 12.0f : 18.0f, true));
@@ -366,7 +436,7 @@ private:
             case KeyAction::loop:       return cyan;
             case KeyAction::repeat:     return pink;
             case KeyAction::pattern:    return lime;
-            case KeyAction::step:       return juce::Colour (0xffffd23f);
+            case KeyAction::step:       return juce::Colour (0xffe2b85a);
             case KeyAction::parameter:  return cyan;
             case KeyAction::none:
             default:                    return dim;
@@ -442,7 +512,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto r = getLocalBounds().toFloat();
-        g.setColour (juce::Colour (0xff0a0d14));
+        g.setColour (juce::Colour (0xff0e0e0e));
         g.fillRoundedRectangle (r, 6.0f);
         g.setColour (pink.withAlpha (0.25f));
         g.drawVerticalLine (getWidth() / 2, 0.0f, r.getBottom());
@@ -518,8 +588,8 @@ public:
                 slider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
                 slider.setPopupDisplayEnabled (true, true, this);
                 slider.setWantsKeyboardFocus (false);
-                slider.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff1a2232));
-                slider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff1a2232));
+                slider.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff2b2b2b));
+                slider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff2b2b2b));
                 slider.setColour (juce::Slider::thumbColourId, text);
                 if (ids[(size_t) i].isEmpty())
                     continue;
@@ -529,7 +599,7 @@ public:
                 panel.controlParameters[&slider] = ids[(size_t) i];
                 addAndMakeVisible (slider);
             }
-            styleButton (s.mute, juce::Colour (0xffffd23f));
+            styleButton (s.mute, juce::Colour (0xffe2b85a));
             styleButton (s.solo, cyan);
             if (col < maxChannels)
             {
@@ -631,7 +701,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (background);
+        paintCase (g, getLocalBounds());
         drawPanel (g, getLocalBounds().reduced (20, 0).withTrimmedBottom (4),
                    "MIXER  -  every channel at once: sends, duck, pan, fader and meter.  Double-click resets, right-click learns.", lime);
 
@@ -644,7 +714,7 @@ public:
             const bool selected = channelColumn && col == panel.channel;
             const auto colour = colourFor (col);
 
-            g.setColour (selected ? colour.withAlpha (0.10f) : juce::Colour (0xff0f1420));
+            g.setColour (selected ? colour.withAlpha (0.10f) : juce::Colour (0xff191919));
             g.fillRoundedRectangle (c.toFloat(), 7.0f);
             g.setColour (selected ? colour : colour.withAlpha (empty ? 0.25f : 0.35f));
             g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 7.0f, selected ? 2.0f : 1.0f);
@@ -684,18 +754,18 @@ public:
                 const float db = gain > 0.0f ? juce::Decibels::gainToDecibels (gain, -60.0f) : -60.0f;
                 return meter.getHeight() * juce::jlimit (0.0f, 1.0f, levelNormalised (db));
             };
-            g.setColour (juce::Colour (0xff1a2232));
+            g.setColour (juce::Colour (0xff2b2b2b));
             g.fillRoundedRectangle (meter, 2.0f);
             const float h = heightOf (s.meter);
             const float zeroDb = meter.getBottom() - heightOf (1.0f);
-            g.setGradientFill (juce::ColourGradient (lime, 0.0f, meter.getBottom(), juce::Colour (0xffffd23f), 0.0f, zeroDb + 20.0f, false));
+            g.setGradientFill (juce::ColourGradient (lime, 0.0f, meter.getBottom(), juce::Colour (0xffe2b85a), 0.0f, zeroDb + 20.0f, false));
             g.fillRect (meter.withTop (meter.getBottom() - h));
             if (s.hold > 0.0f)
             {
                 g.setColour (s.hold >= 0.999f ? pink : text);
                 g.fillRect (meter.getX(), meter.getBottom() - heightOf (s.hold) - 1.0f, meter.getWidth(), 2.0f);
             }
-            g.setColour (s.clipFor > 0 ? pink : juce::Colour (0xff2a3346));
+            g.setColour (s.clipFor > 0 ? pink : juce::Colour (0xff3a3a3a));
             g.fillRect (meter.getX(), meter.getY() - 8.0f, meter.getWidth(), 5.0f);
 
             // Ticks: 0, -12, -24 and -48 dB.
@@ -750,7 +820,7 @@ private:
 
     static constexpr const char* knobNames[4] = { "DELAY", "REVERB", "DUCK", "PAN" };
     static constexpr const char* masterNames[4] = { "COMP", "", "DUCK REL", "" };
-    const juce::Colour faintLine { 0xff3a4660 };
+    const juce::Colour faintLine { 0xff474747 };
 
     /** The parameters of a column: delay, reverb, duck, pan, fader (empty: none). */
     static std::array<juce::String, 5> idsOf (int col)
@@ -855,7 +925,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (background);
+        paintCase (g, getLocalBounds());
         drawPanel (g, getLocalBounds().reduced (20, 0).withTrimmedBottom (4),
                    "SESSION  -  click a clip to play it on its channel (from the next pattern change); a row's button plays the whole row", lime);
 
@@ -882,7 +952,7 @@ public:
                 const auto bits = previews[(size_t) r][(size_t) c];
                 const bool hasClip = bits != 0 && ! empty;
                 const bool playing = hasClip && now == r, queued = ! empty && next == r;
-                g.setColour (playing ? colour.withAlpha (0.5f) : hasClip ? colour.withAlpha (0.16f) : juce::Colour (0xff0f1420));
+                g.setColour (playing ? colour.withAlpha (0.5f) : hasClip ? colour.withAlpha (0.16f) : juce::Colour (0xff191919));
                 g.fillRoundedRectangle (cell, 5.0f);
                 if (queued && blink)
                 {
@@ -896,7 +966,7 @@ public:
                 }
                 if (! hasClip)
                 {
-                    g.setColour (juce::Colour (0xff1c2434));
+                    g.setColour (juce::Colour (0xff262626));
                     g.fillRect (juce::Rectangle<float> (6.0f, 6.0f).withCentre (cell.getCentre()));
                     continue;
                 }
@@ -930,9 +1000,9 @@ public:
         {
             const auto b = sceneBounds (r).toFloat();
             const bool isPlaying = r == playingPattern, isQueued = r == queuedPattern;
-            g.setColour (isPlaying ? lime.withAlpha (0.3f) : juce::Colour (0xff111724));
+            g.setColour (isPlaying ? lime.withAlpha (0.3f) : juce::Colour (0xff1f1f1f));
             g.fillRoundedRectangle (b, 5.0f);
-            g.setColour (isQueued && blink ? lime : isPlaying ? lime : juce::Colour (0xff2a3346));
+            g.setColour (isQueued && blink ? lime : isPlaying ? lime : juce::Colour (0xff3a3a3a));
             g.drawRoundedRectangle (b.reduced (0.5f), 5.0f, isQueued ? 2.0f : 1.0f);
             juce::Path play;
             play.addTriangle (b.getX() + 10.0f, b.getCentreY() - 6.0f, b.getX() + 10.0f, b.getCentreY() + 6.0f, b.getX() + 20.0f, b.getCentreY());
@@ -1065,7 +1135,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (background);
+        paintCase (g, getLocalBounds());
         drawPanel (g, getLocalBounds().reduced (20, 0).withTrimmedBottom (4),
                    "ARRANGE  -  paint each channel's patterns along the bars (drag; right-drag erases, shift-click picks a pattern)", lime);
         label (g, "BRUSH", 216, 35, 54);
@@ -1090,7 +1160,7 @@ public:
         {
             const auto colour = panel.colourOf (c);
             const auto rowTop = gridY + c * rowHeight;
-            g.setColour (c == panel.channel ? colour.withAlpha (0.12f) : juce::Colour (0xff0f1420));
+            g.setColour (c == panel.channel ? colour.withAlpha (0.12f) : juce::Colour (0xff191919));
             g.fillRoundedRectangle (26.0f, (float) rowTop, 90.0f, (float) rowHeight - 6.0f, 5.0f);
             g.setColour (colour);
             g.fillRect (30, rowTop + 8, 3, 14);
@@ -1101,7 +1171,7 @@ public:
             {
                 const auto cell = cellBounds (c, b).toFloat();
                 const bool inside = b < arrangement.length;
-                g.setColour (inside ? juce::Colour (0xff131a28) : juce::Colour (0xff0b0f18));
+                g.setColour (inside ? juce::Colour (0xff1d1d1d) : juce::Colour (0xff111111));
                 g.fillRect (cell.reduced (0.5f, 0.0f));
                 const int pattern = arrangement.at (c, b);
                 if (pattern < 0)
@@ -1125,7 +1195,7 @@ public:
         // Bar lines every four bars, and where the arrangement plays.
         for (int b = firstBar; b <= firstBar + barsShown; b += 4)
         {
-            g.setColour (juce::Colour (0xff2a3346));
+            g.setColour (juce::Colour (0xff3a3a3a));
             g.fillRect (gridX + (b - firstBar) * barWidth, gridY - 4, 1, maxChannels * rowHeight);
         }
         if (arrangement.length > 0 && arrangement.length >= firstBar && arrangement.length <= firstBar + barsShown)
@@ -1231,7 +1301,7 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     {
         auto& ch = channels[(size_t) c];
         styleButton (ch.own, colourOfRole (roleOf (c)));
-        styleButton (ch.mute, juce::Colour (0xffffd23f));
+        styleButton (ch.mute, juce::Colour (0xffe2b85a));
         styleButton (ch.solo, cyan);
         ch.ownAttachment = std::make_unique<ButtonAttachment> (processor.getParameters(), RhythmicAcidProcessor::outputId (c), ch.own);
         ch.muteAttachment = std::make_unique<ButtonAttachment> (processor.getParameters(), RhythmicAcidProcessor::muteId (c), ch.mute);
@@ -1355,7 +1425,7 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
         knob.setTextBoxStyle (juce::Slider::TextBoxBelow, true, 56, 16);
         knob.setWantsKeyboardFocus (false);
         knob.setColour (juce::Slider::rotarySliderFillColourId, lime);
-        knob.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff1a2232));
+        knob.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff2b2b2b));
         knob.setColour (juce::Slider::thumbColourId, text);
         knob.setColour (juce::Slider::textBoxTextColourId, text);
         knob.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
@@ -1460,7 +1530,7 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
         knob.setTextBoxStyle (juce::Slider::TextBoxBelow, true, 62, 16);
         knob.setWantsKeyboardFocus (false);
         knob.setColour (juce::Slider::rotarySliderFillColourId, i < 6 ? lime : cyan);
-        knob.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff1a2232));
+        knob.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff2b2b2b));
         knob.setColour (juce::Slider::thumbColourId, text);
         knob.setColour (juce::Slider::textBoxTextColourId, text);
         knob.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
@@ -1523,7 +1593,7 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     quantizeKnob.setTextBoxStyle (juce::Slider::TextBoxRight, true, 56, 20);
     quantizeKnob.setWantsKeyboardFocus (false);
     quantizeKnob.setColour (juce::Slider::trackColourId, pink.withAlpha (0.6f));
-    quantizeKnob.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff1a2232));
+    quantizeKnob.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff2b2b2b));
     quantizeKnob.setColour (juce::Slider::thumbColourId, text);
     quantizeKnob.setColour (juce::Slider::textBoxTextColourId, text);
     quantizeKnob.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
@@ -1560,7 +1630,7 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     controlParameters[&rootBox] = "scale_root";
     controlParameters[&scaleBox] = "scale";
     // Funny mode
-    styleButton (funnyTab, juce::Colour (0xffffd23f));
+    styleButton (funnyTab, juce::Colour (0xffe2b85a));
     funnyTab.setRadioGroupId (17);
     funnyTab.onClick = [this] { showBottom (3); };
     addAndMakeVisible (funnyTab);
@@ -1569,7 +1639,7 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
                                                                        { &chordsButton, "funny_chords" }, { &buildButton, "funny_build" } };
     for (const auto& [button, id] : funnyButtons)
     {
-        styleButton (*button, juce::Colour (0xffffd23f));
+        styleButton (*button, juce::Colour (0xffe2b85a));
         funnyButtonAttachments.push_back (std::make_unique<ButtonAttachment> (state, id, *button));
         controlParameters[button] = id;
         addChildComponent (*button);
@@ -1580,7 +1650,7 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
         auto& slider = funnySliders[i];
         styleSlider (slider, 0.0, 100.0, 1.0, nullptr);
         slider.setTextBoxStyle (juce::Slider::TextBoxRight, true, 48, 20);
-        slider.setColour (juce::Slider::trackColourId, juce::Colour (0xffffd23f).withAlpha (0.6f));
+        slider.setColour (juce::Slider::trackColourId, juce::Colour (0xffe2b85a).withAlpha (0.6f));
         funnySliderAttachments.push_back (std::make_unique<SliderAttachment> (state, sliderIds[i], slider));
         controlParameters[&slider] = sliderIds[i];
         addChildComponent (slider);
@@ -1787,7 +1857,7 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
         loopLevelKnob.setTextBoxStyle (juce::Slider::TextBoxBelow, true, 64, 16);
         loopLevelKnob.setWantsKeyboardFocus (false);
         loopLevelKnob.setColour (juce::Slider::rotarySliderFillColourId, cyan);
-        loopLevelKnob.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff1a2232));
+        loopLevelKnob.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff2b2b2b));
         loopLevelKnob.setColour (juce::Slider::textBoxTextColourId, text);
         loopLevelKnob.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
         loopSliderAttachments.push_back (std::make_unique<SliderAttachment> (state, "loop_level", loopLevelKnob));
@@ -2048,9 +2118,9 @@ void RhythmicAcidPanel::resized()
     keyPage->setBounds (getLocalBounds());
     for (auto* viewPage : { (juce::Component*) mixerPage.get(), (juce::Component*) sessionPage.get(), (juce::Component*) arrangePage.get() })
         viewPage->setBounds (0, 60, getWidth(), getHeight() - 60);
-    mixerButton.setBounds (320, 18, 74, 24);
-    sessionButton.setBounds (398, 18, 80, 24);
-    arrangeButton.setBounds (482, 18, 84, 24);
+    mixerButton.setBounds (366, 18, 74, 24);
+    sessionButton.setBounds (444, 18, 80, 24);
+    arrangeButton.setBounds (528, 18, 84, 24);
 
     loadButton.setBounds (672, 800, 64, 26);
     recordButton.setBounds (742, 800, 78, 26);
@@ -2495,8 +2565,8 @@ void RhythmicAcidPanel::refresh()
     playButton.setToggleState (processor.getOwnClockRunning(), juce::dontSendNotification);
     midiOutButton.setToggleState (processor.getMidiOutTest(), juce::dontSendNotification);
     const bool recording = processor.isRecording();
-    recButton.setColour (juce::TextButton::buttonColourId, recording ? pink.withAlpha (0.35f) : juce::Colour (0xff111724));
-    recordButton2.setColour (juce::TextButton::buttonColourId, recording ? pink.withAlpha (0.35f) : juce::Colour (0xff111724));
+    recButton.setColour (juce::TextButton::buttonColourId, recording ? pink.withAlpha (0.35f) : juce::Colour (0xff1f1f1f));
+    recordButton2.setColour (juce::TextButton::buttonColourId, recording ? pink.withAlpha (0.35f) : juce::Colour (0xff1f1f1f));
     recButton.setButtonText (recording ? "REC ON" : "REC");
     styleMenuButton.setButtonText (processor.getStyle() >= 0 ? "STYLE: " + juce::String (styleName (processor.getStyle())) : juce::String ("STYLE"));
     undoRecButton.setEnabled (processor.canUndoRecording());
@@ -2513,7 +2583,7 @@ void RhythmicAcidPanel::refresh()
         {
             b->setButtonText (word);
             b->setColour (juce::TextButton::buttonColourId, busy ? pink.withAlpha (0.35f) : state == State::Playing ? cyan.withAlpha (0.25f)
-                                                                                         : juce::Colour (0xff111724));
+                                                                                         : juce::Colour (0xff1f1f1f));
         }
     }
     updateEyes();
@@ -2701,7 +2771,7 @@ void RhythmicAcidPanel::paintPlay (juce::Graphics& g)
 
 void RhythmicAcidPanel::paintFunny (juce::Graphics& g)
 {
-    const auto yellow = juce::Colour (0xffffd23f);
+    const auto yellow = juce::Colour (0xffe2b85a);
     drawPanel (g, { 20, 770, 1160, 120 }, "FUNNY MODE  -  answers the sidechain input", yellow);
     static constexpr const char* names[] = { "HITS", "ENERGY", "SPACE" };
     for (size_t i = 0; i < funnySliders.size(); ++i)
@@ -2710,7 +2780,7 @@ void RhythmicAcidPanel::paintFunny (juce::Graphics& g)
     // What it hears.
     const int x = 580;
     label (g, "HEARING", x, 799, 60);
-    g.setColour (juce::Colour (0xff0a0d14));
+    g.setColour (juce::Colour (0xff0e0e0e));
     g.fillRoundedRectangle ((float) x + 64.0f, 806.0f, 110.0f, 10.0f, 3.0f);
     g.setColour (listening.playing ? yellow : dim);
     g.fillRoundedRectangle ((float) x + 64.0f, 806.0f, 110.0f * listening.level, 10.0f, 3.0f);
@@ -2838,7 +2908,7 @@ void RhythmicAcidPanel::paintSong (juce::Graphics& g)
     for (int i = 0; i < std::min (songLength, 15); ++i)
     {
         const auto r = songBounds (i).toFloat();
-        g.setColour (i == playing ? pink.withAlpha (0.35f) : juce::Colour (0xff111724));
+        g.setColour (i == playing ? pink.withAlpha (0.35f) : juce::Colour (0xff1f1f1f));
         g.fillRoundedRectangle (r, 5.0f);
         g.setColour (i == songSelected ? juce::Colours::white : pink.withAlpha (0.4f));
         g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, i == songSelected ? 2.0f : 1.0f);
@@ -2899,7 +2969,7 @@ std::vector<RhythmicAcidPanel::Badge> RhythmicAcidPanel::badges() const
             case KeyAction::select:
             {
                 const auto tile = tileBounds (juce::jlimit (0, maxChannels - 1, action.value));
-                on ({ tile.getRight() - 58, tile.getY() + 4, 26, 16 }, name, juce::Colour (0xffc9d2e3));
+                on ({ tile.getRight() - 58, tile.getY() + 4, 26, 16 }, name, juce::Colour (0xffd6d1c6));
                 break;
             }
             case KeyAction::play:
@@ -2963,7 +3033,7 @@ std::vector<RhythmicAcidPanel::Badge> RhythmicAcidPanel::badges() const
             onComponent (*component, mapping.replace ("CC ", "CC"), cyan);
 
     if (! elsewhere.isEmpty())
-        on ({ 20, 152, 1160, 18 }, "ALSO:  " + elsewhere.joinIntoString ("   "), juce::Colour (0xffc9d2e3));
+        on ({ 20, 152, 1160, 18 }, "ALSO:  " + elsewhere.joinIntoString ("   "), juce::Colour (0xffd6d1c6));
     return result;
 }
 
@@ -3142,7 +3212,7 @@ void RhythmicAcidPanel::paintSampler (juce::Graphics& g)
 
     // The waveform, with its slices.
     const juce::Rectangle<int> area (waveX, waveY, waveWidth, waveHeight);
-    g.setColour (juce::Colour (0xff0a0d14));
+    g.setColour (juce::Colour (0xff0e0e0e));
     g.fillRoundedRectangle (area.toFloat(), 6.0f);
     for (int i = 1; i < slices; i += 2)
     {
@@ -3543,19 +3613,19 @@ void RhythmicAcidPanel::paintMiddle (juce::Graphics& g)
 void RhythmicAcidPanel::paintScreen (juce::Graphics& g, juce::Rectangle<int> area)
 {
     const auto bezel = area.toFloat();
-    g.setColour (juce::Colour (0xff070a10));
+    g.setColour (juce::Colour (0xff0b0b0b));
     g.fillRoundedRectangle (bezel, 10.0f);
     g.setColour (line);
     g.drawRoundedRectangle (bezel.reduced (0.5f), 10.0f, 1.5f);
 
     const auto screen = bezel.reduced (9.0f);
-    g.setColour (juce::Colour (0xff02070b));
+    g.setColour (juce::Colour (0xff070707));
     g.fillRoundedRectangle (screen, 6.0f);
-    g.setColour (juce::Colour (0x07ffffff));
+    g.setColour (juce::Colour (0x04ffffff));
     for (float y = screen.getY() + 1.0f; y < screen.getBottom(); y += 3.0f)
         g.drawHorizontalLine ((int) y, screen.getX() + 2.0f, screen.getRight() - 2.0f);
 
-    const juce::Colour ink (0xffc8f7ff);
+    const juce::Colour ink (0xffece6d8);
     const auto faint = ink.withAlpha (0.38f);
     const int x0 = (int) screen.getX() + 12, y0 = (int) screen.getY() + 6, w = (int) screen.getWidth() - 24;
     const auto now = juce::Time::getMillisecondCounter();
@@ -3639,7 +3709,7 @@ void RhythmicAcidPanel::paintScreen (juce::Graphics& g, juce::Rectangle<int> are
                 g.fillRoundedRectangle (r, 3.0f);
             else
                 g.drawRoundedRectangle (r, 3.0f, 1.0f);
-            g.setColour (on ? juce::Colour (0xff02070b) : faint);
+            g.setColour (on ? juce::Colour (0xff070707) : faint);
             g.drawText (word, r.toNearestInt(), juce::Justification::centred);
             x += width + 6;
         };
@@ -3670,7 +3740,7 @@ void RhythmicAcidPanel::paintScreen (juce::Graphics& g, juce::Rectangle<int> are
         if (processor.getParameters().getRawParameterValue ("song_mode")->load() > 0.5f)
             chip ("SONG " + juce::String (processor.getSongEntry() + 1), pink, true);
         if (processor.getParameters().getRawParameterValue ("funny")->load() > 0.5f)
-            chip ("FUNNY", juce::Colour (0xffffd23f), true);
+            chip ("FUNNY", juce::Colour (0xffe2b85a), true);
         if (processor.isArranging())
             chip (processor.getArrangement().length > 0 ? "ARRANGE" : "ARRANGE EMPTY", lime, processor.getArrangement().length > 0);
 
@@ -3735,7 +3805,7 @@ void RhythmicAcidPanel::paintScreen (juce::Graphics& g, juce::Rectangle<int> are
         g.setFont (screenFont (learningKey ? 15.0f : 20.0f));
         const int width = juce::jmin ((int) screen.getWidth() - 40, juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), word) + 40);
         const auto box = juce::Rectangle<int> (width, 40).withCentre (screen.getCentre().toInt());
-        g.setColour (juce::Colour (0xf002070b));
+        g.setColour (juce::Colour (0xf0070707));
         g.fillRoundedRectangle (box.toFloat(), 6.0f);
         g.setColour (ink);
         g.drawRoundedRectangle (box.toFloat(), 6.0f, 1.5f);
@@ -3844,9 +3914,9 @@ void RhythmicAcidPanel::paintEyes (juce::Graphics& g, const Eyes& e) const
         const juce::Point<float> c (e.centre.x + (side == 0 ? -15.0f : 15.0f), e.centre.y);
         const auto ball = juce::Rectangle<float> (26.0f, 24.0f).withCentre (c);
 
-        g.setColour (juce::Colour (0xff05070b));
+        g.setColour (juce::Colour (0xff0c0c0c));
         g.fillEllipse (ball.expanded (3.0f));
-        g.setColour (juce::Colour (0xffe9f1ff));
+        g.setColour (juce::Colour (0xfff1ede4));
         g.fillEllipse (ball);
 
         {
@@ -3859,7 +3929,7 @@ void RhythmicAcidPanel::paintEyes (juce::Graphics& g, const Eyes& e) const
             g.setColour (iris);
             g.fillEllipse (juce::Rectangle<float> (13.0f, 13.0f).withCentre (at));
             const float pupil = 5.0f + 2.5f * e.pulse;
-            g.setColour (juce::Colour (0xff05070b));
+            g.setColour (juce::Colour (0xff0c0c0c));
             g.fillEllipse (juce::Rectangle<float> (pupil, pupil).withCentre (at));
             g.setColour (juce::Colours::white.withAlpha (0.85f));
             g.fillEllipse (at.x - 4.0f, at.y - 5.0f, 3.0f, 3.0f);
@@ -3867,32 +3937,35 @@ void RhythmicAcidPanel::paintEyes (juce::Graphics& g, const Eyes& e) const
             // The lids: closing from above and below while blinking.
             if (closed > 0.0f)
             {
-                g.setColour (juce::Colour (0xff1a2233));
+                g.setColour (juce::Colour (0xff272727));
                 const float h = ball.getHeight() * 0.5f * closed;
                 g.fillRect (ball.withHeight (h));
                 g.fillRect (ball.withTrimmedTop (ball.getHeight() - h));
             }
         }
-        g.setColour (juce::Colour (0xff2a3550));
+        g.setColour (juce::Colour (0xff383838));
         g.drawEllipse (ball, 1.5f);
     }
 }
 
 void RhythmicAcidPanel::paint (juce::Graphics& g)
 {
-    g.fillAll (background);
+    paintCase (g, getLocalBounds());
 
-    // Header: the eyes in the corners, the name, the files and the key map
+    // Header: the eyes in the corners, the Eye of Ra and the name, the pages, the files and the key map
     {
+        g.setColour (background);
+        g.fillRect (0, 0, getWidth(), 58);
         for (const auto& e : eyes)
             paintEyes (g, e);
-        g.setFont (font (28.0f, true));
+        drawEyeOfRa (g, { 94.0f, 13.0f, 46.0f, 32.0f }, gold, 2.2f);
+        g.setFont (font (27.0f, true));
         const juce::String first ("RHYTHMIC "), second ("ACID");
-        const int x = 96;
+        const int x = 150;
         const int firstWidth = juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), first);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2effc4), (float) x, 0.0f, juce::Colour (0xff9b6bff), (float) (x + firstWidth), 0.0f, false));
+        g.setColour (text);
         g.drawText (first, x, 12, firstWidth + 4, 36, juce::Justification::centredLeft);
-        g.setColour (lime);
+        g.setColour (gold);
         g.drawText (second, x + firstWidth, 12, 110, 36, juce::Justification::centredLeft);
     }
 
@@ -3935,7 +4008,7 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
         {
             const auto r = patternBounds (i).toFloat();
             const bool isPlaying = i == playing && transport.clockRunning;
-            g.setColour (isPlaying ? lime.withAlpha (0.35f) : juce::Colour (0xff111724));
+            g.setColour (isPlaying ? lime.withAlpha (0.35f) : juce::Colour (0xff1f1f1f));
             g.fillRoundedRectangle (r, 5.0f);
             if (i == queued && blink)
             {
@@ -3975,7 +4048,7 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
                 g.drawText ("+ ADD", tile, juce::Justification::centred);
                 continue;
             }
-            g.setColour (c == channel ? colour.withAlpha (0.12f) : juce::Colour (0xff0f1420));
+            g.setColour (c == channel ? colour.withAlpha (0.12f) : juce::Colour (0xff191919));
             g.fillRoundedRectangle (tile.toFloat(), 8.0f);
             g.setColour (c == channel ? colour : colour.withAlpha (0.35f));
             g.drawRoundedRectangle (tile.toFloat().reduced (0.5f), 8.0f, c == channel ? 2.0f : 1.0f);
@@ -4019,7 +4092,7 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
         {
             const auto r = pageBounds (p).toFloat();
             const bool used = p * 16 < track.length;
-            g.setColour (p == page ? colour.withAlpha (0.4f) : juce::Colour (0xff111724));
+            g.setColour (p == page ? colour.withAlpha (0.4f) : juce::Colour (0xff1f1f1f));
             g.fillRoundedRectangle (r, 4.0f);
             g.setColour (used ? (p == page ? text : dim) : dim.withAlpha (0.35f));
             g.setFont (font (11.0f, true));
@@ -4040,11 +4113,11 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
             const bool inside = index < track.length;
 
             if (! inside)
-                g.setColour (juce::Colour (0xff0a0d14));
+                g.setColour (juce::Colour (0xff0e0e0e));
             else if (st.hasTrig())
                 g.setColour (colour.withAlpha (0.25f + 0.55f * st.velocity / 127.0f));
             else
-                g.setColour (juce::Colour (b % 4 == 0 ? 0xff182032 : 0xff111724));
+                g.setColour (juce::Colour (b % 4 == 0 ? 0xff252525 : 0xff1f1f1f));
             g.fillRoundedRectangle (r, 6.0f);
 
             if (index == playStep)
@@ -4059,12 +4132,12 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
             }
 
             g.setFont (font (10.0f, true));
-            g.setColour (inside ? (st.hasTrig() ? juce::Colour (0xff05070b) : dim) : dim.withAlpha (0.3f));
+            g.setColour (inside ? (st.hasTrig() ? juce::Colour (0xff0c0c0c) : dim) : dim.withAlpha (0.3f));
             g.drawText (juce::String (index + 1), r.toNearestInt().reduced (5, 3), juce::Justification::topLeft);
             if (! st.hasTrig() || ! inside)
                 continue;
 
-            g.setColour (juce::Colour (0xff05070b));
+            g.setColour (juce::Colour (0xff0c0c0c));
             if (instrumentOf (channel) == Role::sampler && samplerSettings.slices > 1)
             {
                 const int slices = samplerSettings.slices;
@@ -4128,12 +4201,12 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
         auto* parameter = processor.getParameters().getParameter (target);
         g.setColour (pink);
         g.drawFittedText ("MIDI LEARN: move a control for " + (parameter != nullptr ? parameter->getName (40) : target)
-                        + "  (Esc cancels)", 320, 44, 560, 15, juce::Justification::centredLeft, 1);
+                        + "  (Esc cancels)", 366, 44, 560, 15, juce::Justification::centredLeft, 1);
     }
     else if (projectMessage.isNotEmpty())
     {
         g.setColour (dim);
-        g.drawFittedText (projectMessage, 320, 44, 560, 15, juce::Justification::centredLeft, 1);
+        g.drawFittedText (projectMessage, 366, 44, 560, 15, juce::Justification::centredLeft, 1);
     }
 }
 
