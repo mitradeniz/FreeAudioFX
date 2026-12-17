@@ -180,8 +180,11 @@ Bitwig Studio and more, and how to set up a guitar track.
 JUCE's CMake API does not build for Android, so Rhythmic Acid has a Projucer
 project for it: `plugins/RhythmicAcid/Projucer/RhythmicAcid.jucer`, with the
 Android Studio project it writes already in `Builds/Android`. It is the same
-groovebox as the standalone app, with the desktop panel scaled to the screen
-(small on a phone, fine on a tablet); a touch layout is still to come.
+groovebox as the standalone app. On a phone the panel fills the screen's
+width and a rail on the right moves between its parts (**TOP**, **STEPS**,
+**PLAY**, **ALL**); on a tablet the whole panel fits.
+
+<p align="center"><img src="assets/rhythmic-acid-phone.png" width="70%" alt="Rhythmic Acid on a phone-sized screen, three times: the panel fills the width beside a rail of TOP, STEPS, PLAY and ALL buttons, showing the top (transport, LED screen, patterns), the steps (channels, sequencer, knobs) and the playing strip with the keyboard"></p>
 
 1. Build the collection with CMake once (above), so JUCE is in
    `build/_deps/juce-src`: the Android project takes JUCE from there.

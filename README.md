@@ -60,7 +60,7 @@ Every plugin is separate, so you can mix them freely: pedals into an amp, the Lo
 Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driven by a step sequencer. Put it on a MIDI track, press play, and start turning knobs. A small screen shows what is going on, a psychedelic LED screen draws the sound, Ra's sun disk burns softly in the corners and flares on the beat, and the Eye of Ra watches over the matte black case.
 
 <p align="center">
-  <img src="docs/assets/rhythmic-acid-screen.png" width="80%" alt="The LED screen's four scenes: geometric smiling faces, a kaleidoscope, a wave with rings, and the sun disks around the Eye of Ra">
+  <img src="docs/assets/rhythmic-acid-screen.png" width="80%" alt="The LED screen's scenes: geometric smiling faces, a spiralling kaleidoscope, a rainbow wave with rings, the sun disks around the Eye of Ra, and the chequered tunnel">
 </p>
 
 - **12 channels, 11 instruments:** kick, snare, hats, perc, acid, bass, pad, sampler, RAVE (hoover, stabs, piano, organ), SCI-FI (ring mod, lasers) and SPACE (brass, strings, choir, vocoder). Any channel can play any of them: add a second acid line next to the first.
@@ -70,7 +70,7 @@ Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driv
 - **Looping, from the keyboard:** **Return** records what you play into the looping pattern (**R** undoes it), **Q** loops the mix or your guitar in bars (again: play, again: stop), and held keys repeat the last beat, half bar or bar.
 - **Timing help:** notes you play a little early land on the beat, and the screen shows how early or late you were, in ms.
 - **Styles:** techno, acid, rave, sci-fi, deep house, minimal, trance, breakbeat, drum & bass, ambient, dark techno, industrial, cyber noir and French electro: one click sets every sound and writes a starter pattern, with snare blasts into every fourth bar in the hard ones.
-- **A psychedelic LED screen:** a small matrix of colour LEDs that draws the sound: geometric smiling faces that bounce on the kick and grin with the bass, a kaleidoscope, waves and rings, and the sun disks around the Eye of Ra. Click it for the next scene; on AUTO it changes every eight bars.
+- **A psychedelic LED screen:** a small matrix of colour LEDs that draws the sound, with colour trails that drift and turn: geometric smiling faces that squash on the kick and grin with the bass, a kaleidoscope, waves and rings, the sun disks around the Eye of Ra and a spiral tunnel. It breathes on every beat, bursts on a drop and hears the hits in the sound itself. Click it for the next scene; on AUTO it changes every eight bars.
 - **Funny mode:** it listens to your guitar and answers: follows your key, chords and tempo, builds the song on how hard you play, echoes your phrases, always in key and in time.
 - **Mix and routing:** delay and reverb sends, sidechain ducking, an insert effect per channel, 13 outputs, MIDI out, MIDI clock and CV/gate.
 
@@ -94,7 +94,7 @@ open "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/Standalone/OAP R
 
 In **Ableton Live**: restart Live (or **Settings → Plug-Ins → Rescan**), drop **OAP Rhythmic Acid** on a **MIDI track** and press Live's play: the demo groove plays. Live doesn't list the Audio Unit? Check it with `auval -v aumu Rhac Oapl`.
 
-<sub>🤖 Android: open `plugins/RhythmicAcid/Projucer/Builds/Android` in Android Studio, connect the phone (USB debugging on) and press **Run**; the steps are in [BUILDING.md](docs/BUILDING.md#android-rhythmic-acid-as-an-app-early-test-build). 🪟 Windows: `cmake --build build --config Release --target RhythmicAcid_All`, then copy `build\plugins\RhythmicAcid\RhythmicAcid_artefacts\Release\VST3\OAP Rhythmic Acid.vst3` into `C:\Program Files\Common Files\VST3` as administrator. 🐧 Linux: the same `cmake --build` line, then `cp -r "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/VST3/OAP Rhythmic Acid.vst3" ~/.vst3/`.</sub>
+<sub>🤖 Android: open `plugins/RhythmicAcid/Projucer/Builds/Android` in Android Studio, connect the phone (USB debugging on) and press **Run** (on a phone the panel fills the width; the **TOP / STEPS / PLAY / ALL** rail moves the view); the steps are in [BUILDING.md](docs/BUILDING.md#android-rhythmic-acid-as-an-app-early-test-build). 🪟 Windows: `cmake --build build --config Release --target RhythmicAcid_All`, then copy `build\plugins\RhythmicAcid\RhythmicAcid_artefacts\Release\VST3\OAP Rhythmic Acid.vst3` into `C:\Program Files\Common Files\VST3` as administrator. 🐧 Linux: the same `cmake --build` line, then `cp -r "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/VST3/OAP Rhythmic Acid.vst3" ~/.vst3/`.</sub>
 
 Then try what's new: click the **LED screen** under PLAY / REC / LOOP through its scenes, **STYLE > DARK TECHNO**, **INDUSTRIAL**, **CYBER NOIR** or **FRENCH ELECTRO** (on headphones or a system with a sub), the kick's and the bass's **Model** knob, **MIXER**, **SESSION** and **ARRANGE** in the header, the arrow on a channel (or **+ ADD**) for a second acid, and **CHORDS** and **BUILD** in the FUNNY strip with your guitar on the sidechain. A checklist for each part is in the manual: [testing it in your DAW](docs/plugins/RhythmicAcid.md#testing-it-in-your-daw).
 

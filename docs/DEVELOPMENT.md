@@ -380,16 +380,30 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   are signed with Android Studio's own debug key.
 - **The LED screen** (`Visuals.*`): `SoundFeed` runs on the audio thread
   after the looper: two-pole splits at 150 Hz and 2.5 kHz, peak followers
-  (3 ms up, 150 ms down) and the mix decimated to about 1.6 kHz into a ring
-  of atomics; any thread reads a `Picture`. `LedScene` (message thread, 30
-  frames a second) turns the picture, the beat and the kick's and snare's
-  trigger counts into a 72 x 18 frame of colours (HSV, brightest wins),
-  scene by scene, deterministic for the same input. The panel writes it
-  into a 72 x 18 image (alpha = the brightest channel, so unlit dots show
-  the dark under them) and draws it sharp, then a cached mask of black
-  around round dots (made once at four times the size), then the same
-  image again, smooth and at 40 %, as glow. `screen` in `<Play>` keeps the
-  mode.
+  (3 ms up, 150 ms down), hit detectors on the lows and highs (a fast
+  envelope above 1.8 times a 250 ms one, 60 ms apart) and the mix decimated
+  to about 1.6 kHz into a ring of atomics; any thread reads a `Picture`.
+  `LedScene` (message thread, 30 frames a second) turns the picture, the
+  beat, the bar and the kick's, snare's and hats' trigger counts into a
+  72 x 18 frame: a beat pulse from the clock's phase scales every dot, a hit
+  (trigger or heard) spawns a ring and a zoom, a level 0.3 above its 2.5 s
+  average bursts (at most every 4 s). Each frame first warps the previous one
+  (zoom about the centre, a small turn whose direction flips every bar, a
+  hue rotation, a decay that is longer when loud) into a trail, draws the
+  scene over it (brightest wins), splits red and blue on a strong pulse, and
+  keeps the result for the next frame; deterministic for the same input.
+  The panel writes it into a 72 x 18 image (alpha = the brightest channel,
+  so unlit dots show the dark under them) and draws it sharp, then a cached
+  mask of black around round dots (made once at four times the size), then
+  the same image again, smooth and at 40 %, as glow. `screen` in `<Play>`
+  keeps the mode.
+- **The compact layout:** on iOS and Android (`compactAllowed`) the editor
+  fills the screen; when the whole panel would show at less than 0.72 of
+  its size (a phone) it scales the panel to the width left of a rail of
+  four buttons and translates it to the part asked for (`showSection`:
+  rows 0, 250 or the bottom, gliding by a 60 Hz timer); ALL fits it whole.
+  It keeps clear of the display's safe area. Desktop builds never use it
+  (tests switch it on with `setCompactLayoutAllowed`).
 - **Kick and bass models:** the kick and the bass read `MachineControls::model`
   like RAVE, SCI-FI and SPACE (`hasModels()`); model 0 (Classic, Saw) is the
   old sound sample for sample. Rumble feeds the kick into four delay lines
@@ -551,10 +565,11 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   resampling, and swapping samples while one plays; the delay's timing and
   ping-pong, the reverb's tail, rest and wake, dry own outputs, ducking,
   solo, the input channel and its sends, the tight lows (sub-sonic cut, mono
-  bass, stereo kept above, exact rest), the LED screen (bands heard where
-  they are, every scene in range, dim at rest and bright with the music,
-  faces smiling with the bass, rings on the kick, AUTO every eight bars,
-  OFF dark, the same frame for the same input), compressor, limiter, and all of the
+  bass, stereo kept above, exact rest), the LED screen (bands and hits heard
+  where they are, every scene in range, dim at rest and bright with the
+  music, faces smiling with the bass, rings on a kick or a heard hit, the
+  beat's pulse, AUTO every eight bars, OFF dark, the same frame for the same
+  input), compressor, limiter, and all of the
   mix at any block size; scales, the sync quantizer learning a late player
   and keeping swing, live recording's steps, micro timing and lengths, scale
   lock and notes sent to a channel; pitch, note starts, key and tempo heard

@@ -71,9 +71,14 @@ routing, automation and patterns:
   A channel plays on the main mix unless its **Output** is set to *Own Output*
   and your DAW has that output switched on.
 - **One sidechain input** (stereo or mono): the input funny mode will listen to.
-- **Android:** the same groovebox as an app (an early test build with the
-  desktop panel scaled to the screen); build it with Android Studio, see
+- **Android:** the same groovebox as an app (an early test build); build it
+  with Android Studio, see
   [building for Android](../BUILDING.md#android-rhythmic-acid-as-an-app-early-test-build).
+  On a phone the panel fills the screen's width (big enough to touch) and a
+  rail on the right moves the view: **TOP** (transport, screen, patterns),
+  **STEPS** (channels, sequencer, the page of knobs), **PLAY** (down to the
+  keyboard and the strips) and **ALL** (the whole panel, small). On a tablet
+  the whole panel fits.
 - **MIDI in and MIDI out** (notes, and MIDI clock both ways).
 - **Parameters:** for each of the 12 channels its 26 sound settings (below),
   Mute, Output, Solo, Outside Only and Instrument; then Master Level, Tempo (the tempo of the own clock
@@ -365,21 +370,40 @@ strip for playing. Only one page and one strip show at a time.
 
 ## The LED screen
 
-<p align="center"><img src="../assets/rhythmic-acid-screen.png" width="100%" alt="Rhythmic Acid's LED screen in its four scenes: three geometric smiling faces (a circle, a square and a hexagon), a kaleidoscope, a wave with a ring bursting out, and two sun disks around the Eye of Ra"></p>
+<p align="center"><img src="../assets/rhythmic-acid-screen.png" width="100%" alt="Rhythmic Acid's LED screen: three geometric smiling faces with rainbow outlines, a spiralling kaleidoscope, a rainbow wave with a ring bursting out, two sun disks around the Eye of Ra, and the chequered tunnel twice, all with soft colour trails"></p>
 
 Under the transport buttons sits a small matrix of colour LEDs (72 by 18
-dots) that draws the sound of the main output, after everything:
+dots) that draws the sound of the main output, after everything. It moves
+with the music in several ways at once:
 
-| Scene | What moves it |
+- **Every beat** the picture breathes (in time with the clock, also where
+  the kick rests), and **every bar** its colours jump and the scenes change
+  their shapes (the kaleidoscope's mirrors, the tunnel's arms) and turn the
+  other way.
+- **Hits:** the kick, the snare and the hats from the channels, and the hits
+  it hears in the sound itself (so a loop, a break or your guitar moves it
+  too): rings burst out, the picture zooms, its colours split for a moment,
+  sparkles come with the hats.
+- **Level and bass:** louder music turns everything faster and makes its
+  trails longer; the bass opens the faces' smiles, widens the Eye's pupil
+  and grows the suns.
+- **Trails:** every frame leaves a fading copy of itself that drifts
+  outwards, turns slowly and changes colour, the classic psychedelic smear.
+- **Bursts:** when the music suddenly rises above where it has been (a drop),
+  the screen bursts with light and rings (at most every four seconds, and
+  never a hard strobe).
+
+| Scene | What it shows |
 | --- | --- |
-| **FACES** | Three geometric heads (a circle, a square and a hexagon) bounce one after the other on every kick, blink now and then, wink on the snare, and smile wider with the bass; on a big bass hit they open their mouths. Sparkles come with the highs. |
-| **KALEIDOSCOPE** | A mirrored pattern of six (or eight) that turns faster when it gets loud, zooms in on the kick and changes colour with the bass. |
-| **WAVES** | The wave of the sound itself across the screen, a plasma that moves with the mids, and rings that burst out on the kick (and on the snare). |
-| **SUN** | Two sun disks whose rays grow with the level, and between them the Eye of Ra: its colours melt, its pupil wanders and widens with the bass, and now and then it blinks. |
+| **FACES** | Three geometric heads (a circle, a square and a hexagon) with rainbow outlines. They squash and bounce one after the other on every kick, shake on the hats, blink, wink on the snare and smile wider with the bass; when it gets loud their eyes start to spin. |
+| **KALEIDOSCOPE** | A mirrored pattern (5, 6, 8 or 12 mirrors, a new number every bar) that twists into a spiral, turns faster when it gets loud and zooms in on the beat. |
+| **WAVES** | The wave of the sound itself in rainbow colours, with its mirror image, over a plasma that moves with the mids; rings burst out on the kick and the snare. |
+| **SUN** | Two sun disks whose rays spin faster and grow with the level, and between them the Eye of Ra: its colours melt, its pupil wanders, widens with the bass and swirls when it gets loud. |
+| **TUNNEL** | A chequered spiral tunnel you fly into: faster when it gets loud, a jump forward on every kick, new arms every bar, a glow in the middle on the beat. |
 
 **Click** the screen for the next mode, **right-click** for the list:
 **AUTO** (the default: the scene changes every eight bars while the music
-runs, every 16 seconds while it rests), one of the four scenes, or **OFF**.
+runs, every 16 seconds while it rests), one of the five scenes, or **OFF**.
 With nothing playing it glows softly; while you record, its edges pulse
 red. The mode is saved with the project. It measures the main output on
 the audio thread with a few filters (lows below 150 Hz, highs above
