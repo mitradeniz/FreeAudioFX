@@ -8,13 +8,15 @@ namespace oap::groovebox
 {
 namespace
 {
-enum Style { techno, acidStyle, rave, scifiStyle, deepHouse, minimal, trance, breakbeat, drumAndBass, ambient };
+enum Style { techno, acidStyle, rave, scifiStyle, deepHouse, minimal, trance, breakbeat, drumAndBass, ambient,
+             darkTechno, industrial, cyberNoir, frenchElectro };
 
 constexpr const char* names[numStyles] = { "TECHNO", "ACID", "RAVE", "SCI-FI", "DEEP HOUSE", "MINIMAL", "TRANCE", "BREAKBEAT",
-                                           "DRUM & BASS", "AMBIENT" };
-constexpr double tempos[numStyles] = { 130.0, 128.0, 138.0, 124.0, 122.0, 126.0, 138.0, 132.0, 174.0, 90.0 };
-// Minor, Phrygian, Minor, Phrygian Dominant, Dorian, Minor, Minor, Minor Pentatonic, Minor, Lydian
-constexpr int scales[numStyles] = { 2, 4, 2, 11, 3, 2, 2, 8, 2, 5 };
+                                           "DRUM & BASS", "AMBIENT", "DARK TECHNO", "INDUSTRIAL", "CYBER NOIR", "FRENCH ELECTRO" };
+constexpr double tempos[numStyles] = { 134.0, 132.0, 145.0, 124.0, 122.0, 126.0, 138.0, 132.0, 174.0, 90.0, 126.0, 148.0, 100.0, 125.0 };
+// Minor, Phrygian, Minor, Phrygian Dominant, Dorian, Minor, Minor, Minor Pentatonic, Minor, Lydian,
+// Phrygian, Minor, Minor, Minor
+constexpr int scales[numStyles] = { 2, 4, 2, 11, 3, 2, 2, 8, 2, 5, 4, 2, 2, 2 };
 
 constexpr float off = -60.0f;
 
@@ -52,6 +54,22 @@ void hit (Track& t, int step, int note, int velocity = 100, bool accent = false,
     s.velocity = (std::uint8_t) std::clamp (velocity, 1, 127);
     s.length = (std::uint8_t) std::clamp (length, 1, 255);
 }
+
+/** A hit that rolls: `retrigs` more hits after it, `rate` apart (see retrigInterval()), on loops that pass `condition`. */
+void roll (Track& t, int step, int note, int velocity, int retrigs, int rate, int condition = 0, bool accent = false) noexcept
+{
+    if (step < 0 || step >= maxSteps)
+        return;
+    hit (t, step, note, velocity, accent, 6);
+    auto& st = t.steps[(size_t) step];
+    st.retrigs = (std::uint8_t) std::clamp (retrigs, 0, maxRetrigs);
+    st.retrigRate = (std::uint8_t) std::clamp (rate, 0, numRetrigRates - 1);
+    st.condition = (std::uint8_t) condition;
+}
+
+// Trig conditions used below (see conditionName()) and retrig rates (see retrigInterval()).
+constexpr int everyFourth = 13;                                  // "4:4": the last of every four loops
+constexpr int half = 0, third = 1, quarter = 2, eighth = 4;      // of a step
 
 /** The channels' instruments while a starter pattern is written (set by styleStarter, on its own thread). */
 thread_local const Roles* starterRoles = nullptr;
@@ -114,12 +132,12 @@ void soundOf (int style, Role role, Sound& s) noexcept
         case techno:
             switch (role)
             {
-                case Role::kick:    s.tune (-2.0f); s.decay (1.3f); s.set (paramColor, 0.45f); s.set (paramShape, 0.6f); s.set (paramDrive, 0.35f); break;
-                case Role::snare:   s.level (-6.0f); s.set (paramColor, 0.75f); s.set (paramShape, 0.6f); s.decay (0.8f); s.set (paramReverbSend, 0.15f); break;
-                case Role::hats:    s.level (-3.0f); s.set (paramColor, 0.7f); s.set (paramShape, 0.3f); s.decay (0.7f); break;
-                case Role::perc:    s.level (-7.0f); s.set (paramColor, 0.6f); s.set (paramShape, 0.5f); s.decay (0.6f); s.set (paramDelaySend, 0.2f); break;
-                case Role::acid:    s.level (-9.0f); s.cutoff (500.0f); s.set (paramResonance, 0.5f); s.set (paramEnvMod, 0.4f); break;
-                case Role::bass:    s.level (-2.0f); s.cutoff (300.0f); s.decay (0.6f); s.set (paramColor, 0.6f); s.set (paramShape, 0.1f); s.set (paramDuck, 0.6f); break;
+                case Role::kick:    s.model (1); s.tune (-2.0f); s.decay (1.2f); s.set (paramColor, 0.5f); s.set (paramShape, 0.6f); s.set (paramDrive, 0.4f); break;
+                case Role::snare:   s.level (-5.0f); s.set (paramColor, 0.8f); s.set (paramShape, 0.6f); s.decay (0.8f); s.set (paramReverbSend, 0.2f); break;
+                case Role::hats:    s.level (-3.0f); s.set (paramColor, 0.75f); s.set (paramShape, 0.3f); s.decay (0.6f); break;
+                case Role::perc:    s.level (-7.0f); s.set (paramColor, 0.7f); s.set (paramShape, 0.6f); s.decay (0.5f); s.set (paramDelaySend, 0.25f); break;
+                case Role::acid:    s.level (-9.0f); s.cutoff (500.0f); s.set (paramResonance, 0.6f); s.set (paramEnvMod, 0.5f); s.set (paramDrive, 0.4f); break;
+                case Role::bass:    s.level (-3.0f); s.model (1); s.cutoff (400.0f); s.decay (0.5f); s.set (paramColor, 0.6f); s.set (paramShape, 0.3f); s.set (paramDuck, 0.6f); break;
                 case Role::pad:     s.level (-11.0f); s.cutoff (1500.0f); s.attack (0.5f); s.set (paramReverbSend, 0.5f); s.set (paramDuck, 0.6f); break;
                 case Role::scifi:   s.level (-14.0f); s.model (3); s.set (paramDelaySend, 0.3f); break;
                 case Role::sampler:
@@ -133,14 +151,15 @@ void soundOf (int style, Role role, Sound& s) noexcept
         case acidStyle:
             switch (role)
             {
-                case Role::kick:    s.set (paramColor, 0.5f); s.set (paramShape, 0.5f); s.set (paramDrive, 0.2f); break;
-                case Role::snare:   s.level (-6.0f); s.set (paramColor, 0.7f); s.set (paramShape, 0.7f); break;
-                case Role::hats:    s.level (-4.0f); s.set (paramColor, 0.8f); s.set (paramShape, 0.2f); break;
-                case Role::perc:    s.level (-9.0f); break;
-                case Role::acid:    s.cutoff (350.0f); s.set (paramResonance, 0.8f); s.set (paramEnvMod, 0.7f); s.set (paramAccent, 0.8f);
-                                    s.set (paramDrive, 0.45f); s.decay (0.8f); s.glide (0.06f); s.set (paramDelaySend, 0.3f); break;
+                case Role::kick:    s.model (1); s.decay (0.9f); s.set (paramColor, 0.55f); s.set (paramShape, 0.55f); s.set (paramDrive, 0.35f); break;
+                case Role::snare:   s.level (-5.0f); s.set (paramColor, 0.75f); s.set (paramShape, 0.7f); break;
+                case Role::hats:    s.level (-4.0f); s.set (paramColor, 0.85f); s.set (paramShape, 0.2f); break;
+                case Role::perc:    s.level (-9.0f); s.set (paramColor, 0.7f); break;
+                case Role::acid:    s.cutoff (350.0f); s.set (paramResonance, 0.85f); s.set (paramEnvMod, 0.75f); s.set (paramAccent, 0.9f);
+                                    s.set (paramDrive, 0.6f); s.decay (0.8f); s.glide (0.06f); s.set (paramDelaySend, 0.3f);
+                                    s.insert (insertDistortion, 0.35f); break;   // a squelch that screams
+                case Role::bass:    s.level (-7.0f); s.model (1); s.set (paramColor, 1.0f); s.set (paramShape, 0.2f); s.decay (0.4f); s.set (paramDuck, 0.7f); break;   // a sub under it
                 case Role::scifi:   s.level (-16.0f); s.model (0); s.set (paramDelaySend, 0.35f); break;
-                case Role::bass:
                 case Role::pad:
                 case Role::sampler:
                 case Role::rave:
@@ -153,13 +172,13 @@ void soundOf (int style, Role role, Sound& s) noexcept
         case rave:
             switch (role)
             {
-                case Role::kick:    s.set (paramColor, 0.6f); s.set (paramDrive, 0.5f); s.decay (1.1f); break;
-                case Role::snare:   s.level (-4.0f); s.set (paramColor, 0.8f); s.set (paramReverbSend, 0.25f); break;
-                case Role::hats:    s.level (-4.0f); s.set (paramShape, 0.4f); break;
+                case Role::kick:    s.model (2); s.set (paramColor, 0.6f); s.set (paramDrive, 0.3f); s.decay (0.9f); s.level (-1.0f); break;
+                case Role::snare:   s.level (-4.0f); s.set (paramColor, 0.85f); s.set (paramShape, 0.6f); s.set (paramReverbSend, 0.25f); break;
+                case Role::hats:    s.level (-4.0f); s.set (paramColor, 0.75f); s.set (paramShape, 0.4f); break;
                 case Role::perc:    s.level (off); break;
                 case Role::rave:    s.level (-2.0f); s.model (1); s.set (paramShape, chordMinor); s.cutoff (6000.0f); s.set (paramReverbSend, 0.3f);
-                                    s.set (paramDelaySend, 0.2f); break;
-                case Role::bass:    s.level (-3.0f); s.cutoff (800.0f); s.set (paramColor, 0.5f); s.set (paramShape, 0.6f); s.set (paramDuck, 0.5f); break;
+                                    s.set (paramDelaySend, 0.2f); s.set (paramDrive, 0.3f); break;
+                case Role::bass:    s.level (-3.0f); s.model (3); s.cutoff (900.0f); s.set (paramColor, 0.6f); s.set (paramShape, 0.6f); s.set (paramDuck, 0.6f); break;
                 case Role::scifi:   s.level (-12.0f); s.model (2); s.set (paramDelaySend, 0.3f); break;
                 case Role::pad:     s.level (-12.0f); s.set (paramReverbSend, 0.5f); break;
                 case Role::acid:
@@ -289,6 +308,92 @@ void soundOf (int style, Role role, Sound& s) noexcept
             }
             break;
 
+        case darkTechno:
+            switch (role)
+            {
+                case Role::kick:    s.model (1); s.tune (-3.0f); s.decay (1.4f); s.set (paramColor, 0.3f); s.set (paramShape, 0.55f); s.set (paramDrive, 0.25f); break;
+                case Role::snare:   s.level (-5.0f); s.set (paramColor, 0.85f); s.set (paramShape, 0.75f); s.decay (1.0f); s.set (paramReverbSend, 0.35f); break;
+                case Role::hats:    s.level (-6.0f); s.set (paramColor, 0.9f); s.set (paramShape, 0.15f); s.decay (0.5f); s.set (paramDelaySend, 0.15f); break;
+                case Role::perc:    s.level (-9.0f); s.set (paramColor, 0.85f); s.set (paramShape, 0.7f); s.decay (0.5f); s.set (paramDelaySend, 0.3f); break;
+                case Role::bass:    s.level (-2.0f); s.model (2); s.cutoff (700.0f); s.set (paramResonance, 0.35f); s.set (paramEnvMod, 0.45f); s.decay (0.5f);
+                                    s.set (paramColor, 0.7f); s.set (paramShape, 0.25f); s.set (paramDrive, 0.3f); s.insert (insertDistortion, 0.3f);
+                                    s.set (paramDuck, 0.7f); break;   // a dirty rolling bass with a clean sub under it
+                case Role::rave:    s.level (-9.0f); s.model (1); s.set (paramShape, chordMinor); s.cutoff (2500.0f); s.insert (insertDistortion, 0.4f);
+                                    s.set (paramReverbSend, 0.35f); s.set (paramDelaySend, 0.25f); s.set (paramDuck, 0.5f); break;
+                case Role::scifi:   s.level (-12.0f); s.model (3); s.set (paramReverbSend, 0.3f); s.set (paramDelaySend, 0.35f); break;   // metal
+                case Role::acid:
+                case Role::pad:
+                case Role::sampler:
+                case Role::space:   s.level (off); break;
+                case Role::reserved:
+                default:            break;
+            }
+            break;
+
+        case industrial:
+            switch (role)
+            {
+                case Role::kick:    s.model (2); s.tune (-3.0f); s.decay (1.1f); s.set (paramColor, 0.5f); s.set (paramShape, 0.6f); s.set (paramDrive, 0.4f);
+                                    s.insert (insertBitcrusher, 0.15f); s.level (-1.0f); break;
+                case Role::snare:   s.level (-5.0f); s.set (paramColor, 0.9f); s.set (paramShape, 0.6f); s.insert (insertDistortion, 0.5f); s.set (paramReverbSend, 0.4f); break;
+                case Role::hats:    s.level (-5.0f); s.set (paramColor, 0.85f); s.set (paramShape, 0.25f); s.decay (0.5f); break;
+                case Role::perc:    s.level (-8.0f); s.set (paramColor, 0.9f); s.set (paramShape, 0.85f); s.decay (0.4f); s.insert (insertBitcrusher, 0.4f);
+                                    s.set (paramDelaySend, 0.2f); break;
+                case Role::bass:    s.level (-4.0f); s.model (1); s.set (paramColor, 1.0f); s.set (paramShape, 0.35f); s.decay (0.3f); s.set (paramDuck, 0.8f); break;
+                case Role::scifi:   s.level (-13.0f); s.model (1); s.insert (insertDistortion, 0.3f); s.set (paramDelaySend, 0.3f); break;   // alarms
+                case Role::acid:
+                case Role::pad:
+                case Role::sampler:
+                case Role::rave:
+                case Role::space:   s.level (off); break;
+                case Role::reserved:
+                default:            break;
+            }
+            break;
+
+        case cyberNoir:
+            switch (role)
+            {
+                case Role::kick:    s.model (3); s.tune (-2.0f); s.decay (1.2f); s.set (paramColor, 0.2f); s.level (-2.0f); s.set (paramReverbSend, 0.1f); break;
+                case Role::snare:   s.level (-4.0f); s.set (paramColor, 0.6f); s.set (paramShape, 0.5f); s.decay (1.2f); s.set (paramReverbSend, 0.55f); break;
+                case Role::hats:    s.level (-10.0f); s.set (paramColor, 0.7f); s.set (paramShape, 0.2f); s.set (paramDelaySend, 0.2f); break;
+                case Role::space:   s.level (-3.0f); s.model (0); s.attack (0.25f); s.set (paramShape, 0.7f); s.cutoff (3000.0f);
+                                    s.set (paramReverbSend, 0.6f); s.set (paramDelaySend, 0.25f); break;   // brass that swells
+                case Role::pad:     s.level (-8.0f); s.attack (1.0f); s.cutoff (1800.0f); s.set (paramReverbSend, 0.6f); break;
+                case Role::bass:    s.level (-3.0f); s.model (1); s.set (paramColor, 0.85f); s.set (paramShape, 0.4f); s.decay (0.7f); s.glide (0.08f); break;
+                case Role::acid:    s.level (-9.0f); s.cutoff (1800.0f); s.set (paramResonance, 0.4f); s.set (paramEnvMod, 0.5f); s.decay (0.5f);
+                                    s.set (paramDelaySend, 0.45f); s.set (paramReverbSend, 0.4f); break;   // a slow arpeggio in the rain
+                case Role::scifi:   s.level (-16.0f); s.model (1); s.set (paramDelaySend, 0.5f); s.set (paramReverbSend, 0.4f); break;
+                case Role::perc:
+                case Role::sampler:
+                case Role::rave:    s.level (off); break;
+                case Role::reserved:
+                default:            break;
+            }
+            break;
+
+        case frenchElectro:
+            switch (role)
+            {
+                case Role::kick:    s.decay (0.8f); s.set (paramColor, 0.6f); s.set (paramShape, 0.65f); s.set (paramDrive, 0.55f); s.insert (insertDistortion, 0.2f); break;
+                case Role::snare:   s.level (-2.0f); s.set (paramColor, 0.7f); s.set (paramShape, 0.6f); s.set (paramDrive, 0.4f); s.set (paramReverbSend, 0.15f); break;
+                case Role::hats:    s.level (-5.0f); s.set (paramColor, 0.7f); s.set (paramShape, 0.35f); break;
+                case Role::perc:    s.level (-11.0f); s.set (paramColor, 0.4f); s.set (paramShape, 0.3f); break;
+                case Role::bass:    s.level (-2.0f); s.model (2); s.cutoff (450.0f); s.set (paramResonance, 0.55f); s.set (paramEnvMod, 0.75f); s.decay (0.35f);
+                                    s.set (paramDrive, 0.5f); s.insert (insertDistortion, 0.45f); s.set (paramColor, 0.6f); s.set (paramShape, 0.3f);
+                                    s.glide (0.04f); s.set (paramDuck, 0.85f); break;   // filthy and pumping
+                case Role::rave:    s.level (-6.0f); s.model (1); s.set (paramShape, chordMinor); s.cutoff (3000.0f); s.insert (insertDistortion, 0.3f);
+                                    s.set (paramDuck, 0.6f); s.set (paramReverbSend, 0.2f); break;
+                case Role::acid:
+                case Role::pad:
+                case Role::sampler:
+                case Role::scifi:
+                case Role::space:   s.level (off); break;
+                case Role::reserved:
+                default:            break;
+            }
+            break;
+
         case ambient:
         default:
             switch (role)
@@ -342,6 +447,27 @@ void offbeatHats (Pattern& p, int length, bool sixteenths, Rng& rng)
     });
 }
 
+/** Rolls after the last clap of every fourth loop: the snare speeds up from thirty-seconds to a blast of
+    64ths; and the hats ratchet in thirty-seconds at the end of every bar. */
+void rollsEveryFourth (Pattern& p, int length = 16)
+{
+    each (p, Role::snare, [length] (Track& t, int c)
+    {
+        roll (t, length - 3, noteFor (c), 100, 1, half, everyFourth);
+        roll (t, length - 2, noteFor (c), 110, 3, quarter, everyFourth);
+        roll (t, length - 1, noteFor (c), 120, 3, quarter, everyFourth, true);
+    });
+    each (p, Role::hats, [length] (Track& t, int c)
+    {
+        for (int i = 7; i < length; i += 8)
+        {
+            if (! t.steps[(size_t) i].hasTrig())
+                hit (t, i, noteFor (c), 70);
+            t.steps[(size_t) i].retrigs = 1;
+        }
+    });
+}
+
 /** A line along a rhythm: degrees of the scale picked around the root, octave jumps and slides now and then. */
 void lineOn (Track& t, const int* steps, int count, int root, int scale, int base, Rng& rng, bool slides, int length = 12)
 {
@@ -379,6 +505,7 @@ void starterOf (int style, Pattern& p, int root, Rng& rng)
                         hit (t, i, scaleNote (root, scale, 33, 0), i % 4 == 2 ? 110 : 80, false, 10);
             });
             each (p, Role::scifi, [root, scale] (Track& t, int) { hit (t, 15, scaleNote (root, scale, 57, 4), 90); t.steps[15].condition = 7; });
+            rollsEveryFourth (p);
             each (p, Role::pad, [root, scale] (Track& t, int)
             {
                 t.length = 32;
@@ -400,6 +527,12 @@ void starterOf (int style, Pattern& p, int root, Rng& rng)
             each (p, Role::perc, [&rng] (Track& t, int c) { euclid (t, 3, 16, rng.below (4), noteFor (c)); });
             each (p, Role::acid, [root, scale, &rng] (Track& t, int c) { randomLine (t, root, scale, 45, false, rng.next() + (std::uint32_t) c); });
             each (p, Role::scifi, [root, scale] (Track& t, int) { hit (t, 11, scaleNote (root, scale, 69, 0), 80); t.steps[11].condition = 9; });
+            each (p, Role::bass, [root, scale] (Track& t, int)
+            {
+                for (int i = 2; i < 16; i += 4)   // a sub on the off-beats, under the acid
+                    hit (t, i, scaleNote (root, scale, 33, 0), 100, false, 8);
+            });
+            rollsEveryFourth (p);
             break;
         }
 
@@ -426,6 +559,16 @@ void starterOf (int style, Pattern& p, int root, Rng& rng)
             });
             each (p, Role::scifi, [root, scale] (Track& t, int) { t.length = 32; hit (t, 31, scaleNote (root, scale, 72, 0), 100); t.steps[31].condition = 9; });
             each (p, Role::pad, [root, scale] (Track& t, int) { t.length = 32; hit (t, 0, scaleNote (root, scale, 57, 2), 70, false, 255); });
+            // The snare runs into the next two bars: sixteenths, then a blast of 64ths.
+            each (p, Role::snare, [] (Track& t, int c)
+            {
+                for (int i = 24; i < 28; ++i)
+                    roll (t, i, noteFor (c), 80 + (i - 24) * 8, 0, half, everyFourth);
+                roll (t, 29, noteFor (c), 110, 1, half, everyFourth);   // (the clap on 28 stays)
+                roll (t, 30, noteFor (c), 115, 3, quarter, everyFourth);
+                roll (t, 31, noteFor (c), 120, 3, quarter, everyFourth, true);
+            });
+            each (p, Role::hats, [] (Track& t, int c) { roll (t, 15, noteFor (c), 85, 1, half); roll (t, 31, noteFor (c), 85, 3, quarter); });
             break;
         }
 
@@ -556,6 +699,162 @@ void starterOf (int style, Pattern& p, int root, Rng& rng)
             break;
         }
 
+        case darkTechno:
+        {
+            fourOnTheFloor (p);
+            clapOnTwoAndFour (p);
+            offbeatHats (p, 16, true, rng);
+            each (p, Role::perc, [&rng] (Track& t, int c) { euclid (t, 5, 16, 1 + rng.below (3), noteFor (c) + 7); });
+            each (p, Role::bass, [root, scale, &rng] (Track& t, int)
+            {
+                // The rolling bass between the kicks, on the root, now and then the minor second above (Phrygian).
+                for (int i = 0; i < 16; ++i)
+                    if (i % 4 != 0)
+                    {
+                        const int degree = i == 7 && rng.chance (0.6f) ? 1 : i == 15 ? (rng.chance (0.5f) ? -1 : 0) : 0;
+                        hit (t, i, scaleNote (root, scale, 33, degree), i % 4 == 2 ? 115 : 85 + rng.below (15), i % 4 == 2, 8);
+                    }
+            });
+            each (p, Role::rave, [root, scale] (Track& t, int)
+            {
+                t.length = 64;   // a dark stab every four bars
+                hit (t, 6, scaleNote (root, scale, 57, 0), 110, true, 10);
+                hit (t, 38, scaleNote (root, scale, 57, 1), 110, true, 10);
+            });
+            each (p, Role::scifi, [root, scale] (Track& t, int)
+            {
+                t.length = 32;
+                hit (t, 11, scaleNote (root, scale, 45, 0), 100);
+                hit (t, 27, scaleNote (root, scale, 45, 4), 100);
+                t.steps[27].condition = 6;
+            });
+            rollsEveryFourth (p);
+            break;
+        }
+
+        case industrial:
+        {
+            fourOnTheFloor (p);
+            clapOnTwoAndFour (p);
+            each (p, Role::hats, [] (Track& t, int c)
+            {
+                for (int i = 0; i < 16; ++i)
+                {
+                    if (i % 4 == 2)
+                        hit (t, i, noteFor (c), 115, true);
+                    else if (i % 4 != 0)
+                        hit (t, i, noteFor (c), 70);
+                    if (i == 7 || i == 13)
+                        t.steps[(size_t) i].retrigs = 1;   // thirty-seconds
+                }
+                t.steps[10].setLock (paramShape, 0.8f);
+            });
+            each (p, Role::perc, [&rng] (Track& t, int c) { euclid (t, 7, 16, rng.below (4), noteFor (c)); });
+            each (p, Role::bass, [root, scale] (Track& t, int)
+            {
+                for (int i = 2; i < 16; i += 4)
+                    hit (t, i, scaleNote (root, scale, 33, 0), 110, false, 6);
+            });
+            each (p, Role::scifi, [root, scale] (Track& t, int)
+            {
+                t.length = 32;
+                hit (t, 30, scaleNote (root, scale, 69, 0), 100, false, 12);
+                t.steps[30].condition = 6;
+            });
+            // Blasts: the clap rolls faster and faster into every fourth bar, the kick doubles up.
+            each (p, Role::snare, [] (Track& t, int c)
+            {
+                roll (t, 13, noteFor (c), 105, 1, half, everyFourth);   // (the clap on 12 stays)
+                roll (t, 14, noteFor (c), 112, 3, quarter, everyFourth);
+                roll (t, 15, noteFor (c), 120, 7, eighth, everyFourth, true);
+            });
+            each (p, Role::kick, [] (Track& t, int c) { roll (t, 14, noteFor (c), 100, 1, half, 10); });
+            break;
+        }
+
+        case cyberNoir:
+        {
+            p.changeLength = 32;
+            // Half time: the kick on one and the and of two, a big snare on three.
+            each (p, Role::kick, [] (Track& t, int c) { t.length = 32; for (int b : { 0, 6, 16, 22, 26 }) hit (t, b, noteFor (c), b % 16 == 0 ? 118 : 100, b % 16 == 0, 24); });
+            each (p, Role::snare, [] (Track& t, int c) { t.length = 32; hit (t, 8, noteFor (c), 110); hit (t, 24, noteFor (c), 110); });
+            each (p, Role::hats, [&rng] (Track& t, int c)
+            {
+                for (int i = 0; i < 16; ++i)
+                    hit (t, i, noteFor (c), i % 2 == 0 ? 80 : 45 + rng.below (20));
+                t.steps[14].retrigs = 1;
+            });
+            each (p, Role::bass, [root, scale] (Track& t, int)
+            {
+                // Eighths that pulse under everything; down to the sixth in the second bar.
+                t.length = 32;
+                for (int i = 0; i < 32; i += 2)
+                    hit (t, i, scaleNote (root, scale, 33, i < 16 ? 0 : -2), i % 8 == 0 ? 110 : 90, false, 16);
+            });
+            each (p, Role::space, [root, scale] (Track& t, int)
+            {
+                t.length = 64;
+                hit (t, 0, scaleNote (root, scale, 57, 0), 90, false, 255);
+                hit (t, 32, scaleNote (root, scale, 57, -2), 90, false, 255);
+            });
+            each (p, Role::pad, [root, scale] (Track& t, int) { t.length = 64; hit (t, 0, scaleNote (root, scale, 69, 2), 60, false, 255); hit (t, 32, scaleNote (root, scale, 69, 0), 60, false, 255); });
+            each (p, Role::acid, [root, scale] (Track& t, int)
+            {
+                static constexpr int degrees[] = { 0, 2, 4, 7, 9, 7, 4, 2 };
+                t.length = 32;
+                for (int i = 0; i < 32; ++i)
+                    hit (t, i, scaleNote (root, scale, 57, degrees[i % 8] + (i >= 16 ? -2 : 0)), i % 4 == 0 ? 100 : 75, false, 10);
+            });
+            each (p, Role::scifi, [root, scale, &rng] (Track& t, int)
+            {
+                t.length = 48;
+                const int steps[] = { 9, 29, 41 };
+                lineOn (t, steps, 3, root, scale, 81, rng, false, 6);
+            });
+            break;
+        }
+
+        case frenchElectro:
+        {
+            p.changeLength = 32;
+            fourOnTheFloor (p, 32);
+            each (p, Role::kick, [] (Track& t, int) { t.length = 32; });
+            clapOnTwoAndFour (p, 32);
+            each (p, Role::snare, [] (Track& t, int) { t.length = 32; });
+            each (p, Role::hats, [] (Track& t, int c)
+            {
+                t.length = 32;
+                for (int i = 2; i < 32; i += 4)
+                {
+                    hit (t, i, noteFor (c), 110, true);
+                    t.steps[(size_t) i].setLock (paramShape, 0.7f);   // open off-beat hats
+                }
+            });
+            each (p, Role::bass, [root, scale] (Track& t, int)
+            {
+                // A riff that jumps octaves; the second bar climbs to the fourth.
+                t.length = 32;
+                const int steps[] = { 0, 2, 3, 6, 8, 10, 11, 14, 16, 18, 19, 22, 24, 26, 27, 30 };
+                for (int k = 0; k < 16; ++k)
+                {
+                    const int i = steps[k];
+                    const int degree = i >= 24 ? 3 : 0;
+                    hit (t, i, scaleNote (root, scale, 33, degree) + (k % 4 == 2 ? 12 : 0), k % 4 == 0 ? 120 : 95, k % 4 == 0, 9);
+                    if (k % 4 == 1)
+                        t.steps[(size_t) i].setFlag (Step::slideFlag, true);
+                }
+            });
+            each (p, Role::rave, [root, scale] (Track& t, int)
+            {
+                t.length = 32;
+                for (int i : { 19, 22, 27, 30 })
+                    hit (t, i, scaleNote (root, scale, 60, i < 24 ? 0 : 3), 110, false, 5);
+            });
+            each (p, Role::perc, [] (Track& t, int c) { hit (t, 7, noteFor (c) + 12, 80); hit (t, 13, noteFor (c) + 12, 70); });
+            rollsEveryFourth (p, 32);
+            break;
+        }
+
         case ambient:
         default:
         {
@@ -610,9 +909,17 @@ void styleMix (int style, MixSettings& m) noexcept
 
     switch (std::clamp (style, 0, numStyles - 1))
     {
-        case techno:      m.delayType = 2; m.delayTime = 4; m.delayFeedback = 0.45f; m.reverbType = 1; m.reverbDecay = 0.6f; m.compressor = 0.35f; break;
-        case acidStyle:   m.delayType = 1; m.delayTime = 4; m.delayFeedback = 0.5f; m.reverbType = 0; m.reverbDecay = 0.4f; m.compressor = 0.3f; break;
-        case rave:        m.delayType = 2; m.delayTime = 3; m.delayFeedback = 0.4f; m.reverbType = 1; m.reverbDecay = 0.7f; m.compressor = 0.45f; break;
+        case techno:      m.delayType = 2; m.delayTime = 4; m.delayFeedback = 0.45f; m.reverbType = 1; m.reverbDecay = 0.6f; m.compressor = 0.4f; break;
+        case acidStyle:   m.delayType = 1; m.delayTime = 4; m.delayFeedback = 0.5f; m.reverbType = 0; m.reverbDecay = 0.4f; m.compressor = 0.4f; break;
+        case rave:        m.delayType = 2; m.delayTime = 3; m.delayFeedback = 0.4f; m.reverbType = 1; m.reverbDecay = 0.7f; m.compressor = 0.5f; break;
+        case darkTechno:  m.delayType = 3; m.delayTime = 4; m.delayFeedback = 0.45f; m.delayTone = 0.35f; m.reverbType = 1; m.reverbDecay = 0.75f;
+                          m.reverbTone = 0.3f; m.compressor = 0.45f; m.duckRelease = 0.22f; break;
+        case industrial:  m.delayType = 0; m.delayTime = 6; m.delayFeedback = 0.3f; m.delayTone = 0.5f; m.reverbType = 0; m.reverbDecay = 0.5f;
+                          m.reverbTone = 0.4f; m.compressor = 0.55f; m.duckRelease = 0.15f; break;
+        case cyberNoir:   m.delayType = 3; m.delayTime = 4; m.delayFeedback = 0.55f; m.delayTone = 0.4f; m.reverbType = 1; m.reverbDecay = 0.9f;
+                          m.reverbTone = 0.45f; m.compressor = 0.3f; m.duckRelease = 0.3f; break;
+        case frenchElectro: m.delayType = 2; m.delayTime = 4; m.delayFeedback = 0.3f; m.reverbType = 0; m.reverbDecay = 0.35f; m.compressor = 0.6f;
+                          m.duckRelease = 0.28f; break;
         case scifiStyle:  m.delayType = 3; m.delayTime = 4; m.delayFeedback = 0.6f; m.reverbType = 4; m.reverbDecay = 0.75f; m.compressor = 0.2f; break;
         case deepHouse:   m.delayType = 1; m.delayTime = 4; m.delayFeedback = 0.35f; m.delayTone = 0.45f; m.reverbType = 2; m.reverbDecay = 0.55f;
                           m.compressor = 0.3f; m.duckRelease = 0.25f; break;

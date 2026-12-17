@@ -24,6 +24,8 @@ using namespace oap::groovebox;
 
 namespace
 {
+constexpr int ambientStyle = 9;
+
 void testStyleSounds()
 {
     section ("Styles: sounds and mix");
@@ -51,7 +53,7 @@ void testStyleSounds()
 
     MixSettings techno, ambient;
     styleMix (0, techno);
-    styleMix (numStyles - 1, ambient);
+    styleMix (ambientStyle, ambient);
     check (techno.compressor > 0.2f && ambient.reverbDecay > techno.reverbDecay && techno.limiter, "and the mix (techno glued, ambient wide)");
 }
 
@@ -83,7 +85,7 @@ void testStarters()
         bool kick = false;
         for (int i = 0; i < 16; ++i)
             kick = kick || p.tracks[0].steps[(size_t) i].hasTrig();
-        kicks = kicks && (kick || s == numStyles - 1);   // (ambient has no kick)
+        kicks = kicks && (kick || s == ambientStyle);   // (ambient has no kick)
     }
     check (allPlay && kicks, "every style writes a starter pattern with a groove");
     check (inKey, "its lines are in the style's scale on the root asked for");
@@ -150,10 +152,65 @@ void testStarters()
     }
     check (peak > 0.1 && peak <= 1.0, "the techno starter plays with the techno sounds");
 }
+
+void testDarkAndHard()
+{
+    section ("Styles: dark, hard and fast");
+
+    const auto find = [] (const char* name)
+    {
+        for (int s = 0; s < numStyles; ++s)
+            if (std::string (styleName (s)) == name)
+                return s;
+        return -1;
+    };
+    const int dark = find ("DARK TECHNO"), industrialStyle = find ("INDUSTRIAL"), noir = find ("CYBER NOIR"), french = find ("FRENCH ELECTRO");
+    check (dark >= 0 && industrialStyle >= 0 && noir >= 0 && french >= 0 && styleTempo (industrialStyle) >= 145.0 && styleTempo (2) >= 145.0
+               && styleTempo (0) > 130.0,
+           "dark techno, industrial, cyber noir and French electro; rave and techno run faster");
+
+    const auto model = [] (int style, Role role)
+    {
+        std::array<float, numParams> p {};
+        styleSound (style, role, p);
+        return choiceIndex (paramModel, p[(size_t) paramModel]);
+    };
+    const auto value = [] (int style, Role role, int param)
+    {
+        std::array<float, numParams> p {};
+        styleSound (style, role, p);
+        return p[(size_t) param];
+    };
+    check (model (dark, Role::kick) == 1 && model (dark, Role::bass) == 2 && model (industrialStyle, Role::kick) == 2 && model (noir, Role::kick) == 3
+               && model (noir, Role::bass) == 1 && model (french, Role::bass) == 2 && value (french, Role::bass, paramDuck) > 0.8f
+               && model (0, Role::kick) == 1 && model (2, Role::kick) == 2 && model (2, Role::bass) == 3,
+           "the low end: rumble, hard and boom kicks; sub, grit and reese basses");
+
+    // Rolls: the snare blasts into every fourth bar; the claps on two and four stay on every bar.
+    bool rolls = true, claps = true;
+    for (int s : { 0, 1, 2, dark, industrialStyle, french })
+    {
+        Pattern p;
+        styleStarter (s, p, 9, 42u);
+        const auto& snare = p.tracks[1];
+        int fastest = 0;
+        for (int i = 0; i < snare.length; ++i)
+        {
+            const auto& st = snare.steps[(size_t) i];
+            if (st.hasTrig() && st.condition == 13)
+                fastest = std::max (fastest, (int) st.retrigs);
+            if (i % 8 == 4)
+                claps = claps && st.hasTrig() && st.condition == 0;
+        }
+        rolls = rolls && fastest >= 3;
+    }
+    check (rolls && claps, "snare blasts into every fourth bar, and the claps stay on two and four");
+}
 } // namespace
 
 void runStylesTests()
 {
     testStyleSounds();
     testStarters();
+    testDarkAndHard();
 }

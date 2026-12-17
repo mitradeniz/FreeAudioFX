@@ -14,9 +14,10 @@
 
 namespace oap::groovebox
 {
-constexpr int numStyles = 10;
+constexpr int numStyles = 14;
 
-/** "TECHNO", "ACID", "RAVE", "SCI-FI", "DEEP HOUSE", "MINIMAL", "TRANCE", "BREAKBEAT", "DRUM & BASS", "AMBIENT". */
+/** "TECHNO", "ACID", "RAVE", "SCI-FI", "DEEP HOUSE", "MINIMAL", "TRANCE", "BREAKBEAT", "DRUM & BASS", "AMBIENT",
+    "DARK TECHNO", "INDUSTRIAL", "CYBER NOIR", "FRENCH ELECTRO". */
 const char* styleName (int style) noexcept;
 
 /** The tempo the style usually runs at (a suggestion: the style does not set the tempo). */
