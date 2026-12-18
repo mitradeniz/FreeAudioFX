@@ -1,6 +1,9 @@
 #include "RhythmicAcidEditor.h"
 
+#include "groovebox/Live.h"
+
 #include <cmath>
+#include <set>
 
 namespace oap::ui
 {
@@ -176,98 +179,643 @@ juce::Font RhythmicAcidPanel::Look::getTextButtonFont (juce::TextButton&, int bu
 }
 
 //==============================================================================
-/** Two octaves and a note of keys that play the selected channel. */
+/** The PLAY strip's surface: it plays the selected channel the way its instrument is played.
+    ACID: one octave of keys with ACCENT, SLIDE, transpose and the waveform, the way the classic bassline boxes
+    are played. BASS: one octave with SLIDE and its four models. Drums: pads, the kit on top (kick, snare, hats,
+    perc and the sampler's first slices) and the selected drum tuned below. SAMPLER: a pad for each slice. RAVE:
+    chord pads on the scale's degrees, the chord types and the model. SCI-FI: a ribbon to slide along, and its
+    models. PAD: two octaves of keys with HOLD. SPACE: two octaves with its models. Every finger plays on its own;
+    lower on a key or pad is louder. */
 class RhythmicAcidPanel::Keyboard : public juce::Component
 {
 public:
     explicit Keyboard (RhythmicAcidPanel& p) : panel (p) {}
 
-    static constexpr int numKeys = 25;
+    static constexpr int numKeys = 25;   // the note keys of the key map (two octaves and a note)
 
-    static bool isBlack (int key) noexcept { const int k = key % 12; return k == 1 || k == 3 || k == 6 || k == 8 || k == 10; }
+    static bool isBlack (int key) noexcept { const int k = ((key % 12) + 12) % 12; return k == 1 || k == 3 || k == 6 || k == 8 || k == 10; }
 
-    juce::Rectangle<float> keyBounds (int key) const
+    /** Where the key for this key-map note sits (empty when this instrument's surface has no such key). */
+    juce::Rectangle<float> keyBounds (int offset) const
     {
-        const float white = (float) getWidth() / 15.0f;
-        int whitesBefore = 0;
-        for (int k = 0; k < key; ++k)
-            whitesBefore += isBlack (k) ? 0 : 1;
-        if (! isBlack (key))
-            return { (float) whitesBefore * white, 0.0f, white, (float) getHeight() };
-        return { (float) whitesBefore * white - white * 0.32f, 0.0f, white * 0.64f, (float) getHeight() * 0.6f };
+        for (const auto& c : cells)
+            if (c.kind == noteCell && c.offset == offset)
+                return c.area;
+        return {};
     }
 
-    int keyAt (juce::Point<float> p) const
+    /** Called by the panel's timer: follows the channel and its instrument, ends slid notes nobody followed. */
+    void update()
     {
-        for (int k = 0; k < numKeys; ++k)
-            if (isBlack (k) && keyBounds (k).contains (p))
-                return k;
-        for (int k = 0; k < numKeys; ++k)
-            if (! isBlack (k) && keyBounds (k).contains (p))
-                return k;
-        return -1;
+        const auto role = panel.instrumentOf (panel.channel);
+        if (role != shownRole || panel.channel != shownChannel || panel.processor.keyOctave != shownOctave)
+            layout();
+        if (pendingOff.note >= 0 && juce::Time::getMillisecondCounter() - pendingOff.at > 300)
+            flushPending();
+        repaint();
     }
+
+    void resized() override { layout(); }
 
     void paint (juce::Graphics& g) override
     {
         const auto colour = panel.colourOf (panel.channel);
+        if (cells.empty())
+        {
+            g.setColour (dim);
+            g.setFont (font (12.0f, true));
+            g.drawFittedText ("An empty channel: click its tile (+ ADD) to give it an instrument", getLocalBounds(), juce::Justification::centred, 2);
+            return;
+        }
+
         std::map<int, juce::String> letters;
         for (const auto& [key, action] : panel.processor.keyMap.all())
-            if (action.type == KeyAction::note && action.value >= 0 && action.value < numKeys && letters.count (action.value) == 0)
+            if (action.type == KeyAction::note && letters.count (action.value) == 0)
                 letters[action.value] = key.toUpperCase();
 
+        // White keys and everything else first, black keys on top.
         for (int pass = 0; pass < 2; ++pass)
-            for (int k = 0; k < numKeys; ++k)
+            for (size_t i = 0; i < cells.size(); ++i)
             {
-                if (isBlack (k) != (pass == 1))
+                const auto& c = cells[i];
+                if (c.black != (pass == 1))
                     continue;
-                const auto r = keyBounds (k).reduced (1.0f, 0.0f);
-                const bool lit = k == pressed || isHeld (k);
-                g.setColour (lit ? colour : (isBlack (k) ? juce::Colour (0xff111111) : juce::Colour (0xff262626)));
-                g.fillRoundedRectangle (r, 3.0f);
-                g.setColour (colour.withAlpha (0.35f));
-                g.drawRoundedRectangle (r, 3.0f, 1.0f);
-                g.setColour (lit ? juce::Colour (0xff0c0c0c) : dim);
-                g.setFont (font (9.0f, true));
-                if (const auto it = letters.find (k); it != letters.end())
-                    g.drawText (it->second, r.toNearestInt().removeFromBottom (16), juce::Justification::centred);
-                if (k % 12 == 0)
-                    g.drawText (noteName (panel.noteFor (panel.channel, k)), r.toNearestInt().removeFromBottom (30).removeFromTop (14),
-                                juce::Justification::centred);
+                const bool lit = isLit ((int) i);
+                const auto r = c.area.reduced (c.kind == noteCell && ! c.pad ? 1.0f : 2.0f, c.kind == noteCell && ! c.pad ? 0.0f : 2.0f);
+                const auto tint = c.channel >= 0 ? panel.colourOf (c.channel) : colour;
+                if (c.kind == ribbonCell)
+                {
+                    paintRibbon (g, c, tint);
+                    continue;
+                }
+
+                juce::Colour fill = c.black ? juce::Colour (0xff111111) : juce::Colour (0xff262626);
+                if (c.kind != noteCell)
+                    fill = juce::Colour (0xff1c1c1c);
+                if (c.pad)
+                    fill = juce::Colour (0xff222222).interpolatedWith (tint, 0.12f);
+                if (c.disabled)
+                    fill = juce::Colour (0xff181818);
+                if (lit)
+                    fill = tint;
+                g.setColour (fill);
+                g.fillRoundedRectangle (r, c.pad ? 5.0f : 3.0f);
+                g.setColour (tint.withAlpha (c.disabled ? 0.12f : (lit ? 0.9f : 0.35f)));
+                g.drawRoundedRectangle (r, c.pad ? 5.0f : 3.0f, c.pad ? 1.5f : 1.0f);
+
+                g.setColour (lit ? juce::Colour (0xff0c0c0c) : (c.disabled ? dim.withAlpha (0.4f) : (c.kind == noteCell && ! c.pad ? dim : text)));
+                if (c.kind == noteCell && ! c.pad)
+                {
+                    g.setFont (font (9.0f, true));
+                    if (const auto it = letters.find (c.offset); it != letters.end())
+                        g.drawText (it->second, r.toNearestInt().removeFromBottom (14), juce::Justification::centred);
+                    if (! c.black && ((c.note % 12) + 12) % 12 == 0)
+                        g.drawText (noteName (c.note), r.toNearestInt().removeFromBottom (28).removeFromTop (14), juce::Justification::centred);
+                }
+                else
+                {
+                    auto area = r.toNearestInt().reduced (3, 2);
+                    g.setFont (font (juce::jmin (11.0f, r.getHeight() * 0.34f), true));
+                    if (c.sub.isNotEmpty())
+                    {
+                        g.drawFittedText (c.label, area.removeFromTop (area.getHeight() / 2 + 2), juce::Justification::centredBottom, 1);
+                        g.setFont (font (8.5f));
+                        g.setColour (lit ? juce::Colour (0xff0c0c0c) : dim);
+                        g.drawFittedText (c.sub, area, juce::Justification::centredTop, 1);
+                    }
+                    else
+                    {
+                        g.drawFittedText (c.label, area, juce::Justification::centred, 2);
+                    }
+                }
             }
     }
 
-    void mouseDown (const juce::MouseEvent& e) override
+    void mouseDown (const juce::MouseEvent& e) override { pressAt (e.source.getIndex(), e.position); }
+    void mouseUp (const juce::MouseEvent& e) override   { releaseSource (e.source.getIndex()); }
+
+    /** The names on the keys', pads' and buttons' faces (tests). */
+    juce::StringArray labels() const
     {
-        pressed = keyAt (e.position);
-        if (pressed >= 0)
+        juce::StringArray all;
+        for (const auto& c : cells)
+            all.add (c.kind == ribbonCell ? juce::String ("RIBBON") : c.label);
+        return all;
+    }
+
+    /** Presses or lets go of the cell with this label, as a finger would (tests). */
+    bool tap (const juce::String& label, bool down)
+    {
+        constexpr int finger = 99;
+        if (! down)
         {
-            note = panel.noteFor (panel.channel, pressed);
-            noteChannel = panel.channel;
-            panel.processor.playKeyNote (note, juce::jlimit (0.2f, 1.0f, 0.4f + 0.6f * e.position.y / (float) getHeight()), true, noteChannel);
+            releaseSource (finger);
+            return true;
+        }
+        for (const auto& c : cells)
+            if ((c.kind == ribbonCell ? juce::String ("RIBBON") : c.label) == label)
+            {
+                pressAt (finger, c.area.getCentre());
+                return true;
+            }
+        return false;
+    }
+
+    void pressAt (int source, juce::Point<float> position)
+    {
+        const int index = cellAt (position);
+        if (index < 0)
+            return;
+        const auto c = cells[(size_t) index];
+        if (c.disabled)
+            return;
+        switch (c.kind)
+        {
+            case noteCell:
+            case ribbonCell:
+            {
+                const int note = c.kind == ribbonCell ? ribbonNote (c, position) : c.note;
+                if (hold && c.kind == noteCell)
+                {
+                    const auto key = std::make_pair (c.channel, note);
+                    if (latched.count (key) > 0)
+                    {
+                        latched.erase (key);
+                        panel.processor.playKeyNote (note, 0.0f, false, c.channel);
+                    }
+                    else
+                    {
+                        latched.insert (key);
+                        panel.processor.playKeyNote (note, velocityAt (c, position), true, c.channel);
+                    }
+                    break;
+                }
+                startNote (source, index, c.channel, note, velocityAt (c, position));
+                break;
+            }
+            case accentCell: accent = ! accent; break;
+            case slideCell:  slide = ! slide; if (! slide) flushPending(); break;
+            case holdCell:
+                hold = ! hold;
+                if (! hold)
+                    releaseLatched();
+                break;
+            case releaseCell: releaseLatched(); break;
+            case downCell:   panel.processor.keyOctave = juce::jmax (-3, panel.processor.keyOctave - 1); layout(); break;
+            case upCell:     panel.processor.keyOctave = juce::jmin (3, panel.processor.keyOctave + 1); layout(); break;
+            case modelCell:  setChannelParameter (c.channel, paramModel, choiceNormalised (paramModel, c.value)); break;
+            case cycleCell:  setChannelParameter (c.channel, paramModel, choiceNormalised (paramModel, (currentModel (c.channel) + 1) % numModels)); break;
+            case chordCell:  setChannelParameter (c.channel, paramShape, ((float) c.value + 0.5f) / 6.0f); break;
+            case waveCell:   setChannelParameter (c.channel, paramColor, c.value == 0 ? 0.0f : 1.0f); break;
+            case labelCell:
+            default:         break;
         }
         repaint();
     }
 
-    void mouseUp (const juce::MouseEvent&) override
+    void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (pressed >= 0)
-            panel.processor.playKeyNote (note, 0.0f, false, noteChannel);
-        pressed = -1;
+        // Sliding a finger along the keys or the ribbon moves from note to note (on a mono synth: a glide).
+        const auto it = touches.find (e.source.getIndex());
+        if (it == touches.end())
+            return;
+        const int index = cellAt (e.position);
+        if (index < 0)
+            return;
+        const auto& c = cells[(size_t) index];
+        const bool glides = c.kind == ribbonCell || (c.kind == noteCell && ! c.pad);
+        if (! glides || c.disabled)
+            return;
+        const int note = c.kind == ribbonCell ? ribbonNote (c, e.position) : c.note;
+        if (note == it->second.note && index == it->second.cell)
+            return;
+        const auto old = it->second;
+        it->second = { index, c.channel, note };
+        panel.processor.playKeyNote (note, velocityAt (c, e.position), true, c.channel, accent);   // the new one first: they overlap
+        panel.processor.playKeyNote (old.note, 0.0f, false, old.channel);
+        repaint();
+    }
+
+    void releaseSource (int source)
+    {
+        const auto it = touches.find (source);
+        if (it == touches.end())
+            return;
+        const auto t = it->second;
+        touches.erase (it);
+        if (slide && isMono())
+        {
+            // SLIDE: the note stays until the next one starts, so the two glide (or ends after a moment).
+            flushPending();
+            pendingOff = { t.channel, t.note, juce::Time::getMillisecondCounter() };
+        }
+        else
+        {
+            panel.processor.playKeyNote (t.note, 0.0f, false, t.channel);
+        }
         repaint();
     }
 
 private:
-    bool isHeld (int key) const
+    enum Kind { noteCell, ribbonCell, accentCell, slideCell, holdCell, releaseCell, downCell, upCell, modelCell, cycleCell, chordCell, waveCell, labelCell };
+
+    struct Cell
     {
-        for (const auto& held : panel.heldKeys)
-            if (held.channel == panel.channel && held.note == panel.noteFor (panel.channel, key))
-                return true;
-        return false;
+        juce::Rectangle<float> area;
+        Kind kind = noteCell;
+        int channel = -1, note = 60, value = 0, offset = -1;
+        bool black = false, pad = false, disabled = false;
+        juce::String label, sub;
+    };
+
+    struct Touch
+    {
+        int cell = -1, channel = 0, note = -1;
+    };
+
+    struct Pending
+    {
+        int channel = 0, note = -1;
+        juce::uint32 at = 0;
+    };
+
+    bool isMono() const noexcept
+    {
+        const auto role = panel.instrumentOf (panel.channel);
+        return role == Role::acid || role == Role::bass;
+    }
+
+    int firstWith (Role role) const noexcept
+    {
+        if (panel.instrumentOf (panel.channel) == role)
+            return panel.channel;
+        for (int c = 0; c < maxChannels; ++c)
+            if (panel.instrumentOf (c) == role)
+                return c;
+        return -1;
+    }
+
+    int currentModel (int c) const
+    {
+        if (auto* p = panel.processor.getParameters().getParameter (RhythmicAcidProcessor::paramId (c, paramModel)))
+            return choiceIndex (paramModel, p->getValue());
+        return 0;
+    }
+
+    float channelValue (int c, int param) const
+    {
+        if (auto* p = panel.processor.getParameters().getParameter (RhythmicAcidProcessor::paramId (c, param)))
+            return p->getValue();
+        return 0.0f;
+    }
+
+    void setChannelParameter (int c, int param, float normalised)
+    {
+        panel.setParameter (RhythmicAcidProcessor::paramId (c, param), normalised);
+    }
+
+    bool isLit (int index) const
+    {
+        const auto& c = cells[(size_t) index];
+        switch (c.kind)
+        {
+            case accentCell: return accent;
+            case slideCell:  return slide;
+            case holdCell:   return hold;
+            case modelCell:  return currentModel (c.channel) == c.value;
+            case chordCell:  return std::min (5, (int) (channelValue (c.channel, paramShape) * 6.0f)) == c.value;
+            case waveCell:   return (channelValue (c.channel, paramColor) >= 0.5f) == (c.value == 1);
+            case noteCell:
+            {
+                for (const auto& [source, t] : touches)
+                    if (t.cell == index)
+                        return true;
+                if (latched.count (std::make_pair (c.channel, c.note)) > 0 || (pendingOff.note == c.note && pendingOff.channel == c.channel))
+                    return true;
+                for (const auto& held : panel.heldKeys)
+                    if (held.channel == c.channel && held.note == c.note)
+                        return true;
+                return false;
+            }
+            case ribbonCell: case releaseCell: case downCell: case upCell: case cycleCell: case labelCell:
+            default:         return false;
+        }
+    }
+
+    int cellAt (juce::Point<float> p) const
+    {
+        for (int pass = 1; pass >= 0; --pass)   // black keys lie over the white ones
+            for (size_t i = 0; i < cells.size(); ++i)
+                if (cells[i].black == (pass == 1) && cells[i].area.contains (p))
+                    return (int) i;
+        return -1;
+    }
+
+    float velocityAt (const Cell& c, juce::Point<float> p) const
+    {
+        if (accent && isMono())
+            return 1.0f;
+        const float y = juce::jlimit (0.0f, 1.0f, (p.y - c.area.getY()) / juce::jmax (1.0f, c.area.getHeight()));
+        return c.pad ? 0.55f + 0.45f * y : 0.4f + 0.6f * y;
+    }
+
+    int ribbonNote (const Cell& c, juce::Point<float> p) const
+    {
+        const float x = juce::jlimit (0.0f, 0.999f, (p.x - c.area.getX()) / juce::jmax (1.0f, c.area.getWidth()));
+        return panel.noteFor (c.channel, (int) (x * 25.0f));
+    }
+
+    void startNote (int source, int cell, int c, int note, float velocity)
+    {
+        if (pendingOff.note >= 0 && pendingOff.channel == c)
+        {
+            // SLIDE: start the new note while the last one still sounds, then end that one: they glide.
+            panel.processor.playKeyNote (note, velocity, true, c, accent && isMono());
+            panel.processor.playKeyNote (pendingOff.note, 0.0f, false, pendingOff.channel);
+            pendingOff = {};
+        }
+        else
+        {
+            flushPending();
+            panel.processor.playKeyNote (note, velocity, true, c, accent && isMono());
+        }
+        touches[source] = { cell, c, note };
+    }
+
+    void flushPending()
+    {
+        if (pendingOff.note >= 0)
+            panel.processor.playKeyNote (pendingOff.note, 0.0f, false, pendingOff.channel);
+        pendingOff = {};
+    }
+
+    void releaseLatched()
+    {
+        for (const auto& [c, note] : latched)
+            panel.processor.playKeyNote (note, 0.0f, false, c);
+        latched.clear();
+    }
+
+    void releaseAll()
+    {
+        for (const auto& [source, t] : touches)
+            panel.processor.playKeyNote (t.note, 0.0f, false, t.channel);
+        touches.clear();
+        flushPending();
+        releaseLatched();
+    }
+
+    // Layout -----------------------------------------------------------------------------------------------
+    void addKeys (juce::Rectangle<float> area, int count, int c)
+    {
+        int whites = 0;
+        for (int k = 0; k < count; ++k)
+            whites += isBlack (k) ? 0 : 1;
+        const float white = area.getWidth() / (float) whites;
+        int whitesBefore = 0;
+        for (int k = 0; k < count; ++k)
+        {
+            Cell cell;
+            cell.kind = noteCell;
+            cell.channel = c;
+            cell.offset = k;
+            cell.note = panel.noteFor (c, k);
+            cell.black = isBlack (k);
+            cell.area = cell.black ? juce::Rectangle<float> (area.getX() + (float) whitesBefore * white - white * 0.32f, area.getY(), white * 0.64f, area.getHeight() * 0.6f)
+                                   : juce::Rectangle<float> (area.getX() + (float) whitesBefore * white, area.getY(), white, area.getHeight());
+            whitesBefore += cell.black ? 0 : 1;
+            cells.push_back (cell);
+        }
+    }
+
+    void addButton (juce::Rectangle<float> area, Kind kind, int c, int value, const juce::String& label, const juce::String& sub = {})
+    {
+        Cell cell;
+        cell.area = area;
+        cell.kind = kind;
+        cell.channel = c;
+        cell.value = value;
+        cell.label = label;
+        cell.sub = sub;
+        cells.push_back (cell);
+    }
+
+    void addPad (juce::Rectangle<float> area, int c, int note, const juce::String& label, const juce::String& sub = {})
+    {
+        Cell cell;
+        cell.area = area;
+        cell.kind = noteCell;
+        cell.channel = c;
+        cell.note = note;
+        cell.pad = true;
+        cell.disabled = c < 0;
+        cell.label = label;
+        cell.sub = sub;
+        cells.push_back (cell);
+    }
+
+    /** A grid of `columns` x `rows` cells in `area`; cell (col, row). */
+    static juce::Rectangle<float> gridCell (juce::Rectangle<float> area, int columns, int rows, int col, int row)
+    {
+        const float w = area.getWidth() / (float) columns, h = area.getHeight() / (float) rows;
+        return { area.getX() + w * (float) col, area.getY() + h * (float) row, w, h };
+    }
+
+    static juce::String degreeName (int degree)
+    {
+        static constexpr const char* names[] = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII" };
+        return names[juce::jlimit (0, 7, degree)];
+    }
+
+    int degreeNote (int base, int degree) const
+    {
+        const int root = juce::roundToInt (panel.processor.getParameters().getRawParameterValue ("scale_root")->load());
+        const int scale = juce::roundToInt (panel.processor.getParameters().getRawParameterValue ("scale")->load());
+        int n = base + ((root - base) % 12 + 12) % 12;   // the root at or above the base
+        for (int d = 0; d < degree;)
+            if (inScale (++n, root, scale) || scale == 0)
+                ++d;
+        return juce::jlimit (0, 127, n);
+    }
+
+    void layout()
+    {
+        releaseAll();
+        cells.clear();
+        const auto role = panel.instrumentOf (panel.channel);
+        const int c = panel.channel;
+        shownRole = role;
+        shownChannel = c;
+        shownOctave = panel.processor.keyOctave;
+        accent = accent && role == Role::acid;
+        slide = slide && (role == Role::acid || role == Role::bass);
+        hold = hold && role == Role::pad;
+
+        const auto all = getLocalBounds().toFloat();
+        const auto octaveText = [this] { return "OCT " + juce::String (panel.processor.keyOctave > 0 ? "+" : "") + juce::String (panel.processor.keyOctave); };
+        switch (role)
+        {
+            case Role::acid:
+            case Role::bass:
+            {
+                auto area = all;
+                addKeys (area.removeFromLeft (300.0f), 13, c);
+                area.removeFromLeft (8.0f);
+                if (role == Role::acid)
+                {
+                    addButton (gridCell (area, 4, 2, 0, 0), accentCell, c, 0, "ACCENT");
+                    addButton (gridCell (area, 4, 2, 1, 0), slideCell, c, 0, "SLIDE");
+                    addButton (gridCell (area, 4, 2, 2, 0), downCell, c, 0, "DOWN");
+                    addButton (gridCell (area, 4, 2, 3, 0), upCell, c, 0, "UP");
+                    addButton (gridCell (area, 4, 2, 0, 1), waveCell, c, 0, "SAW");
+                    addButton (gridCell (area, 4, 2, 1, 1), waveCell, c, 1, "SQUARE");
+                    addButton (gridCell (area, 4, 2, 2, 1).getUnion (gridCell (area, 4, 2, 3, 1)), labelCell, c, 0, octaveText(), "transpose");
+                }
+                else
+                {
+                    addButton (gridCell (area, 4, 2, 0, 0), slideCell, c, 0, "SLIDE");
+                    addButton (gridCell (area, 4, 2, 1, 0), downCell, c, 0, "DOWN");
+                    addButton (gridCell (area, 4, 2, 2, 0), upCell, c, 0, "UP");
+                    addButton (gridCell (area, 4, 2, 3, 0), labelCell, c, 0, octaveText(), "transpose");
+                    for (int m = 0; m < numModels; ++m)
+                        addButton (gridCell (area, 4, 2, m, 1), modelCell, c, m, juce::String (modelName (role, m)).toUpperCase());
+                }
+                break;
+            }
+
+            case Role::kick:
+            case Role::snare:
+            case Role::hats:
+            case Role::perc:
+            {
+                // The kit on top, the selected drum tuned below.
+                static constexpr Role kit[] = { Role::kick, Role::snare, Role::hats, Role::perc };
+                const auto padKey = [this] (int channel)
+                {
+                    for (const auto& [key, action] : panel.processor.keyMap.all())
+                        if (action.type == KeyAction::pad && action.value == channel)
+                            return "key " + key.toUpperCase();
+                    return juce::String();
+                };
+                for (int i = 0; i < 4; ++i)
+                {
+                    const int channel = firstWith (kit[i]);
+                    addPad (gridCell (all, 8, 2, i, 0), channel, defaultNote (kit[i]), instrumentName (kit[i]), channel >= 0 ? padKey (channel) : juce::String ("none"));
+                }
+                const int sampler = firstWith (Role::sampler);
+                for (int i = 0; i < 4; ++i)
+                    addPad (gridCell (all, 8, 2, 4 + i, 0), sampler, 60 + i, "SLICE " + juce::String (i + 1), sampler >= 0 ? juce::String() : juce::String ("none"));
+                static constexpr int tunings[] = { -12, -7, -5, -2, 0, 3, 5, 7 };
+                for (int i = 0; i < 8; ++i)
+                    addPad (gridCell (all, 8, 2, i, 1), c, panel.noteFor (c, tunings[i]),
+                            tunings[i] == 0 ? juce::String (instrumentName (role)) : (tunings[i] > 0 ? "+" : "") + juce::String (tunings[i]),
+                            tunings[i] == 0 ? juce::String ("own pitch") : juce::String ("semitones"));
+                break;
+            }
+
+            case Role::sampler:
+            {
+                const int slices = panel.processor.getSamplerSettings().slices;
+                for (int i = 0; i < 16; ++i)
+                {
+                    addPad (gridCell (all, 8, 2, i % 8, i / 8), c, 60 + i, "S" + juce::String (i + 1), i == 0 && slices == 1 ? juce::String ("whole") : juce::String());
+                    cells.back().disabled = i >= slices;
+                }
+                break;
+            }
+
+            case Role::rave:
+            {
+                // Chord pads on the scale's degrees (from the scale lock's root), the chord types, the model.
+                const int base = panel.noteFor (c, 0);
+                for (int d = 0; d < 8; ++d)
+                {
+                    const int note = degreeNote (base, d);
+                    addPad (gridCell (all, 8, 2, d, 0), c, note, degreeName (d), noteName (note));
+                }
+                static constexpr const char* chords[] = { "ONE", "OCTAVE", "MINOR", "MIN 7", "MAJ 7", "SUS" };
+                for (int i = 0; i < 6; ++i)
+                    addButton (gridCell (all, 8, 2, i, 1), chordCell, c, i, chords[i]);
+                addButton (gridCell (all, 8, 2, 6, 1).getUnion (gridCell (all, 8, 2, 7, 1)), cycleCell, c, 0,
+                           juce::String (modelName (role, currentModel (c))).toUpperCase(), "tap: next model");
+                break;
+            }
+
+            case Role::scifi:
+            case Role::space:
+            case Role::pad:
+            {
+                auto area = all;
+                auto side = area.removeFromRight (128.0f);
+                area.removeFromRight (8.0f);
+                if (role == Role::scifi)
+                {
+                    Cell ribbon;
+                    ribbon.area = area;
+                    ribbon.kind = ribbonCell;
+                    ribbon.channel = c;
+                    cells.push_back (ribbon);
+                }
+                else
+                {
+                    addKeys (area, numKeys, c);
+                }
+                if (role == Role::pad)
+                {
+                    addButton (side.removeFromTop (side.getHeight() * 0.6f), holdCell, c, 0, "HOLD", "keys stay on");
+                    addButton (side, releaseCell, c, 0, "RELEASE");
+                }
+                else
+                {
+                    for (int m = 0; m < numModels; ++m)
+                        addButton (gridCell (side, 2, 2, m % 2, m / 2), modelCell, c, m, juce::String (modelName (role, m)).toUpperCase());
+                }
+                break;
+            }
+
+            case Role::reserved:
+            default:
+                break;
+        }
+        repaint();
+    }
+
+    void paintRibbon (juce::Graphics& g, const Cell& c, juce::Colour tint) const
+    {
+        const auto r = c.area.reduced (1.0f, 2.0f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1a1a1a), r.getX(), r.getY(), tint.withAlpha (0.25f), r.getRight(), r.getY(), false));
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (tint.withAlpha (0.5f));
+        g.drawRoundedRectangle (r, 6.0f, 1.5f);
+        for (int k = 0; k <= 25; ++k)
+        {
+            const float x = r.getX() + r.getWidth() * (float) k / 25.0f;
+            g.setColour (tint.withAlpha (k % 12 == 0 ? 0.5f : 0.15f));
+            g.drawVerticalLine ((int) x, r.getY() + (k % 12 == 0 ? 4.0f : 18.0f), r.getBottom() - (k % 12 == 0 ? 4.0f : 18.0f));
+        }
+        g.setColour (dim);
+        g.setFont (font (9.0f, true));
+        for (int k = 0; k < 25; k += 12)
+            g.drawText (noteName (panel.noteFor (c.channel, k)), juce::Rectangle<float> (r.getX() + r.getWidth() * (float) k / 25.0f + 3.0f, r.getBottom() - 14.0f, 40.0f, 12.0f).toNearestInt(),
+                        juce::Justification::centredLeft);
+        g.drawText ("RIBBON  -  touch and slide", r.toNearestInt().removeFromTop (16), juce::Justification::centred);
+        for (const auto& [source, t] : touches)
+            if (cells[(size_t) t.cell].kind == ribbonCell)
+            {
+                const float x = r.getX() + r.getWidth() * ((float) (t.note - panel.noteFor (c.channel, 0)) + 0.5f) / 25.0f;
+                g.setColour (tint);
+                g.fillRoundedRectangle (juce::Rectangle<float> (x - 5.0f, r.getY() + 2.0f, 10.0f, r.getHeight() - 4.0f), 4.0f);
+            }
     }
 
     RhythmicAcidPanel& panel;
-    int pressed = -1, note = 60, noteChannel = 0;
+    std::vector<Cell> cells;
+    std::map<int, Touch> touches;                 // by finger (the mouse source's index)
+    std::set<std::pair<int, int>> latched;        // HOLD: the notes left on (channel, note)
+    Pending pendingOff;                           // SLIDE: the last note, until the next one starts
+    Role shownRole = Role::reserved;
+    int shownChannel = -1, shownOctave = 0;
+    bool accent = false, slide = false, hold = false;
 };
 
 //==============================================================================
@@ -2645,7 +3193,7 @@ void RhythmicAcidPanel::refresh()
     onsetLight = listening.onsets != lastOnsets ? 1.0f : onsetLight * 0.75f;
     lastOnsets = listening.onsets;
     if (keyboard != nullptr && keyboard->isVisible())
-        keyboard->repaint();
+        keyboard->update();
     if (isKeyOverlayShown())
         overlay->repaint();
     repaint();
@@ -2998,10 +3546,11 @@ std::vector<RhythmicAcidPanel::Badge> RhythmicAcidPanel::badges() const
         {
             case KeyAction::note:
                 if (bottomTab == 2 && keyboard != nullptr && action.value < Keyboard::numKeys)
-                {
-                    const auto r = getLocalArea (keyboard.get(), keyboard->keyBounds (action.value).toNearestInt());
-                    on (juce::Rectangle<int> (r.getCentreX() - 12, r.getY() + (Keyboard::isBlack (action.value) ? 4 : 50), 24, 16), name, juce::Colours::white);
-                }
+                    if (const auto k = keyboard->keyBounds (action.value); ! k.isEmpty())
+                    {
+                        const auto r = getLocalArea (keyboard.get(), k.toNearestInt());
+                        on (juce::Rectangle<int> (r.getCentreX() - 12, r.getY() + (Keyboard::isBlack (action.value) ? 4 : r.getHeight() - 30), 24, 16), name, juce::Colours::white);
+                    }
                 break;
             case KeyAction::pad:
             {
@@ -3299,12 +3848,27 @@ void RhythmicAcidPanel::paintSampler (juce::Graphics& g)
 }
 
 //==============================================================================
+juce::StringArray RhythmicAcidPanel::getPlaySurfaceLabels() const
+{
+    return keyboard != nullptr ? keyboard->labels() : juce::StringArray();
+}
+
+bool RhythmicAcidPanel::tapPlaySurface (const juce::String& label, bool down)
+{
+    if (keyboard == nullptr)
+        return false;
+    keyboard->update();
+    return keyboard->tap (label, down);
+}
+
 int RhythmicAcidPanel::noteFor (int c, int offset) const noexcept
 {
     const int octave = 12 * processor.keyOctave;
-    if (! isPitched (instrumentOf (c)))   // drums: the first key is the drum's own pitch
-        return juce::jlimit (0, 127, defaultNote (instrumentOf (c)) + offset + octave);
-    return juce::jlimit (0, 127, 60 + offset + octave);
+    const auto role = instrumentOf (c);
+    if (! isPitched (role))   // drums: the first key is the drum's own pitch
+        return juce::jlimit (0, 127, defaultNote (role) + offset + octave);
+    const int base = role == Role::bass ? 36 : role == Role::acid ? 48 : 60;   // each in its own range (C1, C2, C3)
+    return juce::jlimit (0, 127, base + offset + octave);
 }
 
 void RhythmicAcidPanel::learnKey (const KeyAction& action, const juce::String& what)

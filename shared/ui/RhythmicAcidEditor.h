@@ -76,6 +76,10 @@ public:
     /** Key learn: the next key pressed does this (a parameter, a pattern, a step ...); `what` names it on the screen. */
     void learnKey (const KeyAction& action, const juce::String& what);
     bool isLearningKey() const noexcept { return learningKey; }
+    /** The PLAY strip's surface for the selected channel: the names on its pads and buttons ("RIBBON" for the ribbon),
+        and a finger pressing (or letting go of) the one with this name. */
+    juce::StringArray getPlaySurfaceLabels() const;
+    bool tapPlaySurface (const juce::String& label, bool down);
 
     /** A channel's instrument; its name as the panel shows it ("ACID", "ACID 2" when there are two, "EMPTY");
         its colour (the instrument's). */

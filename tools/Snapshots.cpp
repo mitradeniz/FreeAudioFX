@@ -365,6 +365,33 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
         std::printf ("wrote %s (%dx%d)\n", f.getFullPathName().toRawUTF8(), strip.getWidth(), strip.getHeight());
     }
 
+    // The PLAY strip's surface for each instrument, one under the other.
+    {
+        const juce::Rectangle<int> strip (20, 770, 1160, 120);
+        static constexpr int channels[] = { 4, 5, 0, 7, 8, 9, 6, 10 };   // acid, bass, kick, sampler, rave, sci-fi, pad, space
+        const int w = (int) std::lround (strip.getWidth() * scale), h = (int) std::lround (strip.getHeight() * scale);
+        const int gap = (int) std::lround (6.0f * scale);
+        juce::Image surfaces (juce::Image::ARGB, w, 8 * h + 7 * gap, true);
+        {
+            juce::Graphics g (surfaces);
+            g.fillAll (juce::Colour (0xff111111));
+            view->showBottom (2);
+            for (int i = 0; i < 8; ++i)
+            {
+                view->selectChannel (channels[i]);
+                play (6);
+                view->refresh();
+                g.drawImageAt (editor->createComponentSnapshot (strip, true, scale), 0, i * (h + gap));
+            }
+            view->selectChannel (4);
+        }
+        const auto f = dir.getChildFile ("rhythmic-acid-play-surfaces.png");
+        f.deleteFile();
+        juce::FileOutputStream o (f);
+        png.writeImageToStream (surfaces, o);
+        std::printf ("wrote %s (%dx%d)\n", f.getFullPathName().toRawUTF8(), surfaces.getWidth(), surfaces.getHeight());
+    }
+
     // The phone layout: a phone-sized window, the panel filling its width, TOP, STEPS and PLAY one under the other.
     {
         const auto desktop = editor->getBounds();

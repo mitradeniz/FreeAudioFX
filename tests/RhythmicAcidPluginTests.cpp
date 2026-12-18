@@ -1224,8 +1224,8 @@ void testInstruments()
         check (shown && ! panel.isMixerShown(), "the MIXER page opens over the panel and Esc closes it");
         panel.chooseInstrument (0, Role::bass);
         check (q.getInstrument (0) == Role::bass && panel.getSelectedChannel() == 0 && panel.nameOf (0) == "BASS 1" && panel.nameOf (5) == "BASS 2"
-                   && panel.noteFor (0, 0) == 60,
-               "choosing BASS for the first channel: it is selected, and plays like a bass");
+                   && panel.noteFor (0, 0) == 36,
+               "choosing BASS for the first channel: it is selected, and plays like a bass (from C1)");
         q.editorBeingDeleted (editor.get());
     }
     else
@@ -1299,12 +1299,48 @@ void testEditor()
     view->setCompactLayoutAllowed (false);
     editor->setBounds (desktopSize);
 
+    // The PLAY strip's surface is made for the selected instrument.
+    {
+        auto& panel = view->getPanel();
+        const auto has = [&panel] (int channel, std::initializer_list<const char*> names)
+        {
+            panel.selectChannel (channel);
+            panel.tapPlaySurface ({}, false);   // (lays it out for this channel)
+            const auto labels = panel.getPlaySurfaceLabels();
+            for (const auto* n : names)
+                if (! labels.contains (n))
+                    return false;
+            return true;
+        };
+        check (has (4, { "ACCENT", "SLIDE", "DOWN", "UP", "SAW", "SQUARE" }) && has (5, { "SLIDE", "SAW", "SUB", "GRIT", "REESE" })
+                   && has (0, { "KICK", "SNARE", "HATS", "PERC", "SLICE 1", "+7", "-12" }) && has (7, { "S1", "S8", "S16" })
+                   && has (8, { "I", "V", "VIII", "ONE", "MINOR", "MIN 7", "SUS" }) && has (9, { "RIBBON", "RING", "LASER" })
+                   && has (10, { "BRASS", "CHOIR" }) && has (6, { "HOLD", "RELEASE" }),
+               "the PLAY surface fits the instrument: acid line keys, bass models, drum pads, slice pads, chord pads, a ribbon, HOLD");
+
+        // A pad plays its drum; a model button sets the model.
+        panel.selectChannel (0);
+        const auto snares = p.getTriggerCount (1);
+        panel.tapPlaySurface ("SNARE", true);
+        rig.run (0.05);
+        panel.tapPlaySurface ("SNARE", false);
+        rig.run (0.05);
+        panel.selectChannel (5);
+        panel.tapPlaySurface ("GRIT", true);
+        panel.tapPlaySurface ("GRIT", false);
+        const auto* model = p.getParameters().getParameter (RhythmicAcidProcessor::paramId (5, oap::groovebox::paramModel));
+        check (p.getTriggerCount (1) > snares && oap::groovebox::choiceIndex (oap::groovebox::paramModel, model->getValue()) == 2,
+               "the SNARE pad plays the snare, and GRIT turns the bass to its Grit model");
+        panel.tapPlaySurface ("SAW", true);
+        panel.selectChannel (4);
+    }
+
     rig.head.playing = false;
     rig.run (2.0);
     rig.resetPeaks();
     check (view->keyPressed (juce::KeyPress ('d', juce::ModifierKeys(), 'd')), "a mapped key is taken");
     rig.run (0.1);
-    check (rig.peaks[0] > 0.05f && p.lastKey.contains ("E3"), "and plays E3");
+    check (rig.peaks[0] > 0.05f && p.lastKey.contains ("E2"), "and plays E2 (the acid line from C2)");
     check (! view->keyPressed (juce::KeyPress ('[', juce::ModifierKeys(), '[')), "an unmapped key is passed on");
     check (view->keyPressed (juce::KeyPress ('q', juce::ModifierKeys(), 'q')), "Q is the loop switch");
     rig.run (0.2);
