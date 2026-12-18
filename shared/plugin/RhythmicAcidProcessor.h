@@ -1,6 +1,9 @@
 #pragma once
 
+#include <functional>
+
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "groovebox/GrooveboxEngine.h"
@@ -60,13 +63,15 @@ public:
     {
         mixDelayType, mixDelayTime, mixDelayFeedback, mixDelayTone, mixReverbType, mixReverbDecay, mixReverbTone,
         mixDuckRelease, mixCompressor, mixLimiter, mixInputLevel, mixInputPan, mixInputDelay, mixInputReverb, mixInputDuck,
-        mixTightLow, numMixParams
+        mixTightLow, mixQuality, mixCeiling, numMixParams
     };
     static constexpr std::array<const char*, numMixParams> mixIds {
         "delay_type", "delay_time", "delay_feedback", "delay_tone", "reverb_type", "reverb_decay", "reverb_tone",
         "duck_release", "compressor", "limiter", "input_level", "input_pan", "input_delay", "input_reverb", "input_duck",
-        "tight_low"
+        "tight_low", "quality", "ceiling"
     };
+    /** The limiter's ceilings (the "ceiling" parameter's choices), in dBFS. */
+    static constexpr std::array<float, 4> ceilings { -0.2f, -0.5f, -1.0f, -2.0f };
     /** The outside gear's parameters (phase 11). */
     static constexpr std::array<const char*, 6> externalIds { "midi_out", "midi_thru", "clock_out", "clock_in", "cv_channel", "cv_scale" };
 
@@ -233,6 +238,19 @@ public:
     /** Meters: a channel's highest level since the last call (after its fader), and the main output's (linear). */
     float takeChannelPeak (int channel) noexcept { return engine.takeChannelPeak (channel); }
     float takeMainPeak() noexcept                { return mainPeak.exchange (0.0f, std::memory_order_relaxed); }
+
+    /** For the AUDIO page (any thread). The output's highest level and the most the limiters took off
+        (a gain, 1 = nothing) since the last call; how long a block takes against how long it lasts
+        (smoothed, and the worst since the last call); the sample rate and the last block's size. */
+    float takeOutputPeak() noexcept              { return outputPeak.exchange (0.0f, std::memory_order_relaxed); }
+    /** In the standalone app (set by the plugin's entry point): its sound card settings and its input mute switch. */
+    std::function<juce::AudioDeviceManager*()> standaloneDevices;
+    std::function<juce::Value*()> standaloneMuteInput;
+    float takeLimiterGain() noexcept;
+    float getCpuLoad() const noexcept            { return cpuLoad.load (std::memory_order_relaxed); }
+    float takeCpuPeak() noexcept                 { return cpuPeak.exchange (0.0f, std::memory_order_relaxed); }
+    double getSampleRateNow() const noexcept     { return preparedRate.load(); }
+    int getBlockSize() const noexcept            { return lastBlockSize.load (std::memory_order_relaxed); }
 
     /** The LED screen: the main mix measured for it (any thread), and its mode (see LedScene::Mode; saved with the project). */
     groovebox::SoundFeed::Picture getSoundPicture() const noexcept { return soundFeed.read(); }
@@ -464,7 +482,8 @@ private:
     std::array<std::atomic<float>*, 7> loopParameters {};     // see loopIds
 
     int currentStyle = -1;   // (message thread)
-    std::atomic<float> mainPeak { 0.0f };
+    std::atomic<float> mainPeak { 0.0f }, outputPeak { 0.0f }, loopLimiterGain { 1.0f }, cpuLoad { 0.0f }, cpuPeak { 0.0f };
+    std::atomic<int> lastBlockSize { 0 };
 
     // Recording: what the pattern was before the last take wrote into it (message thread)
     std::unique_ptr<groovebox::Pattern> takeUndo;

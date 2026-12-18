@@ -135,6 +135,11 @@ void Engine::resetStrip (Strip& s) noexcept
             f.reset();
     for (auto& dc : s.dcBlock)
         dc.reset();
+    for (int side = 0; side < 2; ++side)
+    {
+        s.driveUp[side].reset();
+        s.driveDown[side].reset();
+    }
     s.filterEnv = 0.0f;
 }
 
@@ -350,6 +355,7 @@ void Engine::updateControls (const Settings& settings, int c, double atBeat) noe
     m.envMod = p (paramEnvMod);
     m.samplesPerBeat = samplesPerBeat;
     m.model = choiceIndex (paramModel, p (paramModel));
+    m.quality = std::clamp (settings.quality, 0, numQualities - 1);
 
     // Funny mode's energy: the louder you play, the more the filters open.
     const bool reacting = isLine (roles[(size_t) c]);
@@ -480,7 +486,7 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
     }
 
     // Drive, then level and pan.
-    const bool driving = s.drive > 0.001f;
+    const bool driving = s.drive > 0.001f, ultra = settings.quality >= qualityUltra;
     const float driveGain = 1.0f + 24.0f * s.drive * s.drive;
     const float driveNorm = 1.0f / std::sqrt (driveGain);
     // (Channel 12's own output carries the CV and gate while CV is on: the channel then plays on the main mix.)
@@ -522,8 +528,28 @@ void Engine::renderStrip (int c, const Settings& settings, const Outputs& out, i
 
         if (driving)
         {
-            l = synth::saturate (l * driveGain) * driveNorm;
-            r = stereo ? synth::saturate (r * driveGain) * driveNorm : l;
+            const auto drive = [driveGain, driveNorm] (float v) { return synth::saturate (v * driveGain) * driveNorm; };
+            if (ultra)
+            {
+                // ULTRA: driven at twice the rate, so the overtones it makes do not fold back down.
+                float a, b;
+                s.driveUp[0].up (l, a, b);
+                l = s.driveDown[0].down (drive (a), drive (b));
+                if (stereo)
+                {
+                    s.driveUp[1].up (r, a, b);
+                    r = s.driveDown[1].down (drive (a), drive (b));
+                }
+                else
+                {
+                    r = l;
+                }
+            }
+            else
+            {
+                l = drive (l);
+                r = stereo ? drive (r) : l;
+            }
         }
         left[i] = s.dcBlock[0].process (l);
         right[i] = stereo ? s.dcBlock[1].process (r) : left[i];
@@ -1428,7 +1454,13 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
         tightLow.reset();
     compressor.process (out.mainLeft, out.mainRight, numSamples, settings.mix.compressor);
     if (settings.mix.limiter)
+    {
+        limiter.setCeiling (settings.mix.ceiling);
         limiter.process (out.mainLeft, out.mainRight, numSamples);
+        const float lowest = limiter.takeLowestGain();
+        float held = limiterGain.load (std::memory_order_relaxed);
+        while (lowest < held && ! limiterGain.compare_exchange_weak (held, lowest, std::memory_order_relaxed)) {}
+    }
 
     // 7. Resampling: the sampler records the main mix.
     if (recorder.wants (Recorder::Source::output))

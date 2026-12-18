@@ -146,6 +146,52 @@ struct Ladder
 };
 
 //==============================================================================
+/** A 2x half-band filter for oversampling: a polyphase IIR (two chains of first-order all-passes, 8
+    coefficients, transition band 0.05). Flat to 0.9 of the lower rate's Nyquist frequency, more than
+    100 dB down from 1.1 of it on the way down; a delay of only a few samples. One instance either makes
+    two samples from one (up) or one from two (down), not both. */
+struct HalfBand
+{
+    static constexpr int order = 8;
+    float x[order] {}, y[order] {};
+
+    void reset() noexcept
+    {
+        for (int k = 0; k < order; ++k)
+            x[k] = y[k] = 0.0f;
+    }
+
+    void up (float in, float& first, float& second) noexcept
+    {
+        first = second = in;
+        stages (first, second);
+    }
+
+    float down (float first, float second) noexcept
+    {
+        stages (second, first);
+        return 0.5f * (first + second);
+    }
+
+private:
+    void stages (float& a, float& b) noexcept
+    {
+        static constexpr float c[order] = { 0.0358327884f, 0.1340901419f, 0.2720401434f, 0.4243248713f,
+                                            0.5720571972f, 0.7062921421f, 0.8271247620f, 0.9415030942f };
+        for (int k = 0; k < order; k += 2)
+        {
+            const float x0 = x[k], x1 = x[k + 1];
+            x[k] = a;
+            x[k + 1] = b;
+            a = flush ((a - y[k]) * c[k] + x0);
+            b = flush ((b - y[k + 1]) * c[k + 1] + x1);
+            y[k] = a;
+            y[k + 1] = b;
+        }
+    }
+};
+
+//==============================================================================
 /** Attack (linear), decay (exponential to the sustain level), sustain, release. */
 struct Envelope
 {

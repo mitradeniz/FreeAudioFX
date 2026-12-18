@@ -20,6 +20,12 @@
 namespace oap::groovebox
 {
 /** The sound settings a machine reads, already in real units (with locks and LFOs applied). */
+/** How much the sounds that distort are oversampled: ECO (the acid filter at the plain rate), HIGH (the
+    acid filter at twice the rate: the sound as it has always been) and ULTRA (the acid line, the hard
+    kick, the grit bass and every channel's DRIVE at two or four times the rate, filtered back down). */
+enum Quality { qualityEco, qualityHigh, qualityUltra, numQualities };
+const char* qualityName (int quality) noexcept;   // "Eco", "High", "Ultra"
+
 struct MachineControls
 {
     float pitch = 0.0f;          // semitones added to the note
@@ -33,6 +39,7 @@ struct MachineControls
     float envMod = 0.0f;
     double samplesPerBeat = 24000.0;   // the clock's tempo, for anything that follows it
     int model = 0;                     // for machines with several models (see modelName())
+    int quality = qualityHigh;         // how far the machines oversample what distorts (see Quality)
     const float* sidechain = nullptr;  // the sidechain input for this slice (mono), or nullptr
 };
 

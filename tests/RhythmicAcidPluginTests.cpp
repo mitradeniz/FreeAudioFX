@@ -155,8 +155,11 @@ void testLayout()
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
     for (const auto* id : RhythmicAcidProcessor::loopIds)
         allThere = allThere && p.getParameters().getParameter (id) != nullptr;
-    check (allThere && p.getParameters().processor.getParameters().size() == 431,
-           "431 parameters: 26 sound settings, mute, output, solo, outside-only and instrument for 12 channels, master, tempo, pattern, 16 for the mix, 5 for playing live, 9 for funny mode, 13 for performing, 6 for outside gear, 7 for looping");
+    check (allThere && p.getParameters().processor.getParameters().size() == 433,
+           "433 parameters: 26 sound settings, mute, output, solo, outside-only and instrument for 12 channels, master, tempo, pattern, 18 for the mix (quality and ceiling too), 5 for playing live, 9 for funny mode, 13 for performing, 6 for outside gear, 7 for looping");
+    check (p.getParameters().getParameter ("quality")->getCurrentValueAsText() == "High"
+               && p.getParameters().getParameter ("ceiling")->getCurrentValueAsText() == "-0.2 dB",
+           "quality starts at High (the sound as it always was), the limiter's ceiling at -0.2 dB");
     check (p.getParameters().getParameter ("tight_low")->getValue() > 0.5f
                && p.getParameters().getParameter (RhythmicAcidProcessor::paramId (0, oap::groovebox::paramModel))->getCurrentValueAsText() == "Classic"
                && p.getParameters().getParameter (RhythmicAcidProcessor::paramId (5, oap::groovebox::paramModel))->getCurrentValueAsText() == "Saw",
@@ -1409,6 +1412,106 @@ void testEditor()
     rig.run (0.1);
     check (rig.finite, "and closes again while audio runs");
 }
+/** Plays every channel's instrument live and returns the names of those that stayed silent. */
+juce::StringArray silentInstruments (RhythmicAcidProcessor& p, Rig& rig)
+{
+    juce::StringArray silent;
+    for (int c = 0; c < oap::groovebox::maxChannels; ++c)
+    {
+        const auto role = p.getInstruments()[(size_t) c];
+        if (role == oap::groovebox::Role::reserved)
+            continue;
+        rig.run (1.0);   // (the last one's tails)
+        rig.resetPeaks();
+        const int note = oap::groovebox::isPitched (role) ? 60 : oap::groovebox::defaultNote (role);
+        p.playKeyNote (note, 0.8f, true, c);
+        rig.run (0.3);
+        p.playKeyNote (note, 0.0f, false, c);
+        rig.run (0.1);
+        if (rig.peaks[0] < 0.01f)
+            silent.add (oap::groovebox::instrumentName (role));
+    }
+    return silent;
+}
+
+void testEveryInstrumentSounds()
+{
+    section ("Rhythmic Acid plugin: every instrument sounds when played");
+
+    RhythmicAcidProcessor p;
+    Rig rig (p);
+    rig.head.playing = false;
+    auto silent = silentInstruments (p, rig);
+    check (silent.isEmpty(), ("with the starting sounds" + (silent.isEmpty() ? juce::String() : " (silent: " + silent.joinIntoString (", ") + ")")).toStdString());
+    juce::StringArray afterStyles;
+    for (int s = 0; s < oap::groovebox::numStyles; ++s)
+    {
+        p.applyStyle (s, false, 1u);
+        silent = silentInstruments (p, rig);
+        if (! silent.isEmpty())
+            afterStyles.add (juce::String (oap::groovebox::styleName (s)) + ": " + silent.joinIntoString (", "));
+    }
+    p.applyStyle (15, false, 1u);   // BRUTALIST
+    check (std::abs (p.getParameters().getRawParameterValue ("tempo")->load() - 160.0f) < 0.05f, "a style sets the own clock's tempo (BRUTALIST: 160 BPM)");
+    check (afterStyles.isEmpty(), ("and after every style" + (afterStyles.isEmpty() ? juce::String() : " (silent: " + afterStyles.joinIntoString ("; ") + ")")).toStdString());
+}
+
+void testAudioPage()
+{
+    section ("Rhythmic Acid plugin: AUDIO (quality, output, CPU)");
+
+    RhythmicAcidProcessor p;
+    Rig rig (p);
+    rig.head.playing = false;
+    const auto set = [&p] (const char* id, float value)
+    {
+        auto* parameter = p.getParameters().getParameter (id);
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+    };
+
+    // The quality reaches the sound: a driven acid note differs between HIGH and ULTRA, and is as loud.
+    const auto acidNote = [&] (int quality)
+    {
+        set ("quality", (float) quality);
+        rig.run (1.0);
+        rig.resetPeaks();
+        p.playKeyNote (88, 1.0f, true, 4);
+        rig.run (0.3);
+        p.playKeyNote (88, 0.0f, false, 4);
+        return rig.peaks[0];
+    };
+    set (RhythmicAcidProcessor::paramId (4, oap::groovebox::paramShape).toRawUTF8(), 1.0f);   // (as much drive as it has)
+    const float high = acidNote (oap::groovebox::qualityHigh), ultra = acidNote (oap::groovebox::qualityUltra);
+    check (high > 0.01f && ultra > 0.5f * high && ultra < 2.0f * high, "the acid line plays in HIGH and ULTRA alike loud");
+
+    // The ceiling: a loud groove stays under -2 dB, and the page learns how much the limiter took off.
+    set ("ceiling", 3.0f);   // -2 dB
+    set ("master", 6.0f);
+    rig.head.playing = true;
+    rig.run (0.5);
+    p.takeLimiterGain();
+    p.takeOutputPeak();
+    rig.resetPeaks();
+    rig.run (2.0);
+    const float limited = p.takeLimiterGain(), peak = p.takeOutputPeak();
+    check (rig.peaks[0] <= juce::Decibels::decibelsToGain (-2.0f) + 1.0e-4f && peak <= juce::Decibels::decibelsToGain (-2.0f) + 1.0e-4f && limited < 1.0f,
+           "the limiter keeps a loud groove under a -2 dB ceiling, and says how much it took off");
+    check (p.getCpuLoad() > 0.0f && p.getCpuLoad() < 1.0f && p.takeCpuPeak() > 0.0f && p.getBlockSize() == rig.blockSize,
+           "the CPU load and the block size are measured");
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditorAndMakeActive());
+    auto* view = dynamic_cast<oap::ui::RhythmicAcidEditor*> (editor.get());
+    check (view != nullptr, "the editor opens");
+    if (view == nullptr)
+        return;
+    view->getPanel().showView (4);
+    view->refresh();
+    check (view->getPanel().getView() == 4, "AUDIO opens over the panel");
+    view->getPanel().showView (0);
+    p.editorBeingDeleted (editor.get());
+    editor.reset();
+}
+
 /** A mouse event on the panel, as the mouse makes it. */
 juce::MouseEvent mouseOn (juce::Component& c, juce::Point<int> at, juce::Point<int> downAt, juce::ModifierKeys mods = {})
 {
@@ -1513,6 +1616,26 @@ void testSequencer()
     panel.showAllTracks (false);
     check (! panel.isShowingAllTracks() && middleTabShown(), "and goes back to one channel");
 
+    // A channel that cannot be heard says why.
+    const auto setValue = [&p] (const juce::String& id, float value)
+    {
+        auto* parameter = p.getParameters().getParameter (id);
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+    };
+    check (panel.silentReason (first).isEmpty(), "a channel that can be heard shows nothing");
+    const float level = p.getParameters().getRawParameterValue (RhythmicAcidProcessor::levelId (first))->load();
+    setValue (RhythmicAcidProcessor::levelId (first), -60.0f);
+    const auto levelOff = panel.silentReason (first);
+    setValue (RhythmicAcidProcessor::levelId (first), level);
+    setValue (RhythmicAcidProcessor::muteId (first), 1.0f);
+    const auto muted = panel.silentReason (first);
+    setValue (RhythmicAcidProcessor::muteId (first), 0.0f);
+    setValue (RhythmicAcidProcessor::soloId (second), 1.0f);
+    const auto notSolo = panel.silentReason (first);
+    setValue (RhythmicAcidProcessor::soloId (second), 0.0f);
+    check (levelOff == "LEVEL OFF" && muted == "MUTED" && notSolo == "NOT IN SOLO" && panel.silentReason (first).isEmpty(),
+           "a silent channel says why: LEVEL OFF, MUTED, NOT IN SOLO");
+
     // The wheel over the sequencer turns its pages.
     const juce::Point<int> overSteps (600, 410);
     panel.mouseWheelMove (mouseOn (panel, overSteps, overSteps), juce::MouseWheelDetails { 0.0f, -0.3f, false, false, false });
@@ -1563,4 +1686,6 @@ void runRhythmicAcidPluginTests()
     testSession();
     testEditor();
     testSequencer();
+    testEveryInstrumentSounds();
+    testAudioPage();
 }

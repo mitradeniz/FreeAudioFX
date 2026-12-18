@@ -8,6 +8,7 @@
 #       [STANDALONE]                    # also build a standalone app
 #       [SYNTH]                         # an instrument (AU music device)
 #       [MIDI_INPUT] [MIDI_OUTPUT]      # takes / sends MIDI
+#       [ICON icon.png]                 # an app icon (1024 px PNG, beside the CMakeLists)
 #       [KEYBOARD_FOCUS]                # the editor wants keys from the computer keyboard
 #       [FOLDER amps|pedals|tools]
 #       SOURCES ...
@@ -20,7 +21,7 @@ set(OAP_BUNDLE_PREFIX     "org.openaudioplugins")
 set(OAP_ALL_PLUGINS "" CACHE INTERNAL "")
 
 function(oap_add_plugin target)
-    cmake_parse_arguments(ARG "STANDALONE;SYNTH;MIDI_INPUT;MIDI_OUTPUT;KEYBOARD_FOCUS" "PRODUCT_NAME;PLUGIN_CODE;DESCRIPTION;FOLDER" "VST3_CATEGORIES;SOURCES;LIBRARIES" ${ARGN})
+    cmake_parse_arguments(ARG "STANDALONE;SYNTH;MIDI_INPUT;MIDI_OUTPUT;KEYBOARD_FOCUS" "PRODUCT_NAME;PLUGIN_CODE;DESCRIPTION;FOLDER;ICON" "VST3_CATEGORIES;SOURCES;LIBRARIES" ${ARGN})
 
     set(formats VST3)
     if(APPLE)
@@ -45,7 +46,14 @@ function(oap_add_plugin target)
         endif()
     endforeach()
 
+    # An app icon (a 1024 px PNG): the build makes the macOS and Windows icons from it.
+    set(icon_args)
+    if(ARG_ICON)
+        set(icon_args ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/${ARG_ICON}")
+    endif()
+
     juce_add_plugin(${target}
+        ${icon_args}
         COMPANY_NAME                "${OAP_COMPANY_NAME}"
         BUNDLE_ID                   "${OAP_BUNDLE_PREFIX}.${target}"
         PLUGIN_MANUFACTURER_CODE    ${OAP_MANUFACTURER_CODE}

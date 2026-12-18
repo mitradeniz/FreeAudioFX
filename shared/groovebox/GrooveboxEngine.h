@@ -29,6 +29,7 @@
 #include "Pattern.h"
 #include "Sampler.h"
 #include "Sequencer.h"
+#include "SynthDsp.h"
 #include "fx/Effect.h"
 #include "fx/FxDsp.h"
 
@@ -89,6 +90,7 @@ struct Settings
     const SampleData* sample = nullptr;   // the sampler's sample (must outlive the block)
     SamplerSettings sampler;
     MixSettings mix;
+    int quality = qualityHigh; // how much what distorts is oversampled (see Quality)
 
     // Playing live
     bool record = false;       // live notes are written into the playing pattern while the clock runs
@@ -252,6 +254,8 @@ public:
 
     /** A channel's highest level since the last call, after its fader, pan and ducking (linear; for meters). */
     float takeChannelPeak (int channel) noexcept;
+    /** The most the main mix's limiter took off since the last call (a gain: 1 = nothing). */
+    float takeLimiterGain() noexcept { return limiterGain.exchange (1.0f, std::memory_order_relaxed); }
 
     bool isClockRunning() const noexcept    { return clockRunning.load (std::memory_order_relaxed); }
     bool isOwnClockRunning() const noexcept { return ownClockRunning.load (std::memory_order_relaxed); }
@@ -302,6 +306,7 @@ private:
         MachineControls controls;
         fx::Svf filter[2][2];                   // [left/right][stage]
         fx::OnePoleHP dcBlock[2];               // takes out the DC some sounds start with
+        synth::HalfBand driveUp[2], driveDown[2];   // ULTRA: the drive at twice the rate
         float cutoffTarget = 20000.0f, cutoff = 20000.0f, resonance = 0.1f, envMod = 0.0f;
         float drive = 0.0f, gainLeftTarget = 0.0f, gainRightTarget = 0.0f, gainLeft = 0.0f, gainRight = 0.0f;
         float filterEnv = 0.0f, filterEnvCoef = 0.0f;
@@ -455,6 +460,7 @@ private:
 
     std::array<std::atomic<std::uint32_t>, maxChannels> triggerCounts;
     std::array<std::atomic<float>, maxChannels> channelPeaks;
+    std::atomic<float> limiterGain { 1.0f };
     std::atomic<float> sidechainPeak { 0.0f };
     std::atomic<double> beat { 0.0 };
     std::atomic<bool> clockRunning { false }, ownClockRunning { false };

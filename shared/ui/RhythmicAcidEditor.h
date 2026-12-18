@@ -15,6 +15,9 @@ namespace oap::ui
 {
 
 //==============================================================================
+/** The app's icon: the disk of Ra with the Eye of Ra on it, on a matte black tile (drawn to any size). */
+void drawRhythmicAcidIcon (juce::Graphics&, juce::Rectangle<float> area);
+
 /** Rhythmic Acid's panel, top to bottom: the transport (PLAY, REC, LOOP), a
     small screen with the state of everything, and the 16 patterns; the
     channels; the step sequencer of the selected channel; one page at a time
@@ -57,7 +60,7 @@ public:
     /** Opens or closes the full key map page. */
     void showKeyPage (bool);
     /** The page over the panel: 0 none (the panel), 1 the MIXER (every channel's sends, pan, fader, meter, mute,
-        solo and output), 2 the SESSION grid (clips), 3 the ARRANGEment. */
+        solo and output), 2 the SESSION grid (clips), 3 the ARRANGEment, 4 AUDIO (quality, output, sound card, CPU). */
     void showView (int);
     int getView() const noexcept { return view; }
     void showMixer (bool show) { showView (show ? 1 : 0); }
@@ -93,6 +96,8 @@ public:
         and a finger pressing (or letting go of) the one with this name. */
     juce::StringArray getPlaySurfaceLabels() const;
     bool tapPlaySurface (const juce::String& label, bool down);
+    /** Why a channel cannot be heard ("LEVEL OFF", "MUTED", "NOT IN SOLO", "OUTSIDE ONLY"), or nothing. */
+    juce::String silentReason (int channel) const;
 
     /** A channel's instrument; its name as the panel shows it ("ACID", "ACID 2" when there are two, "EMPTY");
         its colour (the instrument's). */
@@ -143,6 +148,7 @@ private:
     class MixerPage;
     class SessionPage;
     class ArrangePage;
+    class AudioPage;
     class XYPad;
     struct Badge
     {
@@ -326,7 +332,8 @@ private:
     std::unique_ptr<MixerPage> mixerPage;
     std::unique_ptr<SessionPage> sessionPage;
     std::unique_ptr<ArrangePage> arrangePage;
-    juce::TextButton mixerButton { "MIXER" }, sessionButton { "SESSION" }, arrangeButton { "ARRANGE" };
+    std::unique_ptr<AudioPage> audioPage;
+    juce::TextButton mixerButton { "MIXER" }, sessionButton { "SESSION" }, arrangeButton { "ARRANGE" }, audioButton { "AUDIO" };
     int view = 0;
     juce::TextButton octaveDown { "OCT -" }, octaveUp { "OCT +" }, recordButton2 { "REC" }, scaleLockButton { "SCALE LOCK" },
                      keyMapButton { "KEY MAP" }, fullMapButton { "FULL MAP" }, saveButton { "SAVE" }, openButton { "OPEN" };

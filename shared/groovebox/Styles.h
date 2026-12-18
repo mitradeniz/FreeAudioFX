@@ -14,13 +14,20 @@
 
 namespace oap::groovebox
 {
-constexpr int numStyles = 14;
+constexpr int numStyles = 17;
 
 /** "TECHNO", "ACID", "RAVE", "SCI-FI", "DEEP HOUSE", "MINIMAL", "TRANCE", "BREAKBEAT", "DRUM & BASS", "AMBIENT",
-    "DARK TECHNO", "INDUSTRIAL", "CYBER NOIR", "FRENCH ELECTRO". */
+    "DARK TECHNO", "INDUSTRIAL", "CYBER NOIR", "FRENCH ELECTRO", "HARD TECHNO", "BRUTALIST", "NOIR RAVE"
+    (numbers are saved with projects: only append). */
 const char* styleName (int style) noexcept;
 
-/** The tempo the style usually runs at (a suggestion: the style does not set the tempo). */
+/** The order of the STYLE menu: the dark, hard and fast ones first, then the hard classics; the rest
+    (styleIsOther) go into its OTHER STYLES menu at the bottom. */
+constexpr int styleMenuOrder[numStyles] = { 10, 14, 15, 11, 16, 13, 12, 0, 1, 2, 8, 3, 4, 5, 6, 7, 9 };
+constexpr int numDarkStyles = 7;   // (the first ones of styleMenuOrder)
+bool styleIsOther (int style) noexcept;
+
+/** The tempo the style runs at; choosing a style sets the own clock to it (a DAW keeps its own). */
 double styleTempo (int style) noexcept;
 
 /** The scale the style's lines are written in (see scaleName()). */

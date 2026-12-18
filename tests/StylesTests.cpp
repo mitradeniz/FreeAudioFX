@@ -165,9 +165,39 @@ void testDarkAndHard()
         return -1;
     };
     const int dark = find ("DARK TECHNO"), industrialStyle = find ("INDUSTRIAL"), noir = find ("CYBER NOIR"), french = find ("FRENCH ELECTRO");
+    const int hard = find ("HARD TECHNO"), brutal = find ("BRUTALIST"), noirRave = find ("NOIR RAVE");
     check (dark >= 0 && industrialStyle >= 0 && noir >= 0 && french >= 0 && styleTempo (industrialStyle) >= 145.0 && styleTempo (2) >= 145.0
                && styleTempo (0) > 130.0,
            "dark techno, industrial, cyber noir and French electro; rave and techno run faster");
+    check (hard >= 0 && brutal >= 0 && noirRave >= 0 && styleTempo (dark) >= 138.0 && styleTempo (industrialStyle) >= 150.0 && styleTempo (french) >= 130.0
+               && styleTempo (hard) >= 150.0 && styleTempo (brutal) >= 158.0 && styleTempo (noirRave) >= 150.0,
+           "the dark ones run faster, and hard techno, brutalist and noir rave run at 150-160");
+
+    // The menu: every style once, the dark and fast ones first, the light ones under OTHER STYLES.
+    bool once = true, darkFirst = true;
+    for (int s = 0; s < numStyles; ++s)
+    {
+        int seen = 0;
+        for (int k = 0; k < numStyles; ++k)
+            seen += styleMenuOrder[k] == s ? 1 : 0;
+        once = once && seen == 1;
+    }
+    for (int k = 0; k < numDarkStyles; ++k)
+        darkFirst = darkFirst && ! styleIsOther (styleMenuOrder[k]);
+    check (once && darkFirst && styleIsOther (ambientStyle) && ! styleIsOther (brutal) && ! styleIsOther (0),
+           "the STYLE menu lists every style once, the dark ones first and the others at the bottom");
+
+    // No style switches an instrument off: playing it live must be heard.
+    bool heard = true;
+    for (int s = 0; s < numStyles; ++s)
+        for (int r = 0; r < numRoles; ++r)
+            if ((Role) r != Role::reserved)
+            {
+                std::array<float, numParams> p {};
+                styleSound (s, (Role) r, p);
+                heard = heard && p[(size_t) paramLevel] > levelNormalised (-20.0f);
+            }
+    check (heard, "no style turns an instrument's level off");
 
     const auto model = [] (int style, Role role)
     {
@@ -183,12 +213,13 @@ void testDarkAndHard()
     };
     check (model (dark, Role::kick) == 1 && model (dark, Role::bass) == 2 && model (industrialStyle, Role::kick) == 2 && model (noir, Role::kick) == 3
                && model (noir, Role::bass) == 1 && model (french, Role::bass) == 2 && value (french, Role::bass, paramDuck) > 0.8f
-               && model (0, Role::kick) == 1 && model (2, Role::kick) == 2 && model (2, Role::bass) == 3,
+               && model (0, Role::kick) == 1 && model (2, Role::kick) == 2 && model (2, Role::bass) == 3
+               && model (hard, Role::kick) == 2 && model (brutal, Role::bass) == 2 && model (noirRave, Role::bass) == 3 && model (noirRave, Role::rave) == 0,
            "the low end: rumble, hard and boom kicks; sub, grit and reese basses");
 
     // Rolls: the snare blasts into every fourth bar; the claps on two and four stay on every bar.
     bool rolls = true, claps = true;
-    for (int s : { 0, 1, 2, dark, industrialStyle, french })
+    for (int s : { 0, 1, 2, dark, industrialStyle, french, hard, brutal, noirRave })
     {
         Pattern p;
         styleStarter (s, p, 9, 42u);

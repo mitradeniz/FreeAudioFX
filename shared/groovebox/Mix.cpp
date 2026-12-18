@@ -310,6 +310,7 @@ void Limiter::process (float* left, float* right, int n) noexcept
         }
         left[i] *= gain;
         right[i] *= gain;
+        lowest = std::min (lowest, gain);
     }
 }
 

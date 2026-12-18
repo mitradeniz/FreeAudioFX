@@ -7,6 +7,7 @@
 #include "fx/Effect.h"
 #include "fx/FxDsp.h"
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <vector>
@@ -37,7 +38,8 @@ struct MixSettings
     float reverbTone = 0.6f;
     float duckRelease = 0.18f;    // seconds the ducking takes to come back
     float compressor = 0.0f;      // 0: off .. 1: heavy
-    bool limiter = true;          // keeps the main mix below -0.2 dBFS
+    bool limiter = true;          // keeps the main mix below its ceiling
+    float ceiling = 0.977f;       // the limiter's ceiling (linear: 0.977 = -0.2 dBFS)
     bool tightLow = false;        // the main mix's lows: nothing below 28 Hz, one bass in the middle below 110 Hz (the plugin turns it on)
     float inputLevel = 0.0f;      // linear: how loud the sidechain input plays in the main mix (0: not at all)
     float inputPan = 0.0f;        // -1 .. +1
@@ -136,14 +138,19 @@ private:
 class Limiter
 {
 public:
-    static constexpr float ceiling = 0.977f;   // -0.2 dBFS
+    static constexpr float defaultCeiling = 0.977f;   // -0.2 dBFS
 
     void prepare (double sampleRate) noexcept;
-    void reset() noexcept { gain = 1.0f; }
+    void reset() noexcept { gain = 1.0f; lowest = 1.0f; }
+    /** The highest level it lets through (linear, 0.1 .. 1). */
+    void setCeiling (float linear) noexcept { ceiling = std::clamp (linear, 0.1f, 1.0f); }
+    float getCeiling() const noexcept       { return ceiling; }
     void process (float* left, float* right, int numSamples) noexcept;
+    /** The lowest gain it used since the last call (1: it did nothing). */
+    float takeLowestGain() noexcept         { const float g = lowest; lowest = 1.0f; return g; }
 
 private:
-    float gain = 1.0f, release = 0.0f;
+    float gain = 1.0f, release = 0.0f, ceiling = defaultCeiling, lowest = 1.0f;
 };
 
 //==============================================================================

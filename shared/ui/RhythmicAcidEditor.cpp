@@ -2,6 +2,8 @@
 
 #include "groovebox/Live.h"
 
+#include <juce_audio_utils/juce_audio_utils.h>
+
 #include <cmath>
 #include <set>
 
@@ -1856,6 +1858,305 @@ private:
     bool painting = false, erasing = false;
 };
 
+//==============================================================================
+/** AUDIO: how cleanly it sounds (ECO / HIGH / ULTRA), the output (limiter, ceiling, headroom, master), the
+    sound card (in the standalone app; a DAW chooses its own) and how hard the computer works. */
+class RhythmicAcidPanel::AudioPage : public juce::Component
+{
+public:
+    explicit AudioPage (RhythmicAcidPanel& p) : panel (p)
+    {
+        auto& state = panel.processor.getParameters();
+        for (int q = 0; q < groovebox::numQualities; ++q)
+        {
+            auto& b = qualityButtons[(size_t) q];
+            b.setButtonText (juce::String (groovebox::qualityName (q)).toUpperCase());
+            styleButton (b, q == groovebox::qualityUltra ? gold : lime);
+            b.setClickingTogglesState (false);
+            b.onClick = [this, q] { setChoice ("quality", q); };
+            addAndMakeVisible (b);
+        }
+        for (size_t i = 0; i < RhythmicAcidProcessor::ceilings.size(); ++i)
+        {
+            auto& b = ceilingButtons[i];
+            b.setButtonText (juce::String (RhythmicAcidProcessor::ceilings[i], 1) + " dB");
+            styleButton (b, cyan);
+            b.setClickingTogglesState (false);
+            b.onClick = [this, i] { setChoice ("ceiling", (int) i); };
+            addAndMakeVisible (b);
+        }
+        styleButton (limiterButton, lime);
+        limiterAttachment = std::make_unique<ButtonAttachment> (state, "limiter", limiterButton);
+        addAndMakeVisible (limiterButton);
+
+        master.setSliderStyle (juce::Slider::LinearHorizontal);
+        master.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 22);
+        master.setColour (juce::Slider::trackColourId, lime.withAlpha (0.75f));
+        master.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff2b2b2b));
+        master.setColour (juce::Slider::thumbColourId, text);
+        master.setColour (juce::Slider::textBoxTextColourId, text);
+        master.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        master.setWantsKeyboardFocus (false);
+        masterAttachment = std::make_unique<SliderAttachment> (state, "master", master);
+        if (auto* parameter = state.getParameter ("master"))
+            master.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
+        panel.controlParameters[&master] = "master";
+        addAndMakeVisible (master);
+
+        styleButton (muteInputButton, pink);
+        muteInputButton.setTooltip ("Keeps the sound card's input (your guitar, a microphone) out: on, unless you listen on headphones");
+        addChildComponent (muteInputButton);
+        styleButton (closeButton, text, false);
+        closeButton.onClick = [this] { panel.showView (0); };
+        addAndMakeVisible (closeButton);
+        viewport.setScrollBarsShown (true, false);
+        addChildComponent (viewport);
+    }
+
+    /** The standalone app's sound card settings, made the first time the page shows. */
+    void prepareDevices()
+    {
+        if (selector != nullptr || ! panel.processor.standaloneDevices)
+            return;
+        auto* devices = panel.processor.standaloneDevices();
+        if (devices == nullptr)
+            return;
+        selector = std::make_unique<juce::AudioDeviceSelectorComponent> (*devices, 0, panel.processor.getTotalNumInputChannels(),
+                                                                         2, panel.processor.getTotalNumOutputChannels(),
+                                                                         true, panel.processor.producesMidi(), true, false);
+        selector->setSize (deviceArea().getWidth() - 20, 560);
+        viewport.setViewedComponent (selector.get(), false);
+        viewport.setVisible (true);
+        if (panel.processor.standaloneMuteInput)
+            if (auto* mute = panel.processor.standaloneMuteInput())
+            {
+                muteInputButton.getToggleStateValue().referTo (*mute);
+                muteInputButton.setVisible (true);
+            }
+        resized();
+    }
+
+    bool hasDevices() const noexcept { return selector != nullptr; }
+
+    juce::Rectangle<int> qualityArea() const { return { 40, 44, 540, 270 }; }
+    juce::Rectangle<int> outputArea() const  { return { 600, 44, 560, 270 }; }
+    juce::Rectangle<int> deviceArea() const  { return { 40, 330, 700, 490 }; }
+    juce::Rectangle<int> nowArea() const     { return { 760, 330, 400, 490 }; }
+    juce::Rectangle<float> meterBounds() const { return { 620.0f, 160.0f, 520.0f, 16.0f }; }
+
+    void resized() override
+    {
+        closeButton.setBounds (getWidth() - 120, 8, 90, 22);
+        for (int q = 0; q < groovebox::numQualities; ++q)
+            qualityButtons[(size_t) q].setBounds (60 + q * 172, 84, 160, 44);
+        limiterButton.setBounds (620, 84, 110, 30);
+        for (size_t i = 0; i < ceilingButtons.size(); ++i)
+            ceilingButtons[i].setBounds (836 + (int) i * 80, 84, 74, 30);
+        master.setBounds (700, 236, 440, 26);
+        const auto d = deviceArea();
+        viewport.setBounds (d.getX() + 16, d.getY() + 40, d.getWidth() - 32, d.getHeight() - 96);
+        if (selector != nullptr)
+            selector->setSize (viewport.getWidth() - viewport.getScrollBarThickness() - 4, std::max (560, selector->getHeight()));
+        muteInputButton.setBounds (d.getX() + 16, d.getBottom() - 44, 170, 28);
+    }
+
+    /** The meters and numbers (the panel's timer calls it). */
+    void update()
+    {
+        const float peak = panel.processor.takeOutputPeak(), gain = panel.processor.takeLimiterGain();
+        const float cpuPeakNow = panel.processor.takeCpuPeak();
+        if (! isVisible())
+            return;
+        meter = std::max (peak, meter * 0.89f);
+        if (peak >= peakHold || --peakHoldFor <= 0)
+        {
+            peakHold = peak;
+            peakHoldFor = 60;
+        }
+        const float reduction = gain < 1.0f ? -juce::Decibels::gainToDecibels (gain) : 0.0f;
+        if (reduction >= limiting || --limitingFor <= 0)
+        {
+            limiting = reduction;
+            limitingFor = 60;
+        }
+        cpu = panel.processor.getCpuLoad();
+        cpuPeak = std::max (cpuPeakNow, cpuPeak * 0.97f);
+
+        auto& state = panel.processor.getParameters();
+        const int quality = juce::roundToInt (state.getRawParameterValue ("quality")->load());
+        const int ceiling = juce::roundToInt (state.getRawParameterValue ("ceiling")->load());
+        for (int q = 0; q < groovebox::numQualities; ++q)
+            qualityButtons[(size_t) q].setToggleState (q == quality, juce::dontSendNotification);
+        for (size_t i = 0; i < ceilingButtons.size(); ++i)
+            ceilingButtons[i].setToggleState ((int) i == ceiling, juce::dontSendNotification);
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        paintCase (g, getLocalBounds());
+        drawPanel (g, getLocalBounds().reduced (20, 0).withTrimmedBottom (4),
+                   "AUDIO  -  how cleanly it sounds, how loud it leaves, the sound card and how hard the computer works", lime);
+        auto& state = panel.processor.getParameters();
+        const int quality = juce::roundToInt (state.getRawParameterValue ("quality")->load());
+
+        // QUALITY
+        drawPanel (g, qualityArea(), "QUALITY  -  oversampling: what distorts is worked out at a higher rate, so no harsh overtones fold back", gold);
+        static const char* const about[groovebox::numQualities] = {
+            "The acid filter at the plain rate. The lightest for the computer: for an old laptop or many plugins.",
+            "The acid filter at twice the rate: the sound as it always was. The best choice most of the time.",
+            "The acid line at four times the rate; the hard kick, the grit bass and every DRIVE at twice. The cleanest highs." };
+        for (int q = 0; q < groovebox::numQualities; ++q)
+        {
+            g.setColour (q == quality ? text : dim);
+            g.setFont (font (10.5f));
+            g.drawFittedText (about[q], 60 + q * 172, 136, 160, 64, juce::Justification::topLeft, 4, 0.9f);
+        }
+        g.setColour (dim);
+        g.setFont (font (10.5f));
+        g.drawFittedText ("Acid filter: 1x / 2x / 4x.   DRIVE, hard kick, grit bass: 1x / 1x / 2x.   The distortion insert: always 4x.\n"
+                          "Changes take effect at once and are saved with the project. ULTRA costs about a third more CPU.",
+                          60, 214, 500, 40, juce::Justification::topLeft, 3, 0.9f);
+
+        // OUTPUT
+        drawPanel (g, outputArea(), "OUTPUT  -  the limiter keeps the main mix under its ceiling", cyan);
+        label (g, "CEILING", 760, 91, 70);
+        const auto m = meterBounds();
+        const auto xOf = [&m] (float gainValue)
+        {
+            const float db = gainValue > 0.0f ? juce::Decibels::gainToDecibels (gainValue, -48.0f) : -48.0f;
+            return m.getX() + m.getWidth() * juce::jlimit (0.0f, 1.0f, (db + 48.0f) / 48.0f);
+        };
+        g.setColour (juce::Colour (0xff2b2b2b));
+        g.fillRoundedRectangle (m, 3.0f);
+        g.setGradientFill (juce::ColourGradient (lime, m.getX(), 0.0f, juce::Colour (0xffe2b85a), xOf (0.5f), 0.0f, false));
+        g.fillRect (m.withRight (xOf (meter)));
+        const float ceilingDb = RhythmicAcidProcessor::ceilings[(size_t) juce::jlimit (0, (int) RhythmicAcidProcessor::ceilings.size() - 1,
+                                                                                       juce::roundToInt (state.getRawParameterValue ("ceiling")->load()))];
+        g.setColour (pink);
+        g.fillRect (xOf (juce::Decibels::decibelsToGain (ceilingDb)) - 1.0f, m.getY() - 4.0f, 2.0f, m.getHeight() + 8.0f);
+        if (peakHold > 0.0f)
+        {
+            g.setColour (text);
+            g.fillRect (xOf (peakHold) - 1.0f, m.getY(), 2.0f, m.getHeight());
+        }
+        g.setFont (font (8.5f));
+        g.setColour (dim);
+        for (const float db : { -48.0f, -36.0f, -24.0f, -12.0f, -6.0f, 0.0f })
+            g.drawText (juce::String ((int) db), juce::Rectangle<float> (xOf (juce::Decibels::decibelsToGain (db)) - 15.0f, m.getBottom() + 3.0f, 30.0f, 10.0f),
+                        juce::Justification::centred);
+
+        const float peakDb = peakHold > 0.0f ? juce::Decibels::gainToDecibels (peakHold, -100.0f) : -100.0f;
+        g.setFont (font (12.0f, true));
+        g.setColour (text);
+        g.drawText ("PEAK " + (peakDb <= -99.0f ? juce::String ("-") : juce::String (peakDb, 1) + " dB")
+                        + "     HEADROOM " + (peakDb <= -99.0f ? juce::String ("-") : juce::String (-peakDb, 1) + " dB")
+                        + "     LIMITING " + juce::String (limiting, 1) + " dB",
+                    620, 128, 520, 20, juce::Justification::centredLeft);
+        label (g, "MASTER", 620, 238, 70);
+        g.setFont (font (10.5f));
+        g.setColour (limiting > 1.0f ? pink : dim);
+        const juce::String advice = state.getRawParameterValue ("limiter")->load() < 0.5f
+                                        ? "The limiter is off: keep the peaks under 0 dB yourself."
+                                    : limiting > 1.0f ? "The limiter is pushing " + juce::String (limiting, 1) + " dB down: lower MASTER for a cleaner, more open sound."
+                                    : peakDb > -99.0f && peakDb < -18.0f ? "Quiet: there is room to raise MASTER."
+                                    : "A good level. -1 dB is safer for streaming and MP3, which can go over a little.";
+        g.drawFittedText (advice, 620, 272, 520, 30, juce::Justification::topLeft, 2, 0.9f);
+
+        // THE SOUND CARD
+        const auto d = deviceArea();
+        drawPanel (g, d, "SOUND CARD", cyan);
+        if (selector == nullptr)
+        {
+            g.setColour (text);
+            g.setFont (font (13.0f, true));
+            g.drawText ("In a DAW the DAW chooses the sound card, the sample rate and the buffer:", d.getX() + 20, d.getY() + 48, d.getWidth() - 40, 20,
+                        juce::Justification::centredLeft);
+            g.setColour (dim);
+            g.setFont (font (12.0f));
+            g.drawFittedText ("Ableton Live:  Settings > Audio (Sample Rate, Buffer Size)\n"
+                              "Logic Pro:  Settings > Audio > Devices (I/O Buffer Size)\n"
+                              "REAPER:  Options > Settings > Audio > Device\n"
+                              "Bitwig, Cubase, FL Studio:  their Audio settings\n\n"
+                              "In the standalone app these settings are right here.",
+                              d.getX() + 20, d.getY() + 80, d.getWidth() - 40, 140, juce::Justification::topLeft, 7, 1.0f);
+        }
+        else
+        {
+            g.setColour (dim);
+            g.setFont (font (10.5f));
+            g.drawFittedText ("Keep the input muted unless you listen on headphones (a microphone by the speakers howls).",
+                              d.getX() + 200, d.getBottom() - 46, d.getWidth() - 216, 32, juce::Justification::centredLeft, 2, 0.9f);
+        }
+
+        // NOW
+        const auto n = nowArea();
+        drawPanel (g, n, "NOW", lime);
+        const double rate = deviceRate() > 0.0 ? deviceRate() : panel.processor.getSampleRateNow();
+        const int block = deviceBuffer() > 0 ? deviceBuffer() : panel.processor.getBlockSize();
+        const int extra = deviceLatency();
+        const double latencyMs = rate > 0.0 ? 1000.0 * (block + extra) / rate : 0.0;
+        const std::pair<juce::String, juce::String> rows[] = {
+            { "SAMPLE RATE", rate > 0.0 ? juce::String (juce::roundToInt (rate)) + " Hz" : juce::String ("-") },
+            { "BUFFER", block > 0 ? juce::String (block) + " samples  (" + juce::String (rate > 0.0 ? 1000.0 * block / rate : 0.0, 1) + " ms)" : juce::String ("-") },
+            { selector != nullptr ? "OUT LATENCY" : "BLOCK LATENCY", rate > 0.0 && block > 0 ? juce::String (latencyMs, 1) + " ms" : juce::String ("-") },
+            { "CPU", juce::String (100.0f * cpu, 1) + " %   (peak " + juce::String (juce::roundToInt (100.0f * cpuPeak)) + " %)" },
+            { "QUALITY", juce::String (groovebox::qualityName (quality)).toUpperCase() },
+            { "RUNS IN", selector != nullptr ? juce::String ("the standalone app") : juce::String (juce::PluginHostType().getHostDescription()) } };
+        int y = n.getY() + 44;
+        for (const auto& [name, value] : rows)
+        {
+            g.setColour (dim);
+            g.setFont (font (10.5f, true));
+            g.drawText (name, n.getX() + 20, y, 120, 26, juce::Justification::centredLeft);
+            g.setColour (name == "CPU" && cpuPeak > 0.7f ? pink : text);
+            g.setFont (font (15.0f, true));
+            g.drawFittedText (value, n.getX() + 140, y, n.getWidth() - 160, 26, juce::Justification::centredLeft, 1, 0.7f);
+            y += 34;
+        }
+        g.setColour (dim);
+        g.setFont (font (10.5f));
+        g.drawFittedText ("CPU is the share of each buffer's time the groovebox takes. Crackles? Raise the buffer to 256 or 512, "
+                          "or choose ECO. For playing live, 128 at 48 kHz (under 3 ms) feels instant.",
+                          n.getX() + 20, y + 10, n.getWidth() - 40, 80, juce::Justification::topLeft, 5, 0.9f);
+    }
+
+private:
+    void setChoice (const juce::String& id, int index)
+    {
+        if (auto* parameter = panel.processor.getParameters().getParameter (id))
+        {
+            parameter->beginChangeGesture();
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 ((float) index));
+            parameter->endChangeGesture();
+        }
+        update();
+    }
+
+    juce::AudioIODevice* device() const
+    {
+        if (selector == nullptr || ! panel.processor.standaloneDevices)
+            return nullptr;
+        auto* devices = panel.processor.standaloneDevices();
+        return devices != nullptr ? devices->getCurrentAudioDevice() : nullptr;
+    }
+    double deviceRate() const   { auto* d = device(); return d != nullptr ? d->getCurrentSampleRate() : 0.0; }
+    int deviceBuffer() const    { auto* d = device(); return d != nullptr ? d->getCurrentBufferSizeSamples() : 0; }
+    int deviceLatency() const   { auto* d = device(); return d != nullptr ? d->getOutputLatencyInSamples() : 0; }
+
+    RhythmicAcidPanel& panel;
+    std::array<juce::TextButton, groovebox::numQualities> qualityButtons;
+    std::array<juce::TextButton, RhythmicAcidProcessor::ceilings.size()> ceilingButtons;
+    juce::TextButton limiterButton { "LIMITER" }, muteInputButton { "MUTE INPUT" }, closeButton { "CLOSE" };
+    juce::Slider master;
+    std::unique_ptr<ButtonAttachment> limiterAttachment;
+    std::unique_ptr<SliderAttachment> masterAttachment;
+    juce::Viewport viewport;
+    std::unique_ptr<juce::AudioDeviceSelectorComponent> selector;
+    float meter = 0.0f, peakHold = 0.0f, limiting = 0.0f, cpu = 0.0f, cpuPeak = 0.0f;
+    int peakHoldFor = 0, limitingFor = 0;
+};
+
 RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     : processor (p)
 {
@@ -2551,14 +2852,17 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     mixerPage = std::make_unique<MixerPage> (*this);
     sessionPage = std::make_unique<SessionPage> (*this);
     arrangePage = std::make_unique<ArrangePage> (*this);
+    audioPage = std::make_unique<AudioPage> (*this);
     addChildComponent (*overlay);
     addChildComponent (*mixerPage);
     addChildComponent (*sessionPage);
     addChildComponent (*arrangePage);
+    addChildComponent (*audioPage);
     addChildComponent (*keyPage);
     {
-        juce::TextButton* viewButtons[] = { &mixerButton, &sessionButton, &arrangeButton };
-        for (int v = 0; v < 3; ++v)
+        juce::TextButton* viewButtons[] = { &mixerButton, &sessionButton, &arrangeButton, &audioButton };
+        audioButton.setTooltip ("Quality, the output's level and limiter, the sound card and the CPU");
+        for (int v = 0; v < 4; ++v)
         {
             styleButton (*viewButtons[v], lime);
             viewButtons[v]->setClickingTogglesState (false);
@@ -2713,11 +3017,13 @@ void RhythmicAcidPanel::resized()
     fullMapButton.setBounds (1024, 18, 80, 24);
     overlay->setBounds (getLocalBounds());
     keyPage->setBounds (getLocalBounds());
-    for (auto* viewPage : { (juce::Component*) mixerPage.get(), (juce::Component*) sessionPage.get(), (juce::Component*) arrangePage.get() })
+    for (auto* viewPage : { (juce::Component*) mixerPage.get(), (juce::Component*) sessionPage.get(), (juce::Component*) arrangePage.get(),
+                            (juce::Component*) audioPage.get() })
         viewPage->setBounds (0, 60, getWidth(), getHeight() - 60);
-    mixerButton.setBounds (366, 18, 74, 24);
-    sessionButton.setBounds (444, 18, 80, 24);
-    arrangeButton.setBounds (528, 18, 84, 24);
+    mixerButton.setBounds (366, 18, 66, 24);
+    sessionButton.setBounds (436, 18, 72, 24);
+    arrangeButton.setBounds (512, 18, 76, 24);
+    audioButton.setBounds (592, 18, 54, 24);
 
     loadButton.setBounds (672, 800, 64, 26);
     recordButton.setBounds (742, 800, 78, 26);
@@ -3400,6 +3706,8 @@ void RhythmicAcidPanel::refresh()
         sessionPage->update();
     if (arrangePage != nullptr)
         arrangePage->update();
+    if (audioPage != nullptr)
+        audioPage->update();
     for (int c = 0; c < maxChannels; ++c)
     {
         auto& ch = channels[(size_t) c];
@@ -3599,7 +3907,20 @@ void RhythmicAcidPanel::paintMix (juce::Graphics& g)
 
 void RhythmicAcidPanel::paintPlay (juce::Graphics& g)
 {
-    drawPanel (g, { 20, 770, 1160, 120 }, "PLAY  -  " + nameOf (channel) + " from " + noteName (noteFor (channel, 0)), pink);
+    const auto title = "PLAY  -  " + nameOf (channel) + " from " + noteName (noteFor (channel, 0));
+    drawPanel (g, { 20, 770, 1160, 120 }, title, pink);
+    if (const auto why = silentReason (channel); why.isNotEmpty())
+    {
+        // Playing a channel that cannot be heard: say why, and what brings it back.
+        const juce::String fix = why == "LEVEL OFF" ? "raise its fader in the MIXER (or choose a style again)"
+                               : why == "MUTED" ? "click its M"
+                               : why == "NOT IN SOLO" ? "another channel is in solo: click its S"
+                               : "it plays your outside gear (EXT)";
+        g.setColour (pink);
+        g.setFont (font (11.0f, true));
+        const float x = 54.0f + juce::GlyphArrangement::getStringWidth (font (11.0f, true), title) + 14.0f;
+        g.drawText (why + ": " + fix, juce::Rectangle<float> (x, 780.0f, 566.0f - x, 18.0f), juce::Justification::centredLeft, true);
+    }
     label (g, "QUANTIZE", 858, 801, 70);
 
     // What recording does now, and what the quantizer has learned of your timing.
@@ -3959,12 +4280,14 @@ void RhythmicAcidPanel::showKeyPage (bool show)
 
 void RhythmicAcidPanel::showView (int newView)
 {
-    if (mixerPage == nullptr || sessionPage == nullptr || arrangePage == nullptr)
+    if (mixerPage == nullptr || sessionPage == nullptr || arrangePage == nullptr || audioPage == nullptr)
         return;
-    view = juce::jlimit (0, 3, newView);
-    juce::Component* pages[] = { mixerPage.get(), sessionPage.get(), arrangePage.get() };
-    juce::TextButton* buttons[] = { &mixerButton, &sessionButton, &arrangeButton };
-    for (int v = 0; v < 3; ++v)
+    view = juce::jlimit (0, 4, newView);
+    if (view == 4)
+        audioPage->prepareDevices();
+    juce::Component* pages[] = { mixerPage.get(), sessionPage.get(), arrangePage.get(), audioPage.get() };
+    juce::TextButton* buttons[] = { &mixerButton, &sessionButton, &arrangeButton, &audioButton };
+    for (int v = 0; v < 4; ++v)
     {
         pages[v]->setVisible (view == v + 1);
         buttons[v]->setToggleState (view == v + 1, juce::dontSendNotification);
@@ -4413,18 +4736,55 @@ void RhythmicAcidPanel::flash (const juce::String& message)
     repaint();
 }
 
+juce::String RhythmicAcidPanel::silentReason (int c) const
+{
+    if (instrumentOf (c) == Role::reserved)
+        return {};
+    auto& parameters = processor.getParameters();
+    const auto value = [&parameters] (const juce::String& id)
+    {
+        const auto* v = parameters.getRawParameterValue (id);
+        return v != nullptr ? v->load() : 0.0f;
+    };
+    if (value (RhythmicAcidProcessor::externalId (c)) > 0.5f)
+        return "OUTSIDE ONLY";
+    if (value (RhythmicAcidProcessor::muteId (c)) > 0.5f)
+        return "MUTED";
+    if (value (RhythmicAcidProcessor::levelId (c)) <= -59.9f)
+        return "LEVEL OFF";
+    if (value (RhythmicAcidProcessor::soloId (c)) < 0.5f)
+        for (int other = 0; other < maxChannels; ++other)
+            if (value (RhythmicAcidProcessor::soloId (other)) > 0.5f)
+                return "NOT IN SOLO";
+    return {};
+}
+
 void RhythmicAcidPanel::showStyleMenu()
 {
-    juce::PopupMenu menu;
-    menu.addSectionHeader ("STYLE  -  the sounds of every channel, the mix and the scale");
-    for (int i = 0; i < numStyles; ++i)
+    // The dark, hard and fast styles first, then the hard classics; the others in OTHER STYLES at the bottom.
+    juce::PopupMenu menu, others;
+    menu.addSectionHeader ("STYLE  -  every channel's sound, the mix, the scale and the tempo");
+    const auto add = [this] (juce::PopupMenu& to, int i)
     {
         juce::PopupMenu sub;
         sub.addItem (100 + i, "Sounds and a starter pattern (into the first empty pattern)");
         sub.addItem (200 + i, "Only the sounds (the patterns stay)");
-        menu.addSubMenu (juce::String (styleName (i)) + "   (" + juce::String (juce::roundToInt (styleTempo (i))) + " BPM)", sub, true, nullptr,
-                         i == processor.getStyle());
+        to.addSubMenu (juce::String (styleName (i)) + "   (" + juce::String (juce::roundToInt (styleTempo (i))) + " BPM)", sub, true, nullptr,
+                       i == processor.getStyle());
+    };
+    for (int k = 0; k < numStyles; ++k)
+    {
+        const int i = styleMenuOrder[k];
+        if (k == numDarkStyles)
+            menu.addSeparator();
+        if (styleIsOther (i))
+            add (others, i);
+        else
+            add (menu, i);
     }
+    menu.addSeparator();
+    menu.addSubMenu ("OTHER STYLES", others);
+
     juce::Component::SafePointer<RhythmicAcidPanel> safe (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&styleMenuButton), [safe] (int result)
     {
@@ -4438,6 +4798,8 @@ void RhythmicAcidPanel::showStyleMenu()
             message << "  ->  " << patternName (written);
         else if (withPattern)
             message << "  (no empty pattern: sounds only)";
+        const int bpm = juce::roundToInt (styleTempo (style));
+        message << (safe->transport.hostTempo ? "  -  SET THE DAW TO " + juce::String (bpm) + " BPM" : "  -  " + juce::String (bpm) + " BPM");
         safe->flash (message);
         safe->refresh();
     });
@@ -5054,6 +5416,71 @@ void RhythmicAcidPanel::showScreenMenu()
     });
 }
 
+void drawRhythmicAcidIcon (juce::Graphics& g, juce::Rectangle<float> area)
+{
+    // A matte black tile (with the margin a desktop icon has round it), the disk of Ra burning in its middle
+    // with a ring of flames, and the Eye of Ra on the disk, dark against the gold.
+    const float size = std::min (area.getWidth(), area.getHeight());
+    const auto tile = juce::Rectangle<float> (size * 0.82f, size * 0.82f).withCentre (area.getCentre());
+    const float s = tile.getWidth(), corner = 0.225f * s;
+    {
+        juce::ColourGradient plate (juce::Colour (0xff242322), tile.getX(), tile.getY(), juce::Colour (0xff0b0b0b), tile.getX(), tile.getBottom(), false);
+        g.setGradientFill (plate);
+        g.fillRoundedRectangle (tile, corner);
+        juce::Graphics::ScopedSaveState state (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (tile, corner);
+        g.reduceClipRegion (clip);
+        const auto faint = gold.withAlpha (0.07f);   // the case's print
+        for (int row = 0; row < 7; ++row)
+            for (int col = -1; col < 5; ++col)
+                drawEyeOfRa (g, { tile.getX() + (col + 0.5f * (row % 2)) * 0.26f * s, tile.getY() + row * 0.155f * s + 0.02f * s, 0.15f * s, 0.10f * s },
+                             faint, 0.006f * s);
+        g.setColour (juce::Colours::white.withAlpha (0.06f));
+        g.drawRoundedRectangle (tile.reduced (0.004f * s), corner, 0.008f * s);
+    }
+
+    const auto c = tile.getCentre().translated (0.0f, -0.01f * s);
+    const float radius = 0.27f * s;
+    const auto core = juce::Colour (0xfff2d27c), edge = juce::Colour (0xffc9672c);
+    {
+        juce::ColourGradient glow (edge.withAlpha (0.45f), c.x, c.y, edge.withAlpha (0.0f), c.x + radius * 1.62f, c.y, true);
+        g.setGradientFill (glow);
+        g.fillEllipse (juce::Rectangle<float> (3.24f * radius, 3.24f * radius).withCentre (c));
+    }
+    constexpr int tongues = 24;
+    for (int i = 0; i < tongues; ++i)
+    {
+        const float angle = juce::MathConstants<float>::twoPi * (float) i / (float) tongues;
+        const float length = radius * (i % 2 == 0 ? 0.36f : 0.24f) * (1.0f + 0.12f * std::sin (2.3f * (float) i));
+        const juce::Point<float> dir (std::cos (angle), std::sin (angle));
+        const float width = 0.13f;
+        const juce::Point<float> side (std::cos (angle + width), std::sin (angle + width)), other (std::cos (angle - width), std::sin (angle - width));
+        juce::Path tongue;
+        tongue.startNewSubPath (c + side * (radius * 0.96f));
+        tongue.quadraticTo (c + dir * (radius + length * 0.5f) + side * (0.03f * radius), c + dir * (radius + length));
+        tongue.quadraticTo (c + dir * (radius + length * 0.5f) + other * (0.03f * radius), c + other * (radius * 0.96f));
+        tongue.closeSubPath();
+        juce::ColourGradient fire (juce::Colour (0xffffc860).withAlpha (0.9f), c.x + dir.x * radius, c.y + dir.y * radius,
+                                   edge.withAlpha (0.0f), c.x + dir.x * (radius + length), c.y + dir.y * (radius + length), false);
+        fire.addColour (0.5, edge.brighter (0.2f).withAlpha (0.6f));
+        g.setGradientFill (fire);
+        g.fillPath (tongue);
+    }
+    const auto disk = juce::Rectangle<float> (2.0f * radius, 2.0f * radius).withCentre (c);
+    juce::ColourGradient fill (core.brighter (0.1f), c.x - 0.3f * radius, c.y - 0.35f * radius, edge, c.x + radius, c.y + radius, true);
+    g.setGradientFill (fill);
+    g.fillEllipse (disk);
+    g.setColour (gold);
+    g.drawEllipse (disk.reduced (0.01f * s), 0.016f * s);
+    g.setColour (juce::Colours::white.withAlpha (0.25f));
+    g.fillEllipse (juce::Rectangle<float> (0.7f * radius, 0.26f * radius).withCentre (c.translated (-0.3f * radius, -0.66f * radius)));
+
+    // The eye on the disk.
+    drawEyeOfRa (g, juce::Rectangle<float> (1.5f * radius, 1.0f * radius).withCentre (c.translated (0.02f * radius, 0.08f * radius)),
+                 juce::Colour (0xff17120c), 0.07f * radius);
+}
+
 void RhythmicAcidPanel::paintSun (juce::Graphics& g, const Sun& sun) const
 {
     // The disk of Ra: a molten gold disk with a soft glow and a ring of small flames that flicker a little.
@@ -5214,7 +5641,14 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
             g.setColour (colour.withAlpha (0.15f + 0.85f * ch.light));
             g.fillEllipse (juce::Rectangle<float> (14.0f, 14.0f).withCentre (centre));
 
-            if (ch.own.getToggleState())
+            if (const auto why = silentReason (c); why.isNotEmpty())
+            {
+                // Why it cannot be heard (a style that left it at LEVEL OFF, a mute, a solo elsewhere ...).
+                g.setColour (pink);
+                g.setFont (font (8.5f, true));
+                g.drawFittedText (why, tile.getX() + 14, tile.getY() + 28, tile.getWidth() - 62, 14, juce::Justification::centredLeft, 1, 0.8f);
+            }
+            else if (ch.own.getToggleState())
             {
                 g.setColour (processor.isChannelBusEnabled (c) ? colour : dim);
                 g.setFont (font (8.5f, true));

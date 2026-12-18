@@ -9,5 +9,6 @@ oap_add_plugin(RhythmicAcid
     MIDI_OUTPUT
     KEYBOARD_FOCUS
     FOLDER          instruments
+    ICON            icon.png
     SOURCES         RhythmicAcidPlugin.cpp
     LIBRARIES       oap_fx)

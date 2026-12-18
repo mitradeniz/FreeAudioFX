@@ -53,6 +53,8 @@ Every plugin is separate, so you can mix them freely: pedals into an amp, the Lo
 
 #### OAP Rhythmic Acid: a groovebox for acid, rave, dark techno and sci-fi
 
+<img src="docs/assets/rhythmic-acid-icon.png" width="96" align="right" alt="Rhythmic Acid's app icon: the Eye of Ra on the gold disk of Ra with a ring of flames, on a matte black tile">
+
 <p align="center">
   <img src="docs/assets/rhythmic-acid.png" width="100%" alt="OAP Rhythmic Acid, a matte black panel: Ra's sun disk in the corners, the Eye of Ra by the name, PLAY, REC and LOOP over a psychedelic LED screen with three smiling faces, a screen with the state of everything, the patterns, twelve channels, the step sequencer, a page of knobs and the keyboard">
 </p>
@@ -70,7 +72,8 @@ Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driv
 - **Session, arrangement and mixer pages:** launch each channel's patterns as clips, paint them along the bars, and mix with faders and meters.
 - **Looping, from the keyboard:** **Return** records what you play into the looping pattern (**R** undoes it), **Q** loops the mix or your guitar in bars (again: play, again: stop), and held keys repeat the last beat, half bar or bar.
 - **Timing help:** notes you play a little early land on the beat, and the screen shows how early or late you were, in ms.
-- **Styles:** techno, acid, rave, sci-fi, deep house, minimal, trance, breakbeat, drum & bass, ambient, dark techno, industrial, cyber noir and French electro: one click sets every sound and writes a starter pattern, with snare blasts into every fourth bar in the hard ones.
+- **Styles, dark and fast first:** dark techno (140), hard techno (150), brutalist (160), industrial (155), noir rave (155), French electro, cyber noir, then techno, acid, rave and drum & bass (the lighter ones under OTHER STYLES): one click sets every sound, the tempo and a starter pattern, with snare and kick blasts into every fourth bar in the hard ones.
+- **Sound quality you choose:** ECO, HIGH or ULTRA oversampling for the acid filter, the drives, the hard kick and the grit bass; a limiter with a ceiling you set, the headroom and how hard it limits on the **AUDIO** page, with the sound card, latency and CPU.
 - **A psychedelic LED screen:** a small matrix of colour LEDs that draws the sound, with colour trails that drift and turn: geometric smiling faces that squash on the kick and grin with the bass, a kaleidoscope, waves and rings, the sun disks around the Eye of Ra and a spiral tunnel. It breathes on every beat, bursts on a drop and hears the hits in the sound itself. Click it for the next scene; on AUTO it changes every eight bars.
 - **Funny mode:** it listens to your guitar and answers: follows your key, chords and tempo, builds the song on how hard you play, echoes your phrases, always in key and in time.
 - **Mix and routing:** delay and reverb sends, sidechain ducking, an insert effect per channel, 13 outputs, MIDI out, MIDI clock and CV/gate.
@@ -97,7 +100,7 @@ In **Ableton Live**: restart Live (or **Settings → Plug-Ins → Rescan**), dro
 
 <sub>🤖 Android: see **📱 Rhythmic Acid on your phone** just below. 🪟 Windows: `cmake --build build --config Release --target RhythmicAcid_All`, then copy `build\plugins\RhythmicAcid\RhythmicAcid_artefacts\Release\VST3\OAP Rhythmic Acid.vst3` into `C:\Program Files\Common Files\VST3` as administrator. 🐧 Linux: the same `cmake --build` line, then `cp -r "build/plugins/RhythmicAcid/RhythmicAcid_artefacts/Release/VST3/OAP Rhythmic Acid.vst3" ~/.vst3/`.</sub>
 
-Then try what's new: in the sequencer drag across the steps to set them, drag a set step to move it, right-drag to clear, turn pages with the wheel and click **ALL TRACKS** to see every channel at once; in the standalone app drag the tempo on the screen (double-click to type it). Also click the **LED screen** under PLAY / REC / LOOP through its scenes, **STYLE > DARK TECHNO**, **INDUSTRIAL**, **CYBER NOIR** or **FRENCH ELECTRO** (on headphones or a system with a sub), the kick's and the bass's **Model** knob, **MIXER**, **SESSION** and **ARRANGE** in the header, the arrow on a channel (or **+ ADD**) for a second acid, and **CHORDS** and **BUILD** in the FUNNY strip with your guitar on the sidechain. A checklist for each part is in the manual: [testing it in your DAW](docs/plugins/RhythmicAcid.md#testing-it-in-your-daw).
+Then try what's new: **STYLE > BRUTALIST** or **HARD TECHNO** (the app's tempo follows), the **AUDIO** page (ECO / HIGH / ULTRA, the limiter's ceiling and headroom, the sound card in the app), and the new Eye of Ra icon in the Dock; in the sequencer drag across the steps to set them, drag a set step to move it, right-drag to clear, turn pages with the wheel and click **ALL TRACKS** to see every channel at once; in the standalone app drag the tempo on the screen (double-click to type it). Also click the **LED screen** under PLAY / REC / LOOP through its scenes, **DARK TECHNO**, **INDUSTRIAL** or **FRENCH ELECTRO** (on headphones or a system with a sub), the kick's and the bass's **Model** knob, **MIXER**, **SESSION** and **ARRANGE** in the header, the arrow on a channel (or **+ ADD**) for a second acid, and **CHORDS** and **BUILD** in the FUNNY strip with your guitar on the sidechain. A checklist for each part is in the manual: [testing it in your DAW](docs/plugins/RhythmicAcid.md#testing-it-in-your-daw).
 
 </details>
 
@@ -697,6 +700,7 @@ The **OAP Looper** turns one guitar into a band. Put it **last on your guitar tr
 <summary><b>Rhythmic Acid makes no sound, or a sound hangs on</b></summary>
 <br>
 
+- **One instrument is silent?** Its tile says why in red: **LEVEL OFF** (raise its fader in the MIXER; older versions' styles turned unused instruments off), **MUTED**, **NOT IN SOLO** or **OUTSIDE ONLY**.
 - **Silent?** Start your DAW (the sequencer plays while the DAW plays), or click **PLAY** on the panel. Then look at the screen:
   - **ALL STOPPED**: SESSION stopped every channel. Click a pattern (or a row in SESSION) to bring them back.
   - **LOOP … ONLY**: a loop of the mix plays instead of the pattern. Clear it in the LOOP strip, or switch off **REPLACES PATTERN**.

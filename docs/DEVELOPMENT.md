@@ -419,6 +419,35 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   (`paintAllTracks`, `rowStepBounds`) and hides the middle page's
   components in `showMiddle()`. `dragOverSteps()` replays a gesture for the
   tests.
+- **Quality** (`groovebox::Quality`, `Settings::quality`, `MachineControls::quality`, the
+  `quality` parameter): ECO runs the acid ladder at the base rate, HIGH at twice it (the
+  old sound, sample for sample), ULTRA runs the acid oscillator, drive and ladder at four
+  times the rate and the hard kick's shaper, the grit bass and every strip's drive at
+  twice, each brought back down with `synth::HalfBand`: a polyphase IIR half-band (two
+  all-pass chains, 8 coefficients from the elliptic design for a 0.05 transition band;
+  flat to 0.9 of Nyquist, over 100 dB down above 1.1 of it, a few samples of delay).
+  `testQuality` measures the alias below a driven high note.
+- **Limiter ceiling and readouts:** `MixSettings::ceiling`, `Limiter::setCeiling()` and
+  `takeLowestGain()`; `Engine::takeLimiterGain()`; the processor's `ceiling` parameter
+  (-0.2 / -0.5 / -1 / -2 dB, also for the looper's limiter), `takeOutputPeak()`,
+  `takeLimiterGain()`, `getCpuLoad()` / `takeCpuPeak()` (block time over block length,
+  timed in `processBlock`) and `getBlockSize()`.
+- **The AUDIO page** (`RhythmicAcidPanel::AudioPage`, view 4): quality and ceiling buttons
+  set their parameters, the limiter and master are attachments, and the sound card panel
+  is a `juce::AudioDeviceSelectorComponent` in a viewport. The shared UI library is built
+  once for every plugin, so it cannot include the standalone wrapper: the plugin's entry
+  point (`plugins/RhythmicAcid/RhythmicAcidPlugin.cpp`, compiled per plugin) sets
+  `standaloneDevices` / `standaloneMuteInput` on the processor from
+  `juce::StandalonePluginHolder::getInstance()`, which is null inside a DAW.
+- **Styles:** an instrument a style's groove does not use goes through `spare()` (a quieter
+  sound that fits the style) instead of being switched off; `styleMenuOrder`,
+  `numDarkStyles` and `styleIsOther()` order the STYLE menu; `applyStyle()` sets the
+  `tempo` parameter too. Style numbers are saved: only append (HARD TECHNO 14, BRUTALIST
+  15, NOIR RAVE 16). The panel's `silentReason()` names why a channel is silent.
+- **The app icon:** `oap::ui::drawRhythmicAcidIcon()` draws it; the snapshot tool writes
+  `rhythmic-acid-icon.png` (1024 px), committed as `plugins/RhythmicAcid/icon.png` and given
+  to `oap_add_plugin (... ICON icon.png)`, which passes it to JUCE as `ICON_BIG` (the
+  macOS .icns and the Windows .ico are made from it at build time).
 - **The tempo on the screen** (`bpmBounds()`): a drag sets the `tempo`
   parameter (half a BPM a pixel, a tenth with shift), a double-click opens a
   `TextEditor` over it; while a DAW or an outside MIDI clock leads, it only
@@ -520,7 +549,8 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   its parameter.
 
 `oap_add_plugin` takes `SYNTH`, `MIDI_INPUT`, `MIDI_OUTPUT` and
-`KEYBOARD_FOCUS` for instruments like this one.
+`KEYBOARD_FOCUS` for instruments like this one, and `ICON icon.png` (a 1024 px
+PNG beside the plugin's CMakeLists) for an app icon.
 
 ## Adding a completely new plugin
 

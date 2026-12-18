@@ -48,6 +48,8 @@ public:
         active = false;
         fading = 0.0f;
         clearRoom();
+        shapeUp.reset();
+        shapeDown.reset();
     }
 
     void noteOn (const NoteStart& n, const MachineControls& c) noexcept override
@@ -196,7 +198,18 @@ private:
                     const float size = std::abs (x);
                     follow = size > follow ? size : follow * followRelease;
                     const float e = follow + 1.0e-6f;
-                    out = 0.7f * e * (saturate (hardDrive * x / e + 0.2f) - saturate (0.2f));
+                    const auto shape = [e, hardDrive] (float v) { return 0.7f * e * (saturate (hardDrive * v / e + 0.2f) - saturate (0.2f)); };
+                    if (c.quality >= qualityUltra)
+                    {
+                        // ULTRA: shaped at twice the rate, so the overtones it makes do not fold back down.
+                        float a, b;
+                        shapeUp.up (x, a, b);
+                        out = shapeDown.down (shape (a), shape (b));
+                    }
+                    else
+                    {
+                        out = shape (x);
+                    }
                     break;
                 }
                 case boom:
@@ -228,6 +241,7 @@ private:
     std::array<float, roomLines> roomLow {};
     float roomDamp = 0.03f;
     oap::fx::Svf rumbleLow1, rumbleLow2;
+    HalfBand shapeUp, shapeDown;   // ULTRA: the hard kick's shaper at twice the rate
     float rumbleLevel = 0.0f, duck = 0.0f, follow = 0.0f;
     int sinceNote = 0;
     bool active = false;
@@ -427,6 +441,8 @@ public:
         amp = filterEnv = accentEnv = accentLag = lastInput = 0.0f;
         gate = active = false;
         ladder.reset();
+        downHigh.reset();
+        downLow.reset();
     }
 
     void noteOn (const NoteStart& n, const MachineControls& c) noexcept override
@@ -465,21 +481,48 @@ public:
         const float driveNorm = 1.0f / saturate (drive);
         const float envAmount = c.envMod + (accented ? 0.5f * c.accent : 0.0f);
         const float makeUp = 0.3f * (1.0f + 1.3f * c.resonance);
+        const int quality = c.quality;
         for (int i = 0; i < n; ++i)
         {
             if (! active) { l[i] = 0.0f; continue; }
             current = glideCoef > 0.0f ? target + (current - target) * glideCoef : target;
             const double inc = noteHz (current + c.pitch) / fs;
-            float saw, square;
-            osc.sawAndSquare (inc, saw, square);
-            const float wave = saw + (square - saw) * c.color;
-            const float x = saturate (wave * drive) * driveNorm;
-
             accentLag += (accentEnv - accentLag) * (1.0f - accentLagCoef);
             const float hz = c.cutoff * std::exp2 (4.5f * envAmount * filterEnv + 2.0f * c.accent * accentLag);
-            ladder.set (hz, c.resonance, 2.0 * fs);
-            const float y = 0.5f * (ladder.process (0.5f * (lastInput + x)) + ladder.process (x));
-            lastInput = x;
+
+            float y;
+            if (quality >= qualityUltra)
+            {
+                // ULTRA: the oscillator, the drive and the filter at four times the rate, filtered back down.
+                ladder.set (hz, c.resonance, 4.0 * fs);
+                float four[4];
+                for (auto& v : four)
+                {
+                    float saw, square;
+                    osc.sawAndSquare (0.25 * inc, saw, square);
+                    v = ladder.process (saturate ((saw + (square - saw) * c.color) * drive) * driveNorm);
+                }
+                y = downLow.down (downHigh.down (four[0], four[1]), downHigh.down (four[2], four[3]));
+                lastInput = 0.0f;
+            }
+            else
+            {
+                float saw, square;
+                osc.sawAndSquare (inc, saw, square);
+                const float wave = saw + (square - saw) * c.color;
+                const float x = saturate (wave * drive) * driveNorm;
+                if (quality <= qualityEco)
+                {
+                    ladder.set (hz, c.resonance, fs);
+                    y = ladder.process (x);
+                }
+                else
+                {
+                    ladder.set (hz, c.resonance, 2.0 * fs);
+                    y = 0.5f * (ladder.process (0.5f * (lastInput + x)) + ladder.process (x));
+                }
+                lastInput = x;
+            }
 
             amp = gate ? 1.0f + (amp - 1.0f) * attackLag : amp * releaseCoef;
             l[i] = y * amp * level * makeUp;
@@ -491,6 +534,8 @@ public:
             {
                 active = false;
                 ladder.reset();
+                downHigh.reset();
+                downLow.reset();
                 lastInput = 0.0f;
             }
         }
@@ -503,6 +548,7 @@ private:
     double fs = 48000.0;
     Osc osc;
     Ladder ladder;
+    HalfBand downHigh, downLow;   // ULTRA: four times the rate down to two, two down to one
     float current = 45.0f, target = 45.0f, glideCoef = 0.0f;
     float amp = 0.0f, attackLag = 0.0f, releaseCoef = 0.0f, level = 0.0f;
     float filterEnv = 0.0f, filterCoef = 0.0f, accentEnv = 0.0f, accentCoef = 0.0f, accentLag = 0.0f, accentLagCoef = 0.0f;
@@ -529,7 +575,7 @@ public:
     enum Model { saw, sub, grit, reese };
 
     void prepare (double r) override { fs = r; reset(); }
-    void reset() noexcept override   { env = Envelope {}; active = false; }
+    void reset() noexcept override   { env = Envelope {}; active = false; gritDown.reset(); }
 
     void noteOn (const NoteStart& n, const MachineControls& c) noexcept override
     {
@@ -614,8 +660,14 @@ private:
                 }
                 case grit:
                 {
-                    const float x = 0.6f * a.saw (hz * gritSpread / fs) + 0.6f * b.pulse (hz / gritSpread / fs, 0.5);
-                    s = 0.45f * (saturate (3.5f * x + 0.1f) - saturate (0.1f)) + cleanSub * sineSub.sine (subOf (hz) / fs);
+                    const auto dirt = [&] (double rate)
+                    {
+                        const float x = 0.6f * a.saw (hz * gritSpread / rate) + 0.6f * b.pulse (hz / gritSpread / rate, 0.5);
+                        return 0.45f * (saturate (3.5f * x + 0.1f) - saturate (0.1f));
+                    };
+                    // ULTRA: the saw, the square and their drive at twice the rate, filtered back down.
+                    const float driven = c.quality >= qualityUltra ? gritDown.down (dirt (2.0 * fs), dirt (2.0 * fs)) : dirt (fs);
+                    s = driven + cleanSub * sineSub.sine (subOf (hz) / fs);
                     break;
                 }
                 case reese:
@@ -633,6 +685,7 @@ private:
 
     double fs = 48000.0;
     Osc a, b, subOsc, third, sineSub, sineNote;
+    HalfBand gritDown;   // ULTRA: the grit model at twice the rate
     Envelope env;
     float current = 45.0f, target = 45.0f, glideCoef = 0.0f, level = 0.0f;
     std::uint32_t id = 0;
@@ -1555,6 +1608,12 @@ public:
     bool isActive() const noexcept override { return false; }
 };
 } // namespace
+
+const char* qualityName (int quality) noexcept
+{
+    static constexpr const char* names[numQualities] = { "Eco", "High", "Ultra" };
+    return names[std::clamp (quality, 0, numQualities - 1)];
+}
 
 std::unique_ptr<Machine> makeMachine (Role role)
 {

@@ -285,7 +285,7 @@ void testDuckingAndSolo()
             return std::max (peakIn (rig.left, 0, 24000), peakIn (rig.right, 0, 24000));
         };
         const double limited = loud (true), open = loud (false);
-        check (limited <= Limiter::ceiling + 1.0e-6 && open > 1.0, "the limiter holds " + std::to_string (open) + " under -0.2 dBFS");
+        check (limited <= Limiter::defaultCeiling + 1.0e-6 && open > 1.0, "the limiter holds " + std::to_string (open) + " under -0.2 dBFS");
     }
 
     // The compressor evens the mix out: loud hits come down against quiet ones.

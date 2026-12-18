@@ -584,6 +584,145 @@ void testStrips()
     check (std::abs (f1 - f2) > 1.0, "the random LFO steps the pitch every eighth (" + std::to_string (f1) + " / " + std::to_string (f2) + " Hz)");
 }
 
+constexpr double kPiTest = 3.14159265358979323846;
+
+/** How much of a sound lies between lowHz and highHz, in dB of the whole (Hann window, a DFT bin by bin).
+    Below a tone's fundamental only what folded back from above Nyquist can be there: that is the alias. */
+double bandDb (const std::vector<float>& x, size_t from, size_t to, double lowHz, double highHz)
+{
+    const size_t n = to - from;
+    std::vector<double> w (n);
+    double total = 0.0;
+    for (size_t i = 0; i < n; ++i)
+    {
+        w[i] = (0.5 - 0.5 * std::cos (2.0 * kPiTest * (double) i / (double) n)) * x[from + i];
+        total += w[i] * w[i];
+    }
+    double band = 0.0;
+    for (size_t k = (size_t) std::ceil (lowHz * n / fs); (double) k <= highHz * n / fs; ++k)
+    {
+        double re = 0.0, im = 0.0;
+        const double step = 2.0 * kPiTest * (double) k / (double) n;
+        for (size_t i = 0; i < n; ++i)
+        {
+            re += w[i] * std::cos (step * (double) i);
+            im -= w[i] * std::sin (step * (double) i);
+        }
+        band += 2.0 * (re * re + im * im) / (double) n;   // (Parseval: both halves of the spectrum)
+    }
+    return 10.0 * std::log10 (std::max (1.0e-30, band) / std::max (1.0e-30, total));
+}
+
+void testQuality()
+{
+    section ("Machines: ECO, HIGH and ULTRA quality");
+
+    // The half-band filter: flat below, deaf above.
+    {
+        synth::HalfBand up, down;
+        double inPower = 0.0, outPower = 0.0;
+        for (int i = 0; i < 48000; ++i)
+        {
+            const float x = (float) std::sin (2.0 * kPiTest * 0.2 * i);   // 0.4 of the lower rate's Nyquist
+            float a, b;
+            up.up (x, a, b);
+            const float y = down.down (a, b);
+            if (i >= 1000)
+            {
+                inPower += x * x;
+                outPower += y * y;
+            }
+        }
+        synth::HalfBand alias;
+        double folded = 0.0;
+        for (int i = 0; i < 48000; ++i)
+        {
+            // 0.7 of the higher rate's Nyquist: above the lower rate's, so only an alias could come out.
+            const float y = alias.down ((float) std::sin (kPiTest * 0.7 * (2 * i)), (float) std::sin (kPiTest * 0.7 * (2 * i + 1)));
+            if (i >= 1000)
+                folded += y * y;
+        }
+        const double gainDb = 10.0 * std::log10 (outPower / inPower), aliasDb = 10.0 * std::log10 (folded / 23500.0 + 1.0e-20);
+        check (std::abs (gainDb) < 0.05 && aliasDb < -90.0,
+               "the half-band filter passes 0.4 of Nyquist unchanged and keeps out what would fold back ("
+                   + std::to_string (gainDb) + " dB, alias " + std::to_string (aliasDb) + " dB)");
+    }
+
+    // The acid line, driven hard on a high note: ULTRA folds back far less than ECO; HIGH is in between.
+    {
+        MachineControls c;
+        c.cutoff = 20000.0f;
+        c.resonance = 0.0f;
+        c.envMod = 0.0f;
+        c.shape = 1.0f;   // the most drive
+        c.color = 0.0f;   // a saw
+        double eco = 0.0, high = 0.0, ultra = 0.0;
+        for (int q : { qualityEco, qualityHigh, qualityUltra })
+        {
+            c.quality = q;
+            const auto r = play (Role::acid, { { 0, note (88, 1.0f) } }, {}, 24000, c);   // E6
+            const double db = bandDb (r.left, 4000, 20000, 100.0, 1100.0);   // (E6 is at 1319 Hz)
+            (q == qualityEco ? eco : q == qualityHigh ? high : ultra) = db;
+        }
+        std::printf ("  acid line, aliases below the note: ECO %.1f dB, HIGH %.1f dB, ULTRA %.1f dB\n", eco, high, ultra);
+        check (ultra < eco - 10.0 && ultra < high - 6.0, "the acid line: ULTRA folds back much less than ECO and HIGH (ECO "
+                   + std::to_string (eco) + ", HIGH " + std::to_string (high) + ", ULTRA " + std::to_string (ultra) + " dB)");
+    }
+
+    // The grit bass and the hard kick.
+    {
+        MachineControls c;
+        c.model = 2;   // grit
+        c.color = 0.0f;
+        double lo = 0.0, hi = 0.0;
+        for (int q : { qualityHigh, qualityUltra })
+        {
+            c.quality = q;
+            const auto r = play (Role::bass, { { 0, note (72, 1.0f) } }, {}, 24000, c);   // C5: high, for the test
+            (q == qualityHigh ? lo : hi) = bandDb (r.left, 4000, 20000, 60.0, 440.0);   // (C5 is at 523 Hz)
+        }
+        std::printf ("  grit bass: HIGH %.1f dB, ULTRA %.1f dB\n", lo, hi);
+        check (hi < lo - 6.0, "the grit bass: ULTRA folds back less (HIGH " + std::to_string (lo) + ", ULTRA " + std::to_string (hi) + " dB)");
+
+        MachineControls k;
+        k.model = 2;   // hard
+        k.quality = qualityHigh;
+        const auto high = play (Role::kick, { { 0, note (36, 1.0f) } }, {}, 24000, k);
+        k.quality = qualityUltra;
+        const auto ultra = play (Role::kick, { { 0, note (36, 1.0f) } }, {}, 24000, k);
+        check (finite (ultra.left) && rms (ultra.left, 0, 12000) > 0.5 * rms (high.left, 0, 12000) && rms (ultra.left, 0, 12000) < 2.0 * rms (high.left, 0, 12000),
+               "the hard kick in ULTRA: as loud, still finite");
+    }
+
+    // The channel's DRIVE through the engine, and HIGH is exactly the sound it always was.
+    {
+        auto bank = makeDefaultBank();
+        auto& bass = bank->patterns[2].tracks[5];
+        bass.steps[0].setFlag (Step::trigFlag, true);
+        bass.steps[0].note = 57;
+        bass.steps[0].length = 255;
+        Settings driven;
+        driven.channels[5].params[paramCutoff] = cutoffNormalised (20000.0f);
+        driven.channels[5].params[paramEnvMod] = 0.0f;
+        driven.channels[5].params[paramDrive] = 1.0f;
+        driven.channels[5].params[paramColor] = 0.0f;   // (no sub an octave down: below the note only aliases)
+        Settings ultra = driven;
+        ultra.quality = qualityUltra;
+        const auto a = renderEngine (driven, *bank, 2, 24000, 512);
+        const auto b = renderEngine (ultra, *bank, 2, 24000, 512);
+        const double plain = bandDb (a, 4000, 20000, 30.0, 190.0), over = bandDb (b, 4000, 20000, 30.0, 190.0);   // (A3: 220 Hz)
+        std::printf ("  channel drive: HIGH %.1f dB, ULTRA %.1f dB\n", plain, over);
+        check (finite (b) && over < plain - 3.0, "DRIVE in ULTRA folds back less (HIGH " + std::to_string (plain) + ", ULTRA " + std::to_string (over) + " dB)");
+        Settings eco = driven;
+        eco.quality = qualityEco;
+        const auto e = renderEngine (eco, *bank, 2, 24000, 512);
+        double worst = 0.0;
+        for (size_t i = 0; i < a.size(); ++i)
+            worst = std::max (worst, (double) std::abs (a[i] - e[i]));
+        check (worst < 1.0e-9, "a bass channel sounds the same in ECO and HIGH (only the acid filter changes)");
+    }
+}
+
 void testCpu()
 {
     section ("Machines: CPU");
@@ -607,6 +746,16 @@ void testCpu()
     const double load = 100.0 * elapsed / seconds;
     std::printf ("  demo groove, all 8 channels, 8-voice pad: %.2f %% of one core in real time\n", load);
     check (finite (out) && load < 25.0, "the whole groove stays well inside real time");
+
+    // ULTRA: the same groove with every channel's drive up (the most oversampling there is).
+    for (int c = 0; c < activeChannels; ++c)
+        settings.channels[(size_t) c].params[paramDrive] = 0.5f;
+    settings.quality = qualityUltra;
+    const auto t1 = std::chrono::steady_clock::now();
+    const auto ultra = renderEngine (settings, *bank, 0, (int) fs * seconds, 512);
+    const double ultraLoad = 100.0 * std::chrono::duration<double> (std::chrono::steady_clock::now() - t1).count() / seconds;
+    std::printf ("  the same in ULTRA, every channel driven: %.2f %% of one core\n", ultraLoad);
+    check (finite (ultra) && ultraLoad < 30.0, "and in ULTRA too");
 }
 } // namespace
 
@@ -621,5 +770,6 @@ void runMachineTests()
     testSciFi();
     testSpace();
     testStrips();
+    testQuality();
     testCpu();
 }

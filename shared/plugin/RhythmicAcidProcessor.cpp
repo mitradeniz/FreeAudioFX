@@ -285,6 +285,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout RhythmicAcidProcessor::creat
         mix->addChild (percent ("compressor", "Compressor", 100.0f * d.compressor));
         mix->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "limiter", 4 }, "Limiter", d.limiter));
         mix->addChild (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "tight_low", 19 }, "Tight Low", true));
+        {
+            juce::StringArray qualities, levels;
+            for (int q = 0; q < groovebox::numQualities; ++q)
+                qualities.add (groovebox::qualityName (q));
+            for (const float db : ceilings)
+                levels.add (juce::String (db, 1) + " dB");
+            mix->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "quality", 20 }, "Quality", qualities, groovebox::qualityHigh));
+            mix->addChild (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "ceiling", 20 }, "Limiter Ceiling", levels, 0));
+        }
         mix->addChild (std::make_unique<juce::AudioParameterFloat> (
             juce::ParameterID { "input_level", 4 }, "Input Level", levelRange(), -60.0f,
             juce::AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction (decibelText)));
@@ -825,6 +834,8 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
     m.compressor = mix (mixCompressor) / 100.0f;
     m.limiter = mix (mixLimiter) > 0.5f;
     m.tightLow = mix (mixTightLow) > 0.5f;
+    m.ceiling = juce::Decibels::decibelsToGain (ceilings[(size_t) juce::jlimit (0, (int) ceilings.size() - 1, juce::roundToInt (mix (mixCeiling)))]);
+    s.quality = juce::jlimit (0, groovebox::numQualities - 1, juce::roundToInt (mix (mixQuality)));
     m.inputLevel = gainOf (mix (mixInputLevel));
     m.inputPan = mix (mixInputPan) / 100.0f;
     m.inputDelay = mix (mixInputDelay) / 100.0f;
@@ -1048,6 +1059,7 @@ void RhythmicAcidProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 {
     juce::ScopedNoDenormals noDenormals;
     const int numSamples = buffer.getNumSamples();
+    const auto started = juce::Time::getHighResolutionTicks();
 
     takeNewBank();
     takeNewSample();
@@ -1124,7 +1136,23 @@ void RhythmicAcidProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         }
     if (peak > mainPeak.load (std::memory_order_relaxed))
         mainPeak.store (peak, std::memory_order_relaxed);
+    if (peak > outputPeak.load (std::memory_order_relaxed))
+        outputPeak.store (peak, std::memory_order_relaxed);
     soundFeed.process (out.mainLeft, out.mainRight, numSamples);   // for the LED screen
+
+    // How long the block took against how long it lasts (the AUDIO page's CPU).
+    {
+        const double seconds = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - started);
+        const double rate = preparedRate.load();
+        if (numSamples > 0 && rate > 0.0)
+        {
+            const auto load = (float) (seconds * rate / numSamples);
+            cpuLoad.store (cpuLoad.load (std::memory_order_relaxed) * 0.95f + 0.05f * load, std::memory_order_relaxed);
+            if (load > cpuPeak.load (std::memory_order_relaxed))
+                cpuPeak.store (load, std::memory_order_relaxed);
+        }
+        lastBlockSize.store (numSamples, std::memory_order_relaxed);
+    }
 
     // Channels the buffer has beyond the outputs (inputs only) must not echo the input.
     for (int c = getTotalNumOutputChannels(); c < buffer.getNumChannels(); ++c)
@@ -1257,7 +1285,14 @@ void RhythmicAcidProcessor::runLooper (const groovebox::Outputs& out, int numSam
 
     const auto status = looper.getStatus();
     if (status.state != looper::State::Empty && mixParameters[mixLimiter]->load() > 0.5f)
+    {
+        loopLimiter.setCeiling (juce::Decibels::decibelsToGain (ceilings[(size_t) juce::jlimit (0, (int) ceilings.size() - 1,
+                                                                                               juce::roundToInt (mixParameters[mixCeiling]->load()))]));
         loopLimiter.process (out.mainLeft, out.mainRight, numSamples);
+        const float lowest = loopLimiter.takeLowestGain();
+        if (lowest < loopLimiterGain.load (std::memory_order_relaxed))
+            loopLimiterGain.store (lowest, std::memory_order_relaxed);
+    }
     loopReplacing = ! loopsInput && loopParameters[6]->load() > 0.5f && loopPeak > 0.001f   // (above -60 dB)
                     && (status.state == looper::State::Playing || status.state == looper::State::Overdubbing);
     if (status.state == looper::State::Empty && ! status.scheduled && numLoopWaiting == 0)
@@ -1266,6 +1301,11 @@ void RhythmicAcidProcessor::runLooper (const groovebox::Outputs& out, int numSam
         loopReplacing = false;
     }
     loopReplacingNow.store (loopReplacing, std::memory_order_relaxed);
+}
+
+float RhythmicAcidProcessor::takeLimiterGain() noexcept
+{
+    return std::min (engine.takeLimiterGain(), loopLimiterGain.exchange (1.0f, std::memory_order_relaxed));
 }
 
 void RhythmicAcidProcessor::sendLoopSwitch (LoopSwitch type) noexcept
@@ -1481,6 +1521,7 @@ int RhythmicAcidProcessor::applyStyle (int style, bool withPattern, std::uint32_
     set ("compressor", 100.0f * m.compressor);
     set ("limiter", m.limiter ? 1.0f : 0.0f);
     set ("scale", (float) groovebox::styleScale (style));
+    set ("tempo", (float) groovebox::styleTempo (style));   // (the own clock's; a DAW keeps its own tempo)
 
     int slices = 16, stretch = 0;
     groovebox::styleSampler (style, slices, stretch);

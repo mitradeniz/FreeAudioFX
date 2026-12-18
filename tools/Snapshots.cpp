@@ -304,6 +304,35 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     save ("rhythmic-acid-mixer.png");
     view->getPanel().showMixer (false);
 
+    // The app's icon, big (the build makes the macOS and Windows icons from it) and small, as a dock shows it.
+    for (const auto& [name, size] : { std::pair<const char*, int> { "rhythmic-acid-icon.png", 1024 }, { "rhythmic-acid-icon-small.png", 64 } })
+    {
+        juce::Image icon (juce::Image::ARGB, size, size, true);
+        {
+            juce::Graphics g (icon);
+            oap::ui::drawRhythmicAcidIcon (g, { 0.0f, 0.0f, (float) size, (float) size });
+        }
+        const auto f = dir.getChildFile (name);
+        f.deleteFile();
+        juce::FileOutputStream o (f);
+        png.writeImageToStream (icon, o);
+        std::printf ("wrote %s (%dx%d)\n", f.getFullPathName().toRawUTF8(), size, size);
+    }
+
+    // AUDIO: quality, the output, the sound card (here as in a DAW) and the CPU.
+    view->getPanel().showView (4);
+    for (int b = 0; b < 46; ++b)
+    {
+        buffer.clear();
+        juce::MidiBuffer midi;
+        groovebox.processBlock (buffer, midi);
+        head.beat += block / rate * bpm / 60.0;
+        if (b % 3 == 2)
+            view->refresh();
+    }
+    save ("rhythmic-acid-audio.png");
+    view->getPanel().showView (0);
+
     // The session grid with a few patterns from the styles, a row playing and a clip of its own on channel 12;
     // then an arrangement of them.
     const auto play = [&] (int blocks)

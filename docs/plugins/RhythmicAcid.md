@@ -45,6 +45,7 @@ mode**).
 - [The mixer page](#the-mixer-page)
 - [Session and arrangement](#session-and-arrangement)
 - [The working panel](#the-working-panel)
+- [Audio: quality, output, sound card](#audio-quality-output-sound-card)
 - [The LED screen](#the-led-screen)
 - [Playing live](#playing-live)
 - [MIDI learn and projects](#midi-learn-and-projects)
@@ -390,7 +391,45 @@ strip for playing. Only one page and one strip show at a time.
 | **STEP** | The selected step: trig, accent, slide, condition, note, velocity, length, probability, micro timing, retrigs and their rate, and four **PARAMETER LOCKS** (choose a setting, then its value for this step). |
 | **TRACK** | The track's **LENGTH**, **SPEED** and the pattern's **SWING**, **EVERY TRACK** **16**, **32** or **64** (every channel's track at that length at once; new steps repeat what is there, and the pattern then changes every 2 or 4 bars), and **EUCLID** (pulses, steps, rotation). |
 | **Strip** | **PLAY** (the instrument's own play surface, recording, timing help), **LOOP** (the looper, repeats), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER**, **MIX**, **FUNNY** and **EXT** (outside gear and the host checks). |
-| **Header** | The Eye of Ra and the name (the Eye is also printed faintly all over the case). **MIXER**, **SESSION** and **ARRANGE** (pages over the panel: see [The mixer page](#the-mixer-page) and [Session and arrangement](#session-and-arrangement)), **STYLE** (see [Styles](#styles)), **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners Ra's sun disk burns: its flames flicker softly, it flares on the kick and burns red while recording. |
+| **Header** | The Eye of Ra and the name (the Eye is also printed faintly all over the case). **MIXER**, **SESSION** and **ARRANGE** (pages over the panel: see [The mixer page](#the-mixer-page) and [Session and arrangement](#session-and-arrangement)), **AUDIO** (quality, the output, the sound card and the CPU: see [Audio](#audio-quality-output-sound-card)), **STYLE** (see [Styles](#styles)), **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners Ra's sun disk burns: its flames flicker softly, it flares on the kick and burns red while recording. |
+
+## Audio: quality, output, sound card
+
+**AUDIO** in the header opens a page over the panel:
+
+<p align="center"><img src="../assets/rhythmic-acid-audio.png" width="100%" alt="Rhythmic Acid's AUDIO page: ECO, HIGH and ULTRA quality buttons with what each does, the output with the limiter, its ceiling buttons, a level meter with peak, headroom and limiting, and the master fader, the sound card panel, and the sample rate, buffer, latency and CPU"></p>
+
+- **QUALITY** (saved with the project, also a host parameter): how much the
+  sounds that distort are oversampled, so their overtones do not fold back
+  into harsh, out-of-tune noise.
+
+  | | Acid filter | DRIVE, hard kick, grit bass | For |
+  | --- | --- | --- | --- |
+  | **ECO** | 1x | 1x | an old laptop, many plugins |
+  | **HIGH** (default) | 2x | 1x | the sound as it always was |
+  | **ULTRA** | 4x (with the oscillator and drive) | 2x | the cleanest highs, about a third more CPU |
+
+  The distortion insert is always 4x oversampled. Measured on a high, driven
+  acid note, ULTRA leaves about 12 dB less aliasing than HIGH, and the
+  driven channels about 15 dB less.
+- **OUTPUT**: the **LIMITER** and its **CEILING** (-0.2, -0.5, -1 or -2
+  dBFS; -1 dB is safer for streaming and MP3), a meter with the peak, the
+  **HEADROOM** left (how far the loudest moment stays under 0 dB) and how
+  much the limiter is **LIMITING**, and the **MASTER** fader. When the
+  limiter pushes more than 1 dB, the page says to lower MASTER for a cleaner,
+  more open sound.
+- **SOUND CARD**: in the standalone app, the audio device, its sample rate
+  and buffer size, the input and output channels, the MIDI inputs and output,
+  and **MUTE INPUT** (keep it on unless you listen on headphones: a
+  microphone by the speakers howls). In a DAW the DAW chooses these (Ableton
+  Live: *Settings > Audio*), and the page says where.
+- **NOW**: the sample rate, the buffer (in samples and ms), the latency, the
+  CPU the groovebox takes (the share of each buffer's time, and its peak) and
+  where it runs. Crackles: raise the buffer to 256 or 512, or choose ECO. For
+  playing live, 128 samples at 48 kHz (under 3 ms) feels instant.
+
+The engine works in 32-bit floating point at the sample rate of the sound
+card or the DAW (44.1-192 kHz are tested), and adds no latency of its own.
 
 ## The LED screen
 
@@ -692,39 +731,64 @@ Three ways to loop, all in the **LOOP** strip and on keys:
 ## Styles
 
 **STYLE** (top right) gives every channel the sound of a genre, sets the
-mix and the scale, and can write a starter pattern:
+mix, the scale and the tempo, and can write a starter pattern. The menu
+starts with the dark, hard and fast ones, then the hard classics; the
+lighter styles are under **OTHER STYLES** at the bottom.
 
-| Style | Usual tempo | What you get |
+| Style | Tempo | What you get |
 | --- | --- | --- |
+| **DARK TECHNO** | 140 | a rumble kick, a dirty rolling bass with a clean sub under it (Grit), a big dark clap, metallic perc and metal hits, a distorted stab every four bars, Phrygian |
+| **HARD TECHNO** | 150 | a hard kick with its rumble and a pickup into every other bar, rolling Grit sixteenths between the kicks (the minor second now and then), driven claps, crushed perc, a distorted stab; the snare blasts into every fourth bar |
+| **BRUTALIST** | 160 | a crushed hard kick that doubles up and blasts into every fourth bar, a smashed clap in a concrete room, bit-crushed hats and ratchets, a galloping distorted bass, metal hits, a hoover that dives every four bars, Phrygian |
+| **INDUSTRIAL** | 155 | a hard, distorted rumble kick, a sub on the off-beats, crushed metal perc, thirty-second hats, alarms; the clap blasts into every fourth bar |
+| **NOIR RAVE** | 155 | a rumble kick, a reese bass on the off-beats, hoovers, dark strings, lasers, off-beat hats; snare blasts every fourth bar |
+| **FRENCH ELECTRO** | 132 | a crunchy kick, a filthy octave-jumping bass that pumps hard under the kick (Grit, distortion, heavy ducking), distorted stabs, open off-beat hats, a squashed mix |
+| **CYBER NOIR** | 100 | half time: a long boom kick, a huge snare, brass that swells and a string pad, pulsing sub eighths, a slow arpeggio with tape echo in the rain, long hall reverb |
 | **TECHNO** | 134 | a rumble kick, clap, off-beat hats with ratchets, a rolling sub bass between the kicks, metal blips, a quiet pad; the snare blasts into every fourth bar |
 | **ACID** | 132 | a screaming acid line (high resonance, accents, slides, distortion) over a rumble kick and a sub bass on the off-beats, Phrygian; snare blasts every fourth bar |
 | **RAVE** | 145 | minor-chord stabs, a hard kick, a reese bass, lasers, two bars; the snare rolls from sixteenths into 64ths |
+| **DRUM & BASS** | 174 | the chopped break, a reese bass, a pad |
+| *OTHER STYLES:* | | |
 | **SCI-FI** | 124 | ring-modulated lines, a choir, a half-time kit, tape echo and shimmer, Phrygian dominant |
 | **DEEP HOUSE** | 122 | swung, minor-seventh piano stabs, a warm bass line, congas, Dorian, two bars |
 | **MINIMAL** | 126 | a tight kick, ticking hats, a 13-step perc loop that drifts, a sparse bass |
 | **TRANCE** | 138 | a plucked arpeggio, a rolling octave bass, strings, a hoover at the end of four bars |
 | **BREAKBEAT** | 132 | the break, chopped into 16 slices and fitted to a bar, a wobbling bass, stabs |
-| **DRUM & BASS** | 174 | the chopped break, a reese bass, a pad |
 | **AMBIENT** | 90 | strings, a slow pad, distant blips, no kick, long reverb and tape echo |
-| **DARK TECHNO** | 126 | a rumble kick, a dirty rolling bass with a clean sub under it (Grit), a big dark clap, metallic perc and metal hits, a distorted stab every four bars, Phrygian |
-| **INDUSTRIAL** | 148 | a hard, distorted rumble kick, a sub on the off-beats, crushed metal perc, thirty-second hats, alarms; the clap blasts into every fourth bar |
-| **CYBER NOIR** | 100 | half time: a long boom kick, a huge snare, brass that swells and a string pad, pulsing sub eighths, a slow arpeggio with tape echo in the rain, long hall reverb |
-| **FRENCH ELECTRO** | 125 | a crunchy kick, a filthy octave-jumping bass that pumps hard under the kick (Grit, distortion, heavy ducking), distorted stabs, open off-beat hats, a squashed mix |
 
 Each style has two ways: **Sounds and a starter pattern** writes the
 pattern into the first empty pattern (from the one you edit on) and
 chooses it, so nothing you made is overwritten; **Only the sounds** keeps
 your patterns. The lines are written in the style's scale on the scale
-lock's root (A by default). The style does not change the tempo (the
-menu shows the usual one), and channels the style does not use are turned
-down. Everything it sets is an ordinary knob, so carry on from there; the
-style's name is saved with the project.
+lock's root (A by default). The style sets the tempo of the own clock (the
+standalone app, or the plugin with the DAW stopped); in a DAW the DAW's
+tempo leads, so the screen tells you the tempo to set there. The dark styles
+are tuned for their speed: shorter kick tails and faster ducking, so the low
+end stays tight at 150-160 BPM.
+
+An instrument a style's groove does not use is never switched off: it gets a
+quieter sound that fits the style and an empty track, so it still answers
+when you play it or write steps for it. Everything a style sets is an
+ordinary knob, so carry on from there; the style's name is saved with the
+project.
 
 The dark and hard styles live in the lows: most of their energy is below
 100 Hz, so on laptop speakers they sound thin, and on a big system you feel
 them. Check them on headphones or monitors with a sub (or watch a spectrum
 analyser on the master). The rolls ("blasts") are trigs with retrigs and the
 condition *4:4*, so they come every fourth bar; change them on the STEP page.
+
+### A channel you cannot hear
+
+When a channel cannot be heard, its tile says why in red, and so does the
+PLAY strip while you play it:
+
+| It says | Why | Bring it back |
+| --- | --- | --- |
+| **LEVEL OFF** | its fader is all the way down (older projects: a style turned it off) | raise its fader in the **MIXER**, or choose a style again |
+| **MUTED** | its **M** is on | click its **M** |
+| **NOT IN SOLO** | another channel is in solo | click that channel's **S** |
+| **OUTSIDE ONLY** | it plays your outside gear only (EXT) | switch off *Outside Only* in the EXT strip |
 
 ## Notes and keys
 
@@ -826,6 +890,13 @@ or **All Sound Off** from the DAW or a controller ends every note at once.
     standalone app drag the tempo on the screen up and down and double-click
     it to type one; in the DAW, the screen should ask you to change the
     DAW's tempo instead.
+19. **Styles, quality, output.** Choose **STYLE > BRUTALIST** and **HARD
+    TECHNO** with a starter pattern (the standalone app's tempo follows),
+    then select ACID, RAVE, SCI-FI and SPACE and play them: each should be
+    heard. Open **AUDIO**: switch between ECO, HIGH and ULTRA on a driven acid
+    line and listen to the highs; set the ceiling to -1 dB and watch PEAK,
+    HEADROOM and LIMITING; in the standalone app change the buffer and watch
+    the latency and CPU. Check the app's icon in the Dock or the taskbar.
 
 | DAW | A track for one output | Sidechain | MIDI out |
 | --- | --- | --- | --- |
