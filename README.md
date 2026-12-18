@@ -65,6 +65,7 @@ Drum machines, an acid line, a bass, pads, a sampler and three wild synths, driv
 
 - **12 channels, 11 instruments:** kick, snare, hats, perc, acid, bass, pad, sampler, RAVE (hoover, stabs, piano, organ), SCI-FI (ring mod, lasers) and SPACE (brass, strings, choir, vocoder). Any channel can play any of them: add a second acid line next to the first.
 - **A low end you feel:** rumble, hard and boom kicks; sub, grit and reese basses. Most of it sits below 100 Hz: thin on laptop speakers, a punch in the chest on a big system. **TIGHT LOW** on the master cuts the useless rumble under 28 Hz and keeps the bass mono.
+- **Each instrument played its own way:** the PLAY strip changes with the instrument: an acid line keyboard with ACCENT and SLIDE, drum pads with the kit and tuned hits, slice pads for the sampler, chord pads on the scale for RAVE, a ribbon for SCI-FI, keys with HOLD for the pad.
 - **A sequencer for live playing:** parameter locks per step, trig conditions and fills, scenes with a crossfader, song mode, stutter and tape stop.
 - **Session, arrangement and mixer pages:** launch each channel's patterns as clips, paint them along the bars, and mix with faders and meters.
 - **Looping, from the keyboard:** **Return** records what you play into the looping pattern (**R** undoes it), **Q** loops the mix or your guitar in bars (again: play, again: stop), and held keys repeat the last beat, half bar or bar.

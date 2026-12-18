@@ -365,7 +365,7 @@ strip for playing. Only one page and one strip show at a time.
 | **SOUND** | The selected channel's sound in four pages of knobs: **SYNTH** (tune, decay, attack, its two own settings, accent, glide, the model), **FILTER** (cutoff, resonance, type, envelope, drive, level, pan), **LFO** (two LFOs) and **FX** (delay and reverb sends, duck, the insert effect, and **OWN OUTPUT**). Double-click a knob to reset it. |
 | **STEP** | The selected step: trig, accent, slide, condition, note, velocity, length, probability, micro timing, retrigs and their rate, and four **PARAMETER LOCKS** (choose a setting, then its value for this step). |
 | **TRACK** | The track's **LENGTH**, **SPEED** and the pattern's **SWING**, **EVERY TRACK** **16**, **32** or **64** (every channel's track at that length at once; new steps repeat what is there, and the pattern then changes every 2 or 4 bars), and **EUCLID** (pulses, steps, rotation). |
-| **Strip** | **PLAY** (keyboard, recording, timing help), **LOOP** (the looper, repeats), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER**, **MIX**, **FUNNY** and **EXT** (outside gear and the host checks). |
+| **Strip** | **PLAY** (the instrument's own play surface, recording, timing help), **LOOP** (the looper, repeats), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER**, **MIX**, **FUNNY** and **EXT** (outside gear and the host checks). |
 | **Header** | The Eye of Ra and the name (the Eye is also printed faintly all over the case). **MIXER**, **SESSION** and **ARRANGE** (pages over the panel: see [The mixer page](#the-mixer-page) and [Session and arrangement](#session-and-arrangement)), **STYLE** (see [Styles](#styles)), **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners Ra's sun disk burns: its flames flicker softly, it flares on the kick and burns red while recording. |
 
 ## The LED screen
@@ -411,10 +411,28 @@ the audio thread with a few filters (lows below 150 Hz, highs above
 
 ## Playing live
 
-The **PLAY** strip has a two-octave keyboard that plays the **selected
-channel** (click a channel to choose it): pitched channels from C3, drums
-with their first key at their own pitch, the sampler from its first slice.
-**OCT -** and **OCT +** move it by octaves.
+The **PLAY** strip plays the **selected channel** (click a channel to choose
+it), and its left part changes with the channel's instrument, so each is
+played the way it should be:
+
+<p align="center"><img src="../assets/rhythmic-acid-play-surfaces.png" width="100%" alt="The PLAY strip for each instrument: the acid line's octave of keys with ACCENT, SLIDE, DOWN, UP, SAW and SQUARE; the bass's octave with SLIDE and its four models; drum pads (the kit and the selected drum tuned); sixteen slice pads; RAVE's chord pads on the scale's degrees with the chord types and the model; SCI-FI's ribbon with its models; the pad's two octaves with HOLD; SPACE's two octaves with its models"></p>
+
+| Instrument | What you play it with |
+| --- | --- |
+| **ACID** | One octave of keys, the way the classic bassline boxes are played: **ACCENT** (the notes you play are accented: the filter opens further and the accents build up), **SLIDE** (a note stays until the next one starts, so they glide: tap the keys one after another), **DOWN** and **UP** (an octave), **SAW** and **SQUARE** (the waveform). Recording keeps the accents. |
+| **BASS** | One octave with **SLIDE**, **DOWN**, **UP**, and its models **SAW**, **SUB**, **GRIT**, **REESE** one click away. |
+| **KICK, SNARE, HATS, PERC** | Pads. The top row is the kit: kick, snare, hats, perc and the sampler's first four slices, whichever drum you have selected. The bottom row is the selected drum tuned (-12, -7, -5, -2, its own pitch, +3, +5, +7 semitones): tuned kicks, toms from the perc. |
+| **SAMPLER** | A pad for each slice (up to 16; the ones past the sample's slices are dark). |
+| **RAVE** | Chord pads on the eight degrees of the scale lock's scale (A minor by default: A, B, C ... A), the chord types (**ONE**, **OCTAVE**, **MINOR**, **MIN 7**, **MAJ 7**, **SUS**) and the model (click it for the next one). |
+| **SCI-FI** | A **ribbon** over two octaves: press and slide along it; and its four models. |
+| **PAD** | Two octaves of keys with **HOLD** (a key stays on until you press it again) and **RELEASE** (everything off). |
+| **SPACE** | Two octaves of keys and its four models. |
+
+Lower on a key or pad plays louder. The keys start in each instrument's own
+range: the bass from C1, the acid line from C2, the others from C3; drums
+start at their own pitch, the sampler at its first slice. **OCT -** and
+**OCT +** (or DOWN and UP) move them by octaves; the computer keyboard plays
+the same notes.
 
 **Scale lock** snaps what you play on the acid line, the bass and the pad to
 a scale: choose the root and one of 12 scales (Major, Minor, Dorian,
@@ -754,7 +772,10 @@ or **All Sound Off** from the DAW or a controller ends every note at once.
     to your modular.
 12. **Instruments.** Click the arrow on channel 12's tile (**+ ADD**) and
     choose ACID: ACID 1 and ACID 2 should both play their own tracks. Change
-    another channel's instrument and empty one.
+    another channel's instrument and empty one. Then select each instrument and play its
+    surface in the PLAY strip: the acid line with ACCENT and SLIDE, the drum
+    pads, the slice pads, RAVE's chord pads, the SCI-FI ribbon, the pad with
+    HOLD.
 13. **Styles.** Choose **STYLE > Sounds and a starter pattern** for a few
     styles and listen; check that nothing you made was overwritten. Try
     DARK TECHNO, INDUSTRIAL, CYBER NOIR and FRENCH ELECTRO on headphones or

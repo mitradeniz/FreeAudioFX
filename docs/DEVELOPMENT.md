@@ -397,6 +397,16 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   mask of black around round dots (made once at four times the size), then
   the same image again, smooth and at 40 %, as glow. `screen` in `<Play>`
   keeps the mode.
+- **The PLAY strip's surface** (`RhythmicAcidPanel::Keyboard`): one
+  component that lays out cells (keys, pads, a ribbon, buttons) for the
+  selected channel's instrument whenever the instrument, the channel or the
+  octave changes, and draws and hit-tests them itself. Every mouse source
+  (finger) keeps its own note. SLIDE holds a released note until the next
+  one starts (300 ms at most) so the engine's overlapping-keys legato
+  glides; ACCENT sends `Note::accent` through `playKeyNote()`, which the
+  engine plays as an accented note and recording writes as an accented step.
+  Model, chord-type and waveform buttons set the channel's parameters.
+  `noteFor()` starts the bass at 36, the acid line at 48, others at 60.
 - **The compact layout:** on iOS and Android (`compactAllowed`) the editor
   fills the screen; when the whole panel would show at less than 0.72 of
   its size (a phone) it scales the panel to the width left of a rail of
