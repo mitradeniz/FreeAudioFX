@@ -1900,6 +1900,22 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     speedDown.onClick  = [this] { editTrack ([] (Track& t) { t.speed = (std::uint8_t) juce::jmax (0, t.speed - 1); }); };
     speedUp.onClick    = [this] { editTrack ([] (Track& t) { t.speed = (std::uint8_t) juce::jmin (numSpeeds - 1, t.speed + 1); }); };
     clearButton.onClick = [this] { editTrack ([] (Track& t) { const auto length = t.length, speed = t.speed; t.clear(); t.length = length; t.speed = speed; }); };
+
+    // One channel's steps, or all twelve as rows; and the track turned a step earlier or later.
+    styleButton (allTracksButton, cyan);
+    allTracksButton.setClickingTogglesState (false);
+    allTracksButton.setTooltip ("Show every channel's steps as rows (and back to one channel)");
+    allTracksButton.onClick = [this] { showAllTracks (! allTracks); };
+    addAndMakeVisible (allTracksButton);
+    for (auto* b : { &shiftLeftButton, &shiftRightButton })
+    {
+        styleButton (*b, text, false);
+        addAndMakeVisible (*b);
+    }
+    shiftLeftButton.setTooltip ("Move the selected channel's steps one step earlier (the first comes round to the end)");
+    shiftRightButton.setTooltip ("Move the selected channel's steps one step later (the last comes round to the start)");
+    shiftLeftButton.onClick = [this] { shiftTrack (-1); };
+    shiftRightButton.onClick = [this] { shiftTrack (1); };
     euclidButton.onClick = [this]
     {
         const int note = lastNoteOfTrack();
@@ -2608,6 +2624,9 @@ void RhythmicAcidPanel::resized()
     // The sequencer's own row
     randomButton.setBounds (986, 347, 86, 22);
     clearButton.setBounds (1078, 347, 86, 22);
+    allTracksButton.setBounds (470, 347, 84, 22);
+    shiftLeftButton.setBounds (604, 347, 26, 22);
+    shiftRightButton.setBounds (632, 347, 26, 22);
 
     layoutMiddle();
 
@@ -2797,10 +2816,13 @@ void RhythmicAcidPanel::showMiddle (int tab, int newSoundPage)
         soundPage = juce::jlimit (0, 3, newSoundPage);
     layoutMiddle();
 
-    const bool sound = midTab == 0, step = midTab == 1, trackShown = midTab == 2;
-    soundTab.setToggleState (sound, juce::dontSendNotification);
-    stepTab.setToggleState (step, juce::dontSendNotification);
-    trackTab.setToggleState (trackShown, juce::dontSendNotification);
+    // ALL TRACKS covers the middle panel: nothing of it is shown then.
+    const bool sound = midTab == 0 && ! allTracks, step = midTab == 1 && ! allTracks, trackShown = midTab == 2 && ! allTracks;
+    for (auto* tabButton : { &soundTab, &stepTab, &trackTab })
+        tabButton->setVisible (! allTracks);
+    soundTab.setToggleState (midTab == 0, juce::dontSendNotification);
+    stepTab.setToggleState (midTab == 1, juce::dontSendNotification);
+    trackTab.setToggleState (midTab == 2, juce::dontSendNotification);
     for (int i = 0; i < 4; ++i)
     {
         soundPageButtons[(size_t) i].setVisible (sound);
@@ -2933,14 +2955,255 @@ void RhythmicAcidPanel::selectChannel (int index)
 
 int RhythmicAcidPanel::lastNoteOfTrack() const
 {
-    const auto& track = pattern.tracks[(size_t) channel];
+    return lastNoteOfTrack (channel, selectedStep);
+}
+
+int RhythmicAcidPanel::lastNoteOfTrack (int c, int around) const
+{
+    const auto& track = pattern.tracks[(size_t) c];
     for (int k = 0; k < maxSteps; ++k)
     {
-        const auto& s = track.steps[(size_t) ((selectedStep - k + maxSteps) % maxSteps)];
+        const auto& s = track.steps[(size_t) ((around - k + maxSteps) % maxSteps)];
         if (s.hasTrig())
             return s.note;
     }
-    return defaultNote (instrumentOf (channel));
+    return defaultNote (instrumentOf (c));
+}
+
+//==============================================================================
+// The sequencer's gestures
+
+std::pair<int, int> RhythmicAcidPanel::stepAt (juce::Point<int> pos) const
+{
+    for (int b = 0; b < 16; ++b)
+    {
+        if (! allTracks && stepBounds (b).contains (pos))
+            return { channel, b };
+        if (allTracks)
+            for (int c = 0; c < maxChannels; ++c)
+                if (rowStepBounds (c, b).contains (pos))
+                    return { c, b };
+    }
+    return { -1, -1 };
+}
+
+bool RhythmicAcidPanel::stepIsOn (int c, int index) const
+{
+    return index >= 0 && index < maxSteps && pattern.tracks[(size_t) c].steps[(size_t) index].hasTrig();
+}
+
+void RhythmicAcidPanel::setStepOn (int c, int index, bool on)
+{
+    if (index < 0 || index >= maxSteps || stepIsOn (c, index) == on || instrumentOf (c) == Role::reserved)
+        return;
+    const int note = lastNoteOfTrack (c, index);
+    processor.editPattern (editing, [c, index, on, note] (Pattern& p)
+    {
+        auto& t = p.tracks[(size_t) c];
+        if (on && index >= t.length)
+            t.length = (std::uint8_t) juce::jmin (maxSteps, (index / 16 + 1) * 16);
+        auto& s = t.steps[(size_t) index];
+        s.setFlag (Step::trigFlag, on);
+        if (on)
+            s.note = (std::uint8_t) note;
+    });
+    processor.copyPattern (editing, pattern);
+}
+
+void RhythmicAcidPanel::moveStep (int c, int from, int to)
+{
+    if (from == to || from < 0 || to < 0 || from >= maxSteps || to >= maxSteps)
+        return;
+    processor.editPattern (editing, [c, from, to] (Pattern& p)
+    {
+        auto& t = p.tracks[(size_t) c];
+        if (to >= t.length)
+            t.length = (std::uint8_t) juce::jmin (maxSteps, (to / 16 + 1) * 16);
+        t.steps[(size_t) to] = t.steps[(size_t) from];   // its note, velocity, locks and all
+        t.steps[(size_t) from] = Step {};
+    });
+    processor.copyPattern (editing, pattern);
+}
+
+void RhythmicAcidPanel::pressStep (int c, int button, const juce::ModifierKeys& mods)
+{
+    const int index = page * 16 + button;
+    if (index >= maxSteps || instrumentOf (c) == Role::reserved)
+        return;
+    if (mods.isAltDown())
+    {
+        selectedStep = index;
+        if (c != channel)
+            selectChannel (c);
+        return showStepMenu (button);
+    }
+    selectedStep = index;
+    if (c != channel)
+        selectChannel (c);   // (ALL TRACKS: the row you work on becomes the selected channel)
+    if (mods.isShiftDown())
+    {
+        showAllTracks (false);
+        clickStep (button, true);
+        showMiddle (1);
+        return;
+    }
+
+    const bool on = stepIsOn (c, index);
+    if (mods.isPopupMenu())
+    {
+        stepGesture = { StepGesture::erase, c, index, -1 };   // right button: clear, and clear what you drag over
+        setStepOn (c, index, false);
+    }
+    else if (! on)
+    {
+        stepGesture = { StepGesture::paint, c, index, -1 };   // set, and set what you drag over
+        setStepOn (c, index, true);
+    }
+    else
+    {
+        stepGesture = { StepGesture::pressedOn, c, index, -1 };   // a click clears it; a drag moves it
+    }
+    updateInspector();
+    repaint();
+}
+
+void RhythmicAcidPanel::dragStep (juce::Point<int> pos)
+{
+    const auto [c, button] = stepAt (pos);
+    if (c < 0 || stepGesture.mode == StepGesture::none)
+        return;
+    const int index = page * 16 + button;
+    switch (stepGesture.mode)
+    {
+        case StepGesture::paint:
+            if (allTracks || c == stepGesture.channel)
+                setStepOn (c, index, true);
+            break;
+        case StepGesture::erase:
+            if (allTracks || c == stepGesture.channel)
+                setStepOn (c, index, false);
+            break;
+        case StepGesture::pressedOn:
+        case StepGesture::move:
+            if (c == stepGesture.channel)
+            {
+                if (index != stepGesture.origin)
+                    stepGesture.mode = StepGesture::move;
+                stepGesture.target = index != stepGesture.origin ? index : -1;
+            }
+            break;
+        case StepGesture::none:
+        default:
+            break;
+    }
+    repaint();
+}
+
+void RhythmicAcidPanel::releaseStep()
+{
+    const auto g = stepGesture;
+    stepGesture = {};
+    if (g.mode == StepGesture::pressedOn)
+        setStepOn (g.channel, g.origin, false);
+    else if (g.mode == StepGesture::move && g.target >= 0)
+    {
+        moveStep (g.channel, g.origin, g.target);
+        selectedStep = g.target;
+    }
+    updateInspector();
+    repaint();
+}
+
+void RhythmicAcidPanel::dragOverSteps (int c, int fromButton, int toButton, bool rightButton)
+{
+    const auto centre = [this, c] (int b) { return (allTracks ? rowStepBounds (c, b) : stepBounds (b)).getCentre(); };
+    pressStep (allTracks ? c : channel, fromButton, rightButton ? juce::ModifierKeys (juce::ModifierKeys::rightButtonModifier) : juce::ModifierKeys());
+    const int direction = toButton >= fromButton ? 1 : -1;
+    for (int b = fromButton; b != toButton + direction; b += direction)
+        dragStep (centre (b));
+    releaseStep();
+}
+
+void RhythmicAcidPanel::shiftTrack (int direction)
+{
+    editTrack ([direction] (Track& t)
+    {
+        const int length = juce::jlimit (1, maxSteps, (int) t.length);
+        auto first = t.steps.begin(), last = t.steps.begin() + length;
+        if (direction > 0)
+            std::rotate (first, last - 1, last);   // one step later; the last comes round to the start
+        else
+            std::rotate (first, first + 1, last);
+    });
+    flash (direction > 0 ? "TRACK SHIFTED ONE STEP LATER" : "TRACK SHIFTED ONE STEP EARLIER");
+}
+
+void RhythmicAcidPanel::showAllTracks (bool all)
+{
+    if (all == allTracks)
+        return;
+    allTracks = all;
+    allTracksButton.setToggleState (all, juce::dontSendNotification);
+    showMiddle (midTab);
+    repaint();
+}
+
+void RhythmicAcidPanel::showStepMenu (int b)
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("STEP " + juce::String (page * 16 + b + 1));
+    menu.addItem (1, "Edit it in STEP");
+    menu.addItem (2, "Assign a computer key (sets or clears this step of the page shown)");
+    juce::Component::SafePointer<RhythmicAcidPanel> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [safe, b] (int result)
+    {
+        if (safe == nullptr)
+            return;
+        if (result == 1)
+        {
+            safe->showAllTracks (false);
+            safe->clickStep (b, true);
+            safe->showMiddle (1);
+        }
+        if (result == 2)
+            safe->learnKey ({ KeyAction::step, b }, "step " + juce::String (b + 1));
+    });
+}
+
+void RhythmicAcidPanel::editTempo()
+{
+    // Type the tempo in (the own clock's; a DAW sets its own).
+    tempoEditor = std::make_unique<juce::TextEditor>();
+    auto& editor = *tempoEditor;
+    editor.setBounds (bpmBounds().withHeight (34));
+    editor.setFont (font (22.0f, true));
+    editor.setJustification (juce::Justification::centredLeft);
+    editor.setInputRestrictions (6, "0123456789.");
+    editor.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff070707));
+    editor.setColour (juce::TextEditor::textColourId, text);
+    editor.setColour (juce::TextEditor::outlineColourId, lime);
+    editor.setText (juce::String (processor.getParameters().getRawParameterValue ("tempo")->load(), 1), false);
+    editor.selectAll();
+    auto finished = std::make_shared<bool> (false);   // (Return or Esc, then the focus goes: only the first counts)
+    const auto done = [this, finished] (bool apply)
+    {
+        if (tempoEditor == nullptr || *finished)
+            return;
+        *finished = true;
+        if (apply)
+            if (auto* p = processor.getParameters().getParameter ("tempo"))
+                p->setValueNotifyingHost (p->convertTo0to1 (juce::jlimit (40.0f, 240.0f, tempoEditor->getText().getFloatValue())));
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<RhythmicAcidPanel> (this)]
+        {
+            if (safe != nullptr)
+                safe->tempoEditor.reset();
+        });
+    };
+    editor.onReturnKey = [done] { done (true); };
+    editor.onEscapeKey = [done] { done (false); };
+    editor.onFocusLost = [done] { done (true); };
+    addAndMakeVisible (editor);
+    editor.grabKeyboardFocus();
 }
 
 void RhythmicAcidPanel::editStep (const std::function<void (Step&)>& edit)
@@ -2999,6 +3262,19 @@ void RhythmicAcidPanel::mouseDown (const juce::MouseEvent& e)
     grabKeyboardFocus();
     const auto pos = e.getPosition();
 
+    // The tempo on the screen: drag it up or down (double-click to type it); a DAW sets its own.
+    if (bpmBounds().contains (pos) && ! e.mods.isPopupMenu())
+    {
+        if (transport.hostTempo || transport.midiClock)
+            flash (transport.midiClock ? "THE MIDI CLOCK SETS THE TEMPO" : "THE DAW SETS THE TEMPO: CHANGE IT THERE");
+        else
+        {
+            draggingTempo = true;
+            tempoAtPress = processor.getParameters().getRawParameterValue ("tempo")->load();
+        }
+        return;
+    }
+
     // The LED screen: a click moves to the next mode, a right-click lists them.
     if (ledBounds().contains (pos))
     {
@@ -3039,36 +3315,18 @@ void RhythmicAcidPanel::mouseDown (const juce::MouseEvent& e)
             return;
         }
 
-    for (int b = 0; b < 16; ++b)
-        if (stepBounds (b).contains (pos))
-        {
-            if (e.mods.isPopupMenu())
+    // The steps: click or drag to set, drag a set step to move it, right-click or right-drag to clear,
+    // shift-click to edit one in STEP, alt-click for its menu. In ALL TRACKS a channel's name selects it.
+    if (const auto [stepChannel, b] = stepAt (pos); stepChannel >= 0)
+        return pressStep (stepChannel, b, e.mods);
+    if (allTracks)
+        for (int c = 0; c < maxChannels; ++c)
+            if (rowNameBounds (c).contains (pos))
             {
-                juce::PopupMenu menu;
-                menu.addSectionHeader ("STEP " + juce::String (page * 16 + b + 1));
-                menu.addItem (1, "Edit it in STEP");
-                menu.addItem (2, "Assign a computer key (sets or clears this step of the page shown)");
-                juce::Component::SafePointer<RhythmicAcidPanel> safe (this);
-                menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [safe, b] (int result)
-                {
-                    if (safe == nullptr)
-                        return;
-                    if (result == 1)
-                    {
-                        safe->clickStep (b, true);
-                        safe->showMiddle (1);
-                    }
-                    if (result == 2)
-                        safe->learnKey ({ KeyAction::step, b }, "step " + juce::String (b + 1));
-                });
+                if (instrumentOf (c) != Role::reserved)
+                    selectChannel (c);
                 return;
             }
-            const bool selectOnly = e.mods.isShiftDown();
-            clickStep (b, selectOnly);
-            if (selectOnly)
-                showMiddle (1);
-            return;
-        }
 
     for (int p = 0; p < 8; ++p)
         if (pageBounds (p).contains (pos))
@@ -3589,7 +3847,8 @@ std::vector<RhythmicAcidPanel::Badge> RhythmicAcidPanel::badges() const
             }
             case KeyAction::step:
             {
-                const auto r = stepBounds (juce::jlimit (0, 15, action.value));
+                const int b = juce::jlimit (0, 15, action.value);
+                const auto r = allTracks ? rowStepBounds (channel, b) : stepBounds (b);
                 on ({ r.getCentreX() - 13, r.getBottom() - 20, 26, 16 }, name, juce::Colours::white);
                 break;
             }
@@ -3723,7 +3982,53 @@ void RhythmicAcidPanel::showView (int newView)
     repaint();
 }
 
-void RhythmicAcidPanel::mouseUp (const juce::MouseEvent&) {}
+void RhythmicAcidPanel::mouseUp (const juce::MouseEvent& e)
+{
+    if (e.eventComponent != this)
+        return;
+    draggingTempo = false;
+    if (stepGesture.mode != StepGesture::none)
+        releaseStep();
+}
+
+void RhythmicAcidPanel::mouseDrag (const juce::MouseEvent& e)
+{
+    if (e.eventComponent != this)
+        return;
+    if (draggingTempo)
+    {
+        // Up is faster: a tenth of a BPM a pixel with shift, half a BPM without.
+        const float bpm = juce::jlimit (40.0f, 240.0f, tempoAtPress - (float) e.getDistanceFromDragStartY() * (e.mods.isShiftDown() ? 0.1f : 0.5f));
+        if (auto* p = processor.getParameters().getParameter ("tempo"))
+            p->setValueNotifyingHost (p->convertTo0to1 (std::round (bpm * 10.0f) / 10.0f));
+        repaint();
+        return;
+    }
+    if (stepGesture.mode != StepGesture::none)
+        dragStep (e.getPosition());
+}
+
+void RhythmicAcidPanel::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (e.eventComponent == this && bpmBounds().contains (e.getPosition()) && ! transport.hostTempo && ! transport.midiClock)
+        editTempo();
+}
+
+void RhythmicAcidPanel::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+{
+    // The wheel over the sequencer turns its pages.
+    if (e.eventComponent != this)
+        return;
+    if (! sequencerArea (allTracks).contains (e.getPosition()))
+        return juce::Component::mouseWheelMove (e, wheel);
+    const float delta = std::abs (wheel.deltaX) > std::abs (wheel.deltaY) ? wheel.deltaX : wheel.deltaY;
+    wheelTurned += wheel.isReversed ? -delta : delta;
+    if (std::abs (wheelTurned) < 0.12f)
+        return;
+    page = juce::jlimit (0, 7, page + (wheelTurned < 0.0f ? 1 : -1));
+    wheelTurned = 0.0f;
+    repaint();
+}
 
 void RhythmicAcidPanel::record (groovebox::Recorder::Source source)
 {
@@ -4136,6 +4441,159 @@ void RhythmicAcidPanel::showStyleMenu()
         safe->flash (message);
         safe->refresh();
     });
+}
+
+void RhythmicAcidPanel::paintMoveGhost (juce::Graphics& g, int c)
+{
+    // A step being dragged: dim where it was, outline where it goes.
+    if (stepGesture.mode != StepGesture::move || stepGesture.channel != c || stepGesture.target < 0)
+        return;
+    const auto cell = [this, c] (int index) { return (allTracks ? rowStepBounds (c, index % 16) : stepBounds (index % 16)).toFloat(); };
+    if (stepGesture.origin / 16 == page)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (cell (stepGesture.origin), 6.0f);
+    }
+    if (stepGesture.target / 16 == page)
+    {
+        const auto r = cell (stepGesture.target);
+        g.setColour (colourOf (c).withAlpha (0.45f));
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (juce::Colours::white);
+        juce::Path outline, dashed;
+        outline.addRoundedRectangle (r.reduced (1.0f), 6.0f);
+        const float dashes[] = { 4.0f, 3.0f };
+        juce::PathStrokeType (1.5f).createDashedStroke (dashed, outline, dashes, 2);
+        g.fillPath (dashed);
+    }
+}
+
+void RhythmicAcidPanel::paintAllTracks (juce::Graphics& g)
+{
+    // Every channel's sixteen steps of the page shown, one row each (the channel's colour, its name on the left).
+    drawPanel (g, sequencerArea (true), juce::String ("SEQUENCER  -  ALL TRACKS  -  ") + patternName (editing), colourOf (channel));
+    const bool playing = editing == processor.getPlayingPattern() && transport.clockRunning;
+
+    int longest = 1;
+    for (int c = 0; c < maxChannels; ++c)
+        if (instrumentOf (c) != Role::reserved)
+            longest = juce::jmax (longest, (int) pattern.tracks[(size_t) c].length);
+    const int selectedPlayStep = playing ? processor.getTrackStep (channel) : -1;
+    label (g, "PAGE", 664, 349, 40);
+    for (int p = 0; p < 8; ++p)
+    {
+        const auto r = pageBounds (p).toFloat();
+        g.setColour (p == page ? colourOf (channel).withAlpha (0.4f) : juce::Colour (0xff1f1f1f));
+        g.fillRoundedRectangle (r, 4.0f);
+        g.setColour (p * 16 < longest ? (p == page ? text : dim) : dim.withAlpha (0.35f));
+        g.setFont (font (11.0f, true));
+        g.drawText (juce::String (p + 1), r.toNearestInt(), juce::Justification::centred);
+        if (selectedPlayStep >= 0 && selectedPlayStep / 16 == p)
+        {
+            g.setColour (lime);
+            g.fillEllipse (r.getRight() - 7.0f, r.getY() + 3.0f, 4.0f, 4.0f);
+        }
+    }
+
+    for (int c = 0; c < maxChannels; ++c)
+    {
+        const auto role = instrumentOf (c);
+        const bool empty = role == Role::reserved, selected = c == channel;
+        const auto colour = colourOf (c);
+        const auto& track = pattern.tracks[(size_t) c];
+        const auto& ch = channels[(size_t) c];
+        const bool muted = ch.mute.getToggleState();
+
+        // The name: the channel's colour, its light, dimmed when muted.
+        const auto name = rowNameBounds (c).toFloat();
+        g.setColour (selected ? colour.withAlpha (0.18f) : juce::Colour (0xff171717));
+        g.fillRoundedRectangle (name, 5.0f);
+        if (selected)
+        {
+            g.setColour (colour);
+            g.drawRoundedRectangle (name.reduced (0.5f), 5.0f, 1.5f);
+        }
+        g.setColour (empty ? dim.withAlpha (0.4f) : colour.withAlpha (muted ? 0.35f : 1.0f));
+        g.fillRect (name.getX() + 5.0f, name.getY() + 6.0f, 3.0f, name.getHeight() - 12.0f);
+        g.setColour (empty ? dim.withAlpha (0.5f) : (muted ? dim : text));
+        g.setFont (font (10.5f, true));
+        g.drawFittedText (empty ? juce::String ("(empty)") : nameOf (c), name.toNearestInt().withTrimmedLeft (13).withTrimmedRight (14),
+                          juce::Justification::centredLeft, 1, 0.7f);
+        if (! empty)
+        {
+            g.setColour (colour.withAlpha (0.15f + 0.85f * ch.light));
+            g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ name.getRight() - 9.0f, name.getCentreY() }));
+        }
+
+        const int playStep = playing && ! empty ? processor.getTrackStep (c) : -1;
+        const bool pitched = isPitched (role);
+        for (int b = 0; b < 16; ++b)
+        {
+            const int index = page * 16 + b;
+            const auto r = rowStepBounds (c, b).toFloat();
+            const auto& st = track.steps[(size_t) index];
+            const bool inside = ! empty && index < track.length, on = inside && st.hasTrig();
+
+            if (! inside)
+                g.setColour (juce::Colour (0xff0e0e0e));
+            else if (on)
+                g.setColour (colour.withAlpha ((muted ? 0.12f : 0.25f) + (muted ? 0.25f : 0.55f) * st.velocity / 127.0f));
+            else
+                g.setColour (juce::Colour (b % 4 == 0 ? 0xff252525 : 0xff1c1c1c));
+            g.fillRoundedRectangle (r, 5.0f);
+
+            if (index == playStep)
+            {
+                g.setColour (lime);
+                g.drawRoundedRectangle (r.reduced (1.0f), 5.0f, 2.0f);
+            }
+            if (selected && index == selectedStep)
+            {
+                g.setColour (juce::Colours::white);
+                g.drawRoundedRectangle (r, 5.0f, 1.5f);
+            }
+            if (! on)
+            {
+                if (inside && c == 0)
+                {
+                    // (The top row carries the step numbers.)
+                    g.setColour (dim.withAlpha (0.6f));
+                    g.setFont (font (9.0f, true));
+                    g.drawText (juce::String (index + 1), r.toNearestInt().reduced (4, 2), juce::Justification::topLeft);
+                }
+                continue;
+            }
+
+            g.setColour (juce::Colour (0xff0c0c0c));
+            g.setFont (font (10.0f, true));
+            if (role == Role::sampler && samplerSettings.slices > 1)
+            {
+                const int slices = samplerSettings.slices;
+                g.drawText ("S" + juce::String (((st.note - 60) % slices + slices) % slices + 1), r.toNearestInt(), juce::Justification::centred);
+            }
+            else if (pitched)
+                g.drawText (noteName (st.note), r.toNearestInt(), juce::Justification::centred);
+            if (st.hasSlide())
+                g.drawText ("~", r.toNearestInt().reduced (4, 0), juce::Justification::centredRight);
+            if (st.hasLocks())
+            {
+                g.setColour (pink);
+                g.fillEllipse (r.getRight() - 8.0f, r.getY() + 4.0f, 4.0f, 4.0f);
+            }
+            if (st.hasAccent())
+            {
+                g.setColour (juce::Colours::white);
+                g.fillRect (r.getX() + 5.0f, r.getBottom() - 3.0f, r.getWidth() - 10.0f, 1.5f);
+            }
+        }
+        paintMoveGhost (g, c);
+    }
+
+    g.setColour (dim);
+    g.setFont (font (10.5f));
+    g.drawFittedText ("Click or drag: set steps  -  drag a set step: move it  -  right-click or right-drag: clear  -  shift-click: edit it in STEP  -  "
+                      "alt-click: its menu  -  the wheel: pages  -  click a name: select its channel",
+                      36, 745, 1128, 15, juce::Justification::centred, 1, 0.8f);
 }
 
 void RhythmicAcidPanel::paintMiddle (juce::Graphics& g)
@@ -4765,11 +5223,14 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
         }
     }
 
-    // Sequencer
+    // Sequencer: the selected channel's steps, or (ALL TRACKS) every channel's as rows.
+    if (allTracks)
+        paintAllTracks (g);
+    else
     {
         const auto colour = colourOf (channel);
         const auto& track = pattern.tracks[(size_t) channel];
-        drawPanel (g, { 20, 342, 1160, 160 }, juce::String ("SEQUENCER  -  ") + nameOf (channel) + "  -  " + patternName (editing), colour);
+        drawPanel (g, sequencerArea (false), juce::String ("SEQUENCER  -  ") + nameOf (channel) + "  -  " + patternName (editing), colour);
 
         const int playStep = editing == processor.getPlayingPattern() && transport.clockRunning ? processor.getTrackStep (channel) : -1;
         label (g, "PAGE", 664, 349, 40);
@@ -4851,16 +5312,22 @@ void RhythmicAcidPanel::paint (juce::Graphics& g)
                 g.fillRect (r.getX() + 6.0f, r.getBottom() - 4.0f, r.getWidth() - 12.0f, 2.0f);
             }
         }
+        paintMoveGhost (g, channel);
 
         g.setColour (dim);
         g.setFont (font (11.0f));
         g.drawText ("LENGTH " + juce::String (track.length) + "   SPEED " + speedName (track.speed) + "   SWING " + juce::String ((int) pattern.swing)
                         + "%   (change them in TRACK)",
                     36, 462, 520, 24, juce::Justification::centredLeft);
-        g.drawText ("Click a step to set or clear it, shift-click to edit it in STEP.", 560, 462, 604, 24, juce::Justification::centredRight);
+        g.setFont (font (10.5f));
+        g.drawFittedText ("Click or drag: set steps  -  drag a set step: move it  -  right-click or right-drag: clear\n"
+                          "shift-click: edit it in STEP  -  alt-click: its menu  -  the wheel: pages",
+                          560, 458, 604, 34, juce::Justification::centredRight, 2, 0.85f);
     }
+    label (g, "SHIFT", 560, 349, 44);
 
-    paintMiddle (g);
+    if (! allTracks)
+        paintMiddle (g);
 
     if (bottomTab == 0)
         paintSampler (g);

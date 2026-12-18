@@ -114,6 +114,30 @@ routing, automation and patterns:
   buffer size; a step with 50% probability makes the same choice every time
   the song plays.
 
+### Editing the steps with the mouse
+
+| Gesture | What it does |
+| --- | --- |
+| **Click** an empty step | Sets it (with the track's last note) |
+| **Drag** from an empty step | Sets every step you pass over |
+| **Click** a set step | Clears it |
+| **Drag** a set step | Moves it, with its note, velocity, locks and all (a dashed frame shows where it lands) |
+| **Right-click**, or **right-drag** | Clears the step, or every step you pass over |
+| **Shift-click** | Edits the step in **STEP** |
+| **Alt-click** (Option on a Mac) | The step's menu (edit it, give it a computer key) |
+| The **mouse wheel** or a trackpad swipe over the steps | Turns the pages (1-8) |
+| **SHIFT <** and **>** | Moves the whole track one step earlier or later; the step that falls off one end comes back at the other |
+| **ALL TRACKS** | Shows every channel's steps as rows, one under the other, in place of the SOUND / STEP / TRACK page; click again for one channel |
+
+In **ALL TRACKS** each row is a channel in its colour, with its name and its
+light on the left (dimmed when muted), the notes on the steps of pitched
+channels and the playhead running down every row. All the gestures work on
+every row; the row you work on becomes the selected channel, and a click on
+a name selects that channel. The page buttons, the wheel and SHIFT work as
+in the single view.
+
+<p align="center"><img src="../assets/rhythmic-acid-all-tracks.png" width="100%" alt="Rhythmic Acid's sequencer in ALL TRACKS: twelve rows, one per channel, each with its name and colour on the left and its sixteen steps, the acid lines' notes written on their steps and the playhead's column outlined in green"></p>
+
 ## The machines
 
 Every channel plays one of these machines (its instrument). They are
@@ -358,10 +382,10 @@ strip for playing. Only one page and one strip show at a time.
 | Part | What it does |
 | --- | --- |
 | **Transport** | **PLAY** runs the own clock (the standalone app, or with the DAW stopped), **REC** records what you play into the playing pattern (with nothing running, it starts the clock too), **LOOP** records a loop, plays it, stops it (it shows what a click does next: *STOP LOOP*, *PLAY LOOP*; see [Looping](#looping)). By the title: who keeps time (*HOST PLAYS*, *OWN CLOCK*, *MIDI CLOCK*, *STOPPED*). Below: the **LED screen** (see [The LED screen](#the-led-screen)). |
-| **Screen** | Everything at a glance: the playing pattern (and the next one), the tempo, bar and beat; a bar for each channel that jumps when it plays (hollow: muted); what runs (PLAY, REC, the loop, a repeat, FILL, the song, funny mode); how early or late your last notes were, in ms; the sidechain input's level and whether the keys reach the panel; the loop's progress. What you just did (REC ON, UNDO ...) shows on it for a moment. |
+| **Screen** | Everything at a glance: the playing pattern (and the next one), the tempo (drag it up or down to change the own clock's tempo, shift for fine steps, or double-click it to type it; in a DAW the DAW's tempo is used, so change it there), bar and beat; a bar for each channel that jumps when it plays (hollow: muted); what runs (PLAY, REC, the loop, a repeat, FILL, the song, funny mode); how early or late your last notes were, in ms; the sidechain input's level and whether the keys reach the panel; the loop's progress. What you just did (REC ON, UNDO ...) shows on it for a moment. |
 | **Patterns** | 16 buttons: the playing one is lit, the next one blinks until the bar ends, the one you edit has a white frame. |
 | **Channels** | Twelve tiles, named by their instrument: a light when the channel plays, solo (**S**) and mute (**M**); *OWN* when it plays on its own output. Click a channel to edit it (or press **1-9**, **0**); its arrow (or a right-click) changes its instrument, **+ ADD** puts one on an empty channel. |
-| **Sequencer** | 16 steps and pages 1-8 for longer tracks. Click a step to set or clear it, shift-click to edit it in **STEP**. **RANDOM** writes a new line or rhythm, **CLEAR** empties the track. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
+| **Sequencer** | 16 steps and pages 1-8 for longer tracks (the wheel turns them). Click or drag to set steps, drag a set step to move it, right-click or right-drag to clear, shift-click to edit one in **STEP** (see [Editing the steps with the mouse](#editing-the-steps-with-the-mouse)). **ALL TRACKS** shows every channel's steps as rows, **SHIFT < >** moves the track a step earlier or later, **RANDOM** writes a new line or rhythm, **CLEAR** empties the track. Notes show on the steps of pitched channels; a pink dot means parameter locks, a white bar an accent, `~` a slide. |
 | **SOUND** | The selected channel's sound in four pages of knobs: **SYNTH** (tune, decay, attack, its two own settings, accent, glide, the model), **FILTER** (cutoff, resonance, type, envelope, drive, level, pan), **LFO** (two LFOs) and **FX** (delay and reverb sends, duck, the insert effect, and **OWN OUTPUT**). Double-click a knob to reset it. |
 | **STEP** | The selected step: trig, accent, slide, condition, note, velocity, length, probability, micro timing, retrigs and their rate, and four **PARAMETER LOCKS** (choose a setting, then its value for this step). |
 | **TRACK** | The track's **LENGTH**, **SPEED** and the pattern's **SWING**, **EVERY TRACK** **16**, **32** or **64** (every channel's track at that length at once; new steps repeat what is there, and the pattern then changes every 2 or 4 bars), and **EUCLID** (pulses, steps, rotation). |
@@ -497,8 +521,8 @@ bar, **.** the last bar (on a US keyboard **,** and **.** / **/**).
   **FILL** are held while the key is down, a menu steps to its next choice,
   and a knob goes to the top while the key is down and comes back when you
   let go (an FX throw, a filter sweep, the crossfader). Right-click a
-  pattern button to give it a key, or a step to set or clear it with a key
-  (on the page shown, of the channel selected). The screen asks for the
+  pattern button to give it a key, or alt-click (Option-click) a step to
+  set or clear it with a key (on the page shown, of the channel selected). The screen asks for the
   key; **Esc** cancels. The keys are part of the key map and the project.
 - **Projects:** **SAVE** writes everything (patterns, sounds, mix, the
   sample, the key map, MIDI mappings) into one `.rhythmicacid` file, and
@@ -795,6 +819,13 @@ or **All Sound Off** from the DAW or a controller ends every note at once.
     follow on the next beat. Switch on **BUILD**, play steadily for a few
     bars, then harder (a bar of build-up, then RAVE and SCI-FI come in),
     then softly (it calms down).
+18. **Steps.** Drag across empty steps, drag a set step to another place,
+    right-drag over a few to clear them, turn the pages with the wheel (or a
+    two-finger swipe), and shift the track with **SHIFT < >**. Click **ALL
+    TRACKS** and do the same on other rows while the pattern plays. In the
+    standalone app drag the tempo on the screen up and down and double-click
+    it to type one; in the DAW, the screen should ask you to change the
+    DAW's tempo instead.
 
 | DAW | A track for one output | Sidechain | MIDI out |
 | --- | --- | --- | --- |

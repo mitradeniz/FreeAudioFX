@@ -34,6 +34,10 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     bool keyPressed (const juce::KeyPress&) override;
     bool keyStateChanged (bool isKeyDown) override;
     void focusGained (FocusChangeType) override { repaint(); }
@@ -64,6 +68,15 @@ public:
     int getSelectedStep() const noexcept    { return selectedStep; }
     /** Clicks a step button of the current page (0-15), as the mouse would. */
     void clickStep (int button, bool selectOnly = false);
+    /** The sequencer showing every channel's track, one under the other (ALL TRACKS), or the selected one's. */
+    void showAllTracks (bool all);
+    bool isShowingAllTracks() const noexcept { return allTracks; }
+    /** A mouse gesture on the steps of the page shown, as the mouse would make it: press on one, drag over the
+        others to another, let go (with the right button: clearing). In ALL TRACKS, on that channel's row. */
+    void dragOverSteps (int channel, int fromButton, int toButton, bool rightButton);
+    /** Moves the selected channel's track one step later (+1) or earlier (-1), round its length. */
+    void shiftTrack (int direction);
+    int getPage() const noexcept { return page; }
     void selectChannel (int index);
     /** Loads a sample as dropping the file on the panel would; the message is what the panel shows. */
     bool loadSample (const juce::File&);
@@ -154,6 +167,7 @@ private:
     void editStep (const std::function<void (groovebox::Step&)>&);
     void editTrack (const std::function<void (groovebox::Track&)>&);
     int lastNoteOfTrack() const;
+    int lastNoteOfTrack (int channel, int around) const;
     void attachSound();
     juce::String valueText (int param, double normalised) const;
     void refreshSampler();
@@ -185,7 +199,6 @@ private:
     std::vector<Badge> badges() const;
     void showControlMenu (juce::Component&, const juce::String& parameterId);
     juce::String parameterOf (juce::Component*) const;
-    void mouseUp (const juce::MouseEvent&) override;
 
     juce::Rectangle<int> tileBounds (int channel) const;
     juce::Rectangle<int> instrumentArrowBounds (int channel) const;   // a tile's arrow: its instrument menu
@@ -194,6 +207,22 @@ private:
     juce::Rectangle<int> patternBounds (int index) const;
     juce::Rectangle<int> stepBounds (int button) const;
     juce::Rectangle<int> pageBounds (int page) const;
+    // ALL TRACKS: a channel's row of steps and its name
+    static juce::Rectangle<int> rowStepBounds (int channel, int button) { return { 132 + juce::roundToInt (button * 65.5), 374 + channel * 31, 62, 28 }; }
+    static juce::Rectangle<int> rowNameBounds (int channel)            { return { 32, 374 + channel * 31, 94, 28 }; }
+    static juce::Rectangle<int> sequencerArea (bool all)               { return { 20, 342, 1160, all ? 420 : 160 }; }
+    static juce::Rectangle<int> bpmBounds()                            { return { 451, 77, 120, 46 }; }   // the tempo on the screen
+    std::pair<int, int> stepAt (juce::Point<int>) const;   // (channel, button) under the mouse, or (-1, -1)
+    bool stepIsOn (int channel, int index) const;
+    void pressStep (int channel, int button, const juce::ModifierKeys&);
+    void dragStep (juce::Point<int>);
+    void releaseStep();
+    void setStepOn (int channel, int index, bool on);
+    void moveStep (int channel, int from, int to);
+    void showStepMenu (int button);
+    void paintAllTracks (juce::Graphics&);
+    void paintMoveGhost (juce::Graphics&, int channel);
+    void editTempo();
     juce::Rectangle<int> knobBounds (int slot) const;
 
     RhythmicAcidProcessor& processor;
@@ -228,6 +257,19 @@ private:
     KeyAction keyLearnAction;
     juce::String keyLearnWhat;
     bool learningKey = false;
+
+    // The sequencer's gestures: painting, clearing, moving a step; the pages turned by the wheel; the tempo dragged
+    struct StepGesture
+    {
+        enum Mode { none, paint, erase, pressedOn, move };
+        Mode mode = none;
+        int channel = -1, origin = -1, target = -1;
+    };
+    StepGesture stepGesture;
+    bool allTracks = false, draggingTempo = false;
+    float wheelTurned = 0.0f, tempoAtPress = 120.0f;
+    juce::TextButton allTracksButton { "ALL TRACKS" }, shiftLeftButton { "<" }, shiftRightButton { ">" };
+    std::unique_ptr<juce::TextEditor> tempoEditor;
 
     // The suns of Ra in the top corners
     std::array<Sun, 2> suns;

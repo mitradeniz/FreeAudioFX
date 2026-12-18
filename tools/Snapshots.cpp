@@ -283,6 +283,11 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
     view->showBottom (2);
     save ("rhythmic-acid-instruments.png");
 
+    // The sequencer with every channel's steps as rows.
+    view->getPanel().showAllTracks (true);
+    save ("rhythmic-acid-all-tracks.png");
+    view->getPanel().showAllTracks (false);
+
     // The mixer, with the meters of a few blocks of music (the pattern playing again, not the loop).
     groovebox.getParameters().getParameter ("loop_replaces")->setValueNotifyingHost (0.0f);
     groovebox.getParameters().getParameter ("loop_level")->setValueNotifyingHost (0.0f);

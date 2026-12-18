@@ -407,6 +407,22 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   engine plays as an accented note and recording writes as an accented step.
   Model, chord-type and waveform buttons set the channel's parameters.
   `noteFor()` starts the bass at 36, the acid line at 48, others at 60.
+- **Step gestures:** `stepAt()` finds the step (and in ALL TRACKS the row)
+  under the mouse; `pressStep()` starts a `StepGesture` (paint on an empty
+  step, erase with the right button, `pressedOn` on a set step), `dragStep()`
+  paints or erases what it passes (any row in ALL TRACKS, the pressed one's
+  row otherwise) or turns `pressedOn` into a move, and `releaseStep()`
+  clears a step that was only clicked or copies the moved `Step` whole and
+  blanks the old one. Every change goes through `processor.editPattern()`
+  like the other edits. `shiftTrack()` rotates the steps inside the track's
+  length. ALL TRACKS (`allTracks`) paints the rows over the middle page
+  (`paintAllTracks`, `rowStepBounds`) and hides the middle page's
+  components in `showMiddle()`. `dragOverSteps()` replays a gesture for the
+  tests.
+- **The tempo on the screen** (`bpmBounds()`): a drag sets the `tempo`
+  parameter (half a BPM a pixel, a tenth with shift), a double-click opens a
+  `TextEditor` over it; while a DAW or an outside MIDI clock leads, it only
+  says so on the screen.
 - **The compact layout:** on iOS and Android (`compactAllowed`) the editor
   fills the screen; when the whole panel would show at less than 0.72 of
   its size (a phone) it scales the panel to the width left of a rail of

@@ -1409,6 +1409,136 @@ void testEditor()
     rig.run (0.1);
     check (rig.finite, "and closes again while audio runs");
 }
+/** A mouse event on the panel, as the mouse makes it. */
+juce::MouseEvent mouseOn (juce::Component& c, juce::Point<int> at, juce::Point<int> downAt, juce::ModifierKeys mods = {})
+{
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(), at.toFloat(), mods, juce::MouseInputSource::defaultPressure,
+             juce::MouseInputSource::defaultOrientation, juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
+             juce::MouseInputSource::defaultTiltY, &c, &c, now, downAt.toFloat(), now, 1, at != downAt };
+}
+
+void testSequencer()
+{
+    section ("Rhythmic Acid plugin: sequencer gestures");
+
+    RhythmicAcidProcessor p;
+    Rig rig (p);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditorAndMakeActive());
+    auto* view = dynamic_cast<oap::ui::RhythmicAcidEditor*> (editor.get());
+    check (view != nullptr, "the editor opens");
+    if (view == nullptr)
+        return;
+    auto& panel = view->getPanel();
+    rig.run (0.1);
+    view->refresh();
+
+    // Two channels with an instrument, their first page empty.
+    int first = -1, second = -1;
+    for (int c = 0; c < oap::groovebox::maxChannels; ++c)
+        if (p.getInstruments()[(size_t) c] != oap::groovebox::Role::reserved)
+        {
+            if (first < 0)
+                first = c;
+            else if (second < 0)
+                second = c;
+        }
+    check (first >= 0 && second > first, "two channels have an instrument");
+    if (first < 0 || second <= first)
+        return;
+    p.editPattern (p.getSelectedPattern(), [first, second] (oap::groovebox::Pattern& pt)
+    {
+        for (int c : { first, second })
+        {
+            auto& t = pt.tracks[(size_t) c];
+            t.clear();
+            t.length = 16;
+        }
+    });
+    view->refresh();
+    view->selectChannel (first);
+
+    const auto track = [&p] (int c) { oap::groovebox::Pattern pt; p.copyPattern (p.getSelectedPattern(), pt); return pt.tracks[(size_t) c]; };
+    const auto on = [&track] (int c, std::initializer_list<int> steps)
+    {
+        const auto t = track (c);
+        int count = 0;
+        for (int i = 0; i < 16; ++i)
+            count += t.steps[(size_t) i].hasTrig() ? 1 : 0;
+        for (int i : steps)
+            if (! t.steps[(size_t) i].hasTrig())
+                return false;
+        return count == (int) steps.size();
+    };
+
+    panel.dragOverSteps (first, 2, 5, false);
+    check (on (first, { 2, 3, 4, 5 }), "dragging over empty steps sets each of them");
+    panel.dragOverSteps (first, 3, 4, true);
+    check (on (first, { 2, 5 }), "dragging with the right button clears what it passes");
+
+    p.editPattern (p.getSelectedPattern(), [first] (oap::groovebox::Pattern& pt) { pt.tracks[(size_t) first].steps[5].note = 50; });
+    view->refresh();
+    panel.dragOverSteps (first, 5, 8, false);
+    check (on (first, { 2, 8 }) && track (first).steps[8].note == 50, "dragging a set step moves it, its note and all");
+    panel.dragOverSteps (first, 8, 8, false);
+    check (on (first, { 2 }), "clicking a set step clears it");
+
+    panel.shiftTrack (1);
+    check (on (first, { 3 }), "the track shifts a step later");
+    for (int i = 0; i < 4; ++i)
+        panel.shiftTrack (-1);
+    check (on (first, { 15 }), "and earlier, the first step coming round to the end");
+
+    // ALL TRACKS: every channel as a row, the middle panel hidden; a row's gesture edits that channel.
+    const auto middleTabShown = [&panel]
+    {
+        for (auto* child : panel.getChildren())
+            if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "SOUND")
+                return b->isVisible();
+        return false;
+    };
+    check (middleTabShown(), "one channel's view shows SOUND, STEP and TRACK");
+    const auto one = panel.createComponentSnapshot ({ 20, 520, 1160, 220 }, true, 1.0f);
+    panel.showAllTracks (true);
+    check (panel.isShowingAllTracks() && ! middleTabShown(), "ALL TRACKS takes their place");
+    panel.dragOverSteps (second, 0, 3, false);
+    check (on (second, { 0, 1, 2, 3 }) && panel.getSelectedChannel() == second && on (first, { 15 }),
+           "a drag on another row sets that channel's steps and selects it");
+    const auto all = panel.createComponentSnapshot ({ 20, 520, 1160, 220 }, true, 1.0f);
+    int changed = 0;
+    for (int y = 0; y < all.getHeight(); y += 2)
+        for (int x = 0; x < all.getWidth(); x += 2)
+            changed += all.getPixelAt (x, y) != one.getPixelAt (x, y) ? 1 : 0;
+    check (changed > 5000, "and draws the rows over the middle panel");
+    panel.showAllTracks (false);
+    check (! panel.isShowingAllTracks() && middleTabShown(), "and goes back to one channel");
+
+    // The wheel over the sequencer turns its pages.
+    const juce::Point<int> overSteps (600, 410);
+    panel.mouseWheelMove (mouseOn (panel, overSteps, overSteps), juce::MouseWheelDetails { 0.0f, -0.3f, false, false, false });
+    check (panel.getPage() == 1, "the wheel turns to the next page");
+    panel.mouseWheelMove (mouseOn (panel, overSteps, overSteps), juce::MouseWheelDetails { 0.0f, 0.3f, false, false, false });
+    check (panel.getPage() == 0, "and back");
+
+    // The tempo on the screen: a DAW sets its own; else drag it.
+    auto* tempo = p.getParameters().getRawParameterValue ("tempo");
+    const float before = tempo->load();
+    const juce::Point<int> bpm (511, 100), up (511, 80);
+    panel.mouseDown (mouseOn (panel, bpm, bpm));
+    panel.mouseDrag (mouseOn (panel, up, bpm));
+    panel.mouseUp (mouseOn (panel, up, bpm));
+    check (std::abs (tempo->load() - before) < 0.01f, "dragging the tempo leaves a DAW's alone");
+    rig.head.hasTempo = false;
+    rig.run (0.1);
+    view->refresh();
+    panel.mouseDown (mouseOn (panel, bpm, bpm));
+    panel.mouseDrag (mouseOn (panel, up, bpm));
+    panel.mouseUp (mouseOn (panel, up, bpm));
+    check (std::abs (tempo->load() - (before + 10.0f)) < 0.2f, "and changes the own clock's: up is faster");
+
+    p.editorBeingDeleted (editor.get());
+    editor.reset();
+}
 } // namespace
 
 //==============================================================================
@@ -1432,4 +1562,5 @@ void runRhythmicAcidPluginTests()
     testInstruments();
     testSession();
     testEditor();
+    testSequencer();
 }
