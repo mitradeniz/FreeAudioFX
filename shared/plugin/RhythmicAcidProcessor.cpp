@@ -926,10 +926,13 @@ groovebox::Timing RhythmicAcidProcessor::readTiming() noexcept
 void RhythmicAcidProcessor::collectNotes (const juce::MidiBuffer& midi, int numSamples) noexcept
 {
     numNotes = 0;
-    const auto add = [this] (int offset, int number, float velocity, bool on, int channel = -1)
+    const auto add = [this] (int offset, int number, float velocity, bool on, int channel = -1, bool accent = false)
     {
         if (numNotes < (int) notes.size())
-            notes[(size_t) numNotes++] = { offset, number, velocity, on, channel };
+        {
+            notes[(size_t) numNotes] = { offset, number, velocity, on, channel };
+            notes[(size_t) numNotes++].accent = accent;
+        }
     };
 
     // The computer keyboard plays at the start of the block.
@@ -938,7 +941,7 @@ void RhythmicAcidProcessor::collectNotes (const juce::MidiBuffer& midi, int numS
     for (int i = 0; i < size1 + size2; ++i)
     {
         const auto& k = keyNotes[(size_t) (i < size1 ? start1 + i : start2 + i - size1)];
-        add (0, k.note, k.velocity, k.on, k.channel);
+        add (0, k.note, k.velocity, k.on, k.channel, k.accent);
     }
     keyFifo.finishedRead (size1 + size2);
 
@@ -1361,14 +1364,14 @@ RhythmicAcidProcessor::MidiMonitor RhythmicAcidProcessor::getMidiMonitor() const
     return { lastNote.load(), lastVelocity.load(), notesReceived.load(), notesSent.load() };
 }
 
-void RhythmicAcidProcessor::playKeyNote (int note, float velocity, bool on, int channel) noexcept
+void RhythmicAcidProcessor::playKeyNote (int note, float velocity, bool on, int channel, bool accent) noexcept
 {
     int start1 = 0, size1 = 0, start2 = 0, size2 = 0;
     keyFifo.prepareToWrite (1, start1, size1, start2, size2);
     if (size1 > 0)
-        keyNotes[(size_t) start1] = { note, velocity, on, channel };
+        keyNotes[(size_t) start1] = { note, velocity, on, channel, accent };
     else if (size2 > 0)
-        keyNotes[(size_t) start2] = { note, velocity, on, channel };
+        keyNotes[(size_t) start2] = { note, velocity, on, channel, accent };
     keyFifo.finishedWrite (size1 + size2);
 }
 
@@ -1420,6 +1423,7 @@ void RhythmicAcidProcessor::collectRecordedSteps()
                 step.note = r.note;
                 step.velocity = r.velocity;
                 step.micro = r.micro;
+                step.setFlag (groovebox::Step::accentFlag, r.accent);
             }
             else if (step.hasTrig())
             {

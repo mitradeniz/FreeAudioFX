@@ -635,7 +635,7 @@ void Engine::render (const Settings& settings, const Outputs& out, int start, in
 }
 
 //==============================================================================
-void Engine::recordNoteOn (const Settings& settings, const Bank* bank, int c, int number, int pitch, float velocity, double atBeat) noexcept
+void Engine::recordNoteOn (const Settings& settings, const Bank* bank, int c, int number, int pitch, float velocity, double atBeat, bool accent) noexcept
 {
     if (! settings.record || bank == nullptr)
         return;
@@ -657,6 +657,7 @@ void Engine::recordNoteOn (const Settings& settings, const Bank* bank, int c, in
     r.note = (std::uint8_t) std::clamp (pitch, 0, 127);
     r.velocity = (std::uint8_t) std::clamp ((int) std::lround (velocity * 127.0f), 1, 127);
     r.micro = (std::int8_t) placed.micro;
+    r.accent = accent;
     recordQueue.push (r);
 
     // Remember it until the key comes up, for the note's length.
@@ -1001,7 +1002,7 @@ bool Engine::helpTiming (const Settings& settings, const Bank* bank, const Note&
     // Recorded where it was played (the quantizer learns from that), heard on its step.
     const bool lockable = isLine (roles[(size_t) c]);
     const int pitch = settings.scaleLock && lockable ? snapToScale (target.pitch, settings.scaleRoot, settings.scale) : target.pitch;
-    recordNoteOn (settings, bank, c, key, pitch, n.velocity, beatAt (offset));
+    recordNoteOn (settings, bank, c, key, pitch, n.velocity, beatAt (offset), n.accent);
     moved = (float) waitBeats;
     timingHelped.fetch_add (1, std::memory_order_relaxed);
     later (beatAt (offset) + waitBeats, true);
@@ -1363,6 +1364,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
                     NoteStart note;
                     note.note = pitch;
                     note.velocity = n.velocity;
+                    note.accent = n.accent;
                     note.legato = heldLive[(size_t) c] > 0;   // overlapping keys glide, as on a mono synth
                     ++heldLive[(size_t) c];
                     startNote (settings, c, note, beatAt (offset));
@@ -1373,7 +1375,7 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
                             cvChanges[(size_t) numCvChanges++] = { offset, (float) (pitch - 60) / 12.0f * settings.cvPerOctave, true, ! isPitched (roles[(size_t) c]) };
                     }
                     if (c == target.channel && running && ! n.fromFunny)
-                        recordNoteOn (settings, bank, c, key, pitch, n.velocity, beatAt (offset));
+                        recordNoteOn (settings, bank, c, key, pitch, n.velocity, beatAt (offset), n.accent);
                 }
                 else
                 {

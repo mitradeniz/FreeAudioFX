@@ -270,7 +270,7 @@ public:
 
     /** Plays a note from the computer keyboard or the panel's keyboard; it reaches
         the audio thread with the next block. Channel -1: the key zones choose. */
-    void playKeyNote (int note, float velocity, bool on, int channel = -1) noexcept;
+    void playKeyNote (int note, float velocity, bool on, int channel = -1, bool accent = false) noexcept;
 
     //==============================================================================
     // Playing live (message thread)
@@ -361,6 +361,7 @@ private:
         float velocity = 0.8f;
         bool on = true;
         int channel = -1;
+        bool accent = false;
     };
 
     struct MidiBinding

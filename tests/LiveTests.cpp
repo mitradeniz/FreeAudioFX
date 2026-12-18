@@ -152,6 +152,19 @@ void testRecording()
                "step 9 of an 8-step bass track is its step 1; quantized fully by default");
         check (rig.engine.getLearnedHits() == 1 && std::abs (rig.engine.getLearnedOffset() - 0.05) < 1.0e-6, "the quantizer reports what it learned");
     }
+
+    // A note played with ACCENT is recorded as an accented step (the acid line's play surface).
+    {
+        LiveRig rig;
+        auto accented = key (24600, 64, true, 4);
+        accented.accent = true;
+        rig.run (48000, { key (12600, 62, true, 4), key (15000, 62, false, 4), accented, key (27000, 64, false, 4) });
+        bool plain = false, marked = false;
+        for (const auto& r : rig.recorded)
+            if (r.kind == RecordedStep::started)
+                (r.note == 62 ? plain : marked) = r.note == 62 ? ! r.accent : r.accent;
+        check (plain && marked, "an accented note is recorded with its accent, a plain one without");
+    }
 }
 
 void testTimingHelp()

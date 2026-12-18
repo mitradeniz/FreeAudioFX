@@ -167,6 +167,7 @@ struct Note
     bool on = true;
     int channel = -1;          // -1: the key zones choose; else this channel plays it at `number`
     bool fromFunny = false;    // played by funny mode, or let wait by the timing help (never recorded)
+    bool accent = false;       // played with an accent (the ACCENT of the acid line's play surface)
 };
 
 /** A sound the engine started in the last block. */
@@ -374,7 +375,7 @@ private:
         int channel = -1, number = 0, pattern = 0, step = 0;
         double startBeat = 0.0, stepBeats = 0.25;
     };
-    void recordNoteOn (const Settings&, const Bank*, int channel, int number, int pitch, float velocity, double atBeat) noexcept;
+    void recordNoteOn (const Settings&, const Bank*, int channel, int number, int pitch, float velocity, double atBeat, bool accent = false) noexcept;
     void recordNoteOff (int channel, int number, double atBeat) noexcept;
     SyncQuantizer quantizer;
     RecordQueue recordQueue;

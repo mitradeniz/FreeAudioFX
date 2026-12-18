@@ -75,6 +75,7 @@ struct RecordedStep
     std::uint8_t note = 60, velocity = 100;
     std::int8_t micro = 0;
     std::uint8_t lengthTicks = 12; // for `held`: how long the key was held
+    bool accent = false;
 };
 
 /** A single-producer, single-consumer queue the audio thread fills and the message thread empties. */
