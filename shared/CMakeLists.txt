@@ -26,6 +26,7 @@ add_library(oap_fx STATIC
     looper/Rhythm.cpp
     groovebox/Channels.cpp
     groovebox/Pattern.cpp
+    groovebox/AcidBox.cpp
     groovebox/Styles.cpp
     groovebox/Sequencer.cpp
     groovebox/Machines.cpp

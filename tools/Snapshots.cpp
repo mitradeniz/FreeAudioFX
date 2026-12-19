@@ -331,6 +331,21 @@ void saveRhythmicAcid (const juce::File& dir, float scale)
             view->refresh();
     }
     save ("rhythmic-acid-audio.png");
+
+    // The ACID BOX on the first acid line, playing.
+    view->selectChannel (4);
+    view->getPanel().showView (5);
+    view->getPanel().clickAcidBox (1, 5);   // (the sixth step chosen)
+    for (int b = 0; b < 20; ++b)
+    {
+        buffer.clear();
+        juce::MidiBuffer midi;
+        groovebox.processBlock (buffer, midi);
+        head.beat += block / rate * bpm / 60.0;
+        if (b % 3 == 2)
+            view->refresh();
+    }
+    save ("rhythmic-acid-acid-box.png");
     view->getPanel().showView (0);
 
     // The session grid with a few patterns from the styles, a row playing and a clip of its own on channel 12;

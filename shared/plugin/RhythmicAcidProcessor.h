@@ -6,6 +6,7 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "groovebox/AcidBox.h"
 #include "groovebox/GrooveboxEngine.h"
 #include "groovebox/Styles.h"
 #include "groovebox/Visuals.h"
@@ -15,6 +16,7 @@
 #include <array>
 #include <atomic>
 #include <memory>
+#include <vector>
 
 namespace oap
 {
@@ -163,6 +165,31 @@ public:
     void launchClip (int channel, int pattern);
     /** Launches a row: the pattern is chosen and every channel follows it again. */
     void launchScene (int pattern);
+    /** A channel plays the pattern again (from the next pattern change), as the others do: the acid box's RUN. */
+    void followPattern (int channel);
+
+    //==============================================================================
+    // The acid box (message thread, unless said otherwise)
+
+    /** A channel's pattern transposed by semitones from the next bar line; KEY TRANSPOSE: its live notes do it. */
+    void setTranspose (int channel, int semitones) noexcept    { engine.setTranspose (channel, semitones); }
+    int getTranspose (int channel) const noexcept              { return engine.getTranspose (channel); }
+    int getTransposeNow (int channel) const noexcept           { return engine.getTransposeNow (channel); }
+    void setKeysTranspose (int channel, bool on) noexcept;
+    bool isKeysTranspose (int channel) const noexcept;
+    /** The chain: a channel plays these patterns' tracks in turn (each to its next pattern change). */
+    struct Chain
+    {
+        bool on = false;
+        int channel = -1;
+        std::vector<int> patterns;   // up to 8
+    };
+    void setChain (const Chain&);
+    Chain getChain() const;
+    /** Where the chain is (the entry playing), or -1 (any thread). */
+    int getChainPosition() const noexcept                      { return engine.getChainPosition(); }
+    /** The acid line generator's settings (saved with the project). */
+    groovebox::AcidLineSettings acidLineSettings;
     void stopAllClips();
     /** What the grid asked a channel to play: a pattern, clipFollow or clipStop. */
     int getClip (int channel) const noexcept;
@@ -440,6 +467,10 @@ private:
     std::atomic<float>* funnyBuild = nullptr;
     std::array<std::atomic<int>, numChannels> clipSources;            // the session grid's requests (message thread writes)
     std::array<std::atomic<std::uint32_t>, numChannels> clipSerials;
+    std::array<std::atomic<bool>, numChannels> keysTransposing {};
+    std::atomic<int> chainChannel { -1 }, chainLength { 0 };
+    std::array<std::atomic<int>, 8> chainPatterns {};
+    std::atomic<bool> chainOn { false };
     std::atomic<std::uint32_t> arrangeJumpWord { 0 };
     std::uint32_t arrangeJumps = 0;   // (message thread)
 

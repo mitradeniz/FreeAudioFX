@@ -53,6 +53,7 @@ struct ChannelSettings
     bool solo = false;                        // while any channel is soloed, the others are silent
     bool ownOutput = false;                   // false: main mix; true: the channel's own output (dry: no sends)
     Role role = Role::reserved;               // the instrument it plays (Settings starts each with roleOf)
+    bool keysTranspose = false;               // live notes on it transpose its pattern (see Engine::setTranspose) instead of playing
 
     ChannelSettings() { for (int p = 0; p < numParams; ++p) params[(std::size_t) p] = defaultValue (p); }
 };
@@ -112,6 +113,12 @@ struct Settings
     float crossfader = 0.0f;   // 0: scene A .. 1: scene B (only what differs between them moves)
     int sceneA = 0, sceneB = 1;
     PerformSettings perform;
+
+    // The acid box's chain: one channel plays these patterns' tracks in turn, each to its next pattern change
+    // (unless the channel was stopped in the session). length 0: no chain.
+    int chainChannel = -1;
+    int chainLength = 0;
+    std::array<std::int8_t, 8> chain {};
 
     // Outside gear
     int cvChannel = -1;        // the channel whose notes become pitch CV and gate on channel 12's output (-1: off)
@@ -254,6 +261,14 @@ public:
 
     /** A channel's highest level since the last call, after its fader, pan and ducking (linear; for meters). */
     float takeChannelPeak (int channel) noexcept;
+    /** A channel's pattern played this many semitones up or down, from the next bar line (at once while no
+        clock runs). Any thread. The transpose in use now, for the panel. */
+    void setTranspose (int channel, int semitones) noexcept;
+    int getTranspose (int channel) const noexcept;
+    int getTransposeNow (int channel) const noexcept;
+    /** Where the chain is (the entry playing), or -1. */
+    int getChainPosition() const noexcept { return chainShown.load (std::memory_order_relaxed); }
+
     /** The most the main mix's limiter took off since the last call (a gain: 1 = nothing). */
     float takeLimiterGain() noexcept { return limiterGain.exchange (1.0f, std::memory_order_relaxed); }
 
@@ -461,6 +476,19 @@ private:
     std::array<std::atomic<std::uint32_t>, maxChannels> triggerCounts;
     std::array<std::atomic<float>, maxChannels> channelPeaks;
     std::atomic<float> limiterGain { 1.0f };
+
+    // Transposing a channel's pattern (the acid box): asked for, waiting for its bar line, in use.
+    std::array<std::atomic<int>, maxChannels> transposeAsked {};
+    std::array<std::atomic<int>, maxChannels> transposeShown {};
+    std::array<int, maxChannels> transposeWanted {}, transposeNow {};
+    std::array<double, maxChannels> transposeFrom {};
+
+    // The chain: what the engine asks the chained channel to play.
+    ClipRequest chainRequest { clipStop, 0 };
+    int chainIndex = 0, chainSeenChannel = -1, chainSeenLength = 0;
+    std::array<std::int8_t, 8> chainSeen {};
+    std::uint32_t chainSerial = 0x80000000u;
+    std::atomic<int> chainShown { -1 };
     std::atomic<float> sidechainPeak { 0.0f };
     std::atomic<double> beat { 0.0 };
     std::atomic<bool> clockRunning { false }, ownClockRunning { false };

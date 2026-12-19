@@ -17,6 +17,7 @@ target_sources(oap_dsp_tests PRIVATE
     ExternalTests.cpp
     StylesTests.cpp
     VisualsTests.cpp
+    AcidBoxTests.cpp
     "${CMAKE_SOURCE_DIR}/shared/amps/AmpModels.cpp"
     "${CMAKE_SOURCE_DIR}/shared/amps/EffectAmpEngine.cpp"
     "${CMAKE_SOURCE_DIR}/plugins/DriveAmp/Source/DriveAmpEngine.cpp"

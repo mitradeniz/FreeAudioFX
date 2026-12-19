@@ -130,6 +130,15 @@ private:
     bool sourceOf (int channel, int& pattern, double& origin) const noexcept;
     void arrangeAt (const Bank&, double beat) noexcept;
     static bool differs (const Source& s, const ClipRequest& r) noexcept { return s.source != r.source || s.serial != r.serial; }
+
+public:
+    /** Whether a channel has taken this request (it plays it, or will from its start). */
+    bool hasTaken (int channel, const ClipRequest& r) const noexcept
+    {
+        return channel >= 0 && channel < maxChannels && ! differs (sources[(std::size_t) channel], r);
+    }
+
+private:
     void endNotes (std::int64_t toSample, Block&) noexcept;
     void endAllNotes (Block&) noexcept;
     void addOff (int channel, int note, double beat, std::uint32_t id) noexcept;

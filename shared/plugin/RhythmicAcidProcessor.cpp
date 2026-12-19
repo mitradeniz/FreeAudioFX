@@ -694,6 +694,43 @@ void RhythmicAcidProcessor::launchScene (int pattern)
     }
 }
 
+void RhythmicAcidProcessor::followPattern (int channel)
+{
+    channel = juce::jlimit (0, numChannels - 1, channel);
+    clipSerials[(size_t) channel].fetch_add (1u);
+    clipSources[(size_t) channel].store (groovebox::clipFollow);
+}
+
+void RhythmicAcidProcessor::setKeysTranspose (int channel, bool on) noexcept
+{
+    keysTransposing[(size_t) juce::jlimit (0, numChannels - 1, channel)].store (on);
+}
+
+bool RhythmicAcidProcessor::isKeysTranspose (int channel) const noexcept
+{
+    return keysTransposing[(size_t) juce::jlimit (0, numChannels - 1, channel)].load();
+}
+
+void RhythmicAcidProcessor::setChain (const Chain& chain)
+{
+    const int length = juce::jmin ((int) chain.patterns.size(), (int) chainPatterns.size());
+    for (int i = 0; i < length; ++i)
+        chainPatterns[(size_t) i].store (juce::jlimit (0, groovebox::numPatterns - 1, chain.patterns[(size_t) i]));
+    chainLength.store (length);
+    chainChannel.store (juce::jlimit (-1, numChannels - 1, chain.channel));
+    chainOn.store (chain.on);
+}
+
+RhythmicAcidProcessor::Chain RhythmicAcidProcessor::getChain() const
+{
+    Chain chain;
+    chain.on = chainOn.load();
+    chain.channel = chainChannel.load();
+    for (int i = 0; i < chainLength.load(); ++i)
+        chain.patterns.push_back (chainPatterns[(size_t) i].load());
+    return chain;
+}
+
 void RhythmicAcidProcessor::stopAllClips()
 {
     for (int c = 0; c < numChannels; ++c)
@@ -864,7 +901,14 @@ groovebox::Settings RhythmicAcidProcessor::readSettings() const noexcept
     s.arrangeMode = arrangeMode->load() > 0.5f;
     s.arrangeJump = arrangeJumpWord.load (std::memory_order_acquire);
     for (int c = 0; c < numChannels; ++c)
+    {
         s.clips[(size_t) c] = { clipSources[(size_t) c].load (std::memory_order_relaxed), clipSerials[(size_t) c].load (std::memory_order_relaxed) };
+        s.channels[(size_t) c].keysTranspose = keysTransposing[(size_t) c].load (std::memory_order_relaxed);
+    }
+    s.chainChannel = chainOn.load (std::memory_order_relaxed) ? chainChannel.load (std::memory_order_relaxed) : -1;
+    s.chainLength = chainLength.load (std::memory_order_relaxed);
+    for (size_t i = 0; i < s.chain.size(); ++i)
+        s.chain[i] = (std::int8_t) chainPatterns[i].load (std::memory_order_relaxed);
     s.crossfader = perform (2) / 100.0f;
     s.sceneA = juce::roundToInt (perform (3));
     s.sceneB = juce::roundToInt (perform (4));
@@ -1767,6 +1811,22 @@ void RhythmicAcidProcessor::getStateInformation (juce::MemoryBlock& destData)
     play->setAttribute ("uiScale", (double) uiScale);
     play->setAttribute ("style", currentStyle);
     play->setAttribute ("screen", screenMode.load());
+    {
+        // The acid box: its chain and its line generator.
+        auto* box = root.createNewChildElement ("AcidBox");
+        const auto chain = getChain();
+        juce::StringArray entries;
+        for (const int p : chain.patterns)
+            entries.add (juce::String (p));
+        box->setAttribute ("chainOn", chain.on);
+        box->setAttribute ("chainChannel", chain.channel);
+        box->setAttribute ("chain", entries.joinIntoString (","));
+        box->setAttribute ("density", (double) acidLineSettings.density);
+        box->setAttribute ("slides", (double) acidLineSettings.slides);
+        box->setAttribute ("accents", (double) acidLineSettings.accents);
+        box->setAttribute ("octaves", (double) acidLineSettings.octaves);
+        box->setAttribute ("steps", acidLineSettings.steps);
+    }
     auto* learned = root.createNewChildElement ("MidiMap");
     for (const auto& b : midiBindings)
     {
@@ -1843,6 +1903,25 @@ void RhythmicAcidProcessor::setStateInformation (const void* data, int sizeInByt
         uiScale = (float) play->getDoubleAttribute ("uiScale", uiScale);
         currentStyle = juce::jlimit (-1, groovebox::numStyles - 1, play->getIntAttribute ("style", -1));
         setScreenMode (play->getIntAttribute ("screen", 0));
+    }
+    {
+        Chain chain;
+        acidLineSettings = {};
+        if (const auto* box = xml->getChildByName ("AcidBox"))
+        {
+            chain.on = box->getBoolAttribute ("chainOn");
+            chain.channel = box->getIntAttribute ("chainChannel", -1);
+            for (const auto& entry : juce::StringArray::fromTokens (box->getStringAttribute ("chain"), ",", {}))
+                if (entry.isNotEmpty() && chain.patterns.size() < 8)
+                    chain.patterns.push_back (entry.getIntValue());
+            const auto unit = [box] (const char* name, float fallback) { return juce::jlimit (0.0f, 1.0f, (float) box->getDoubleAttribute (name, fallback)); };
+            acidLineSettings.density = unit ("density", acidLineSettings.density);
+            acidLineSettings.slides = unit ("slides", acidLineSettings.slides);
+            acidLineSettings.accents = unit ("accents", acidLineSettings.accents);
+            acidLineSettings.octaves = unit ("octaves", acidLineSettings.octaves);
+            acidLineSettings.steps = juce::jlimit (1, groovebox::maxSteps, box->getIntAttribute ("steps", 16));
+        }
+        setChain (chain);
     }
     midiBindings.clear();
     if (const auto* learned = xml->getChildByName ("MidiMap"))

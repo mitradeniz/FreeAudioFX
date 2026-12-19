@@ -34,13 +34,14 @@ FreeAudioFX/
 │   ├── groovebox/              # Rhythmic Acid's engine (plain C++17, no JUCE)
 │   │   ├── Channels.*          # channels, their sound parameters and units
 │   │   ├── Pattern.*           # banks, patterns, tracks, steps, locks; Euclid; saving
+│   │   ├── AcidBox.*           # the acid box: notes, ties and rests on a track; the acid line generator
 │   │   ├── Sequencer.*         # patterns + clock -> the notes of one block
 │   │   ├── Machines.*          # kick and bass (four models each), snare, hats, FM perc, acid, pad, sampler, rave, sci-fi, space
 │   │   ├── Sampler.*           # samples, slices, the default break, the clock-synced recorder
 │   │   ├── Mix.*               # delay/reverb send buses, kick ducking, tight lows, glue compressor, limiter, performance effects
 │   │   ├── Live.*              # scales, the sync quantizer, the live recorder's queue
 │   │   ├── Listen.*            # input analysis (level, onsets, YIN pitch, key) and tempo tracking
-│   │   ├── SynthDsp.h          # band-limited oscillators, ladder filter, envelopes, noise
+│   │   ├── SynthDsp.h          # band-limited oscillators, ladder filter, half-band oversampling, envelopes, noise
 │   │   ├── Styles.*            # styles: sounds, mixes, scales and starter patterns
 │   │   ├── Visuals.*           # the LED screen: the main mix measured for it (SoundFeed) and its scenes (LedScene)
 │   │   └── GrooveboxEngine.*   # clock, sequencer, key zones, channel strips, outputs, sidechain, recording, mix
@@ -419,6 +420,18 @@ Rhythmic Acid is built in phases (see its manual). The parts so far:
   (`paintAllTracks`, `rowStepBounds`) and hides the middle page's
   components in `showMiddle()`. `dragOverSteps()` replays a gesture for the
   tests.
+- **The acid box:** `groovebox/AcidBox.*` sees a track as notes, ties and rests (`gateOf`, `setGate`: a
+  tie is a step the note before still covers, made by lengthening that note; a note is
+  `acidGateTicks` long) and writes lines (`acidLine`, `AcidLineSettings`, around `acidBaseNote`
+  36). The engine transposes a channel's sequencer notes (`setTranspose`; taken on the next bar
+  line, at once without a clock; `ChannelSettings::keysTranspose` turns live notes on the
+  channel into transposes, C3 = 0) and runs the chain (`Settings::chainChannel/chainLength/chain`):
+  it asks the sequencer for each pattern in turn and asks for the next as soon as
+  `Sequencer::hasTaken()` says the last was taken, so each plays to its next pattern change;
+  a channel stopped in the session stays stopped. RUN is `followPattern()`, STOP
+  `launchClip (c, -1)`. `RhythmicAcidPanel::AcidBoxPage` (view 5) edits through
+  `editPattern()`; its hooks for the tests are `clickAcidBox()`, `pressAcidBoxKey()` and the like.
+  `AcidBoxTests.cpp` covers gates, lines, transpose and the chain.
 - **Quality** (`groovebox::Quality`, `Settings::quality`, `MachineControls::quality`, the
   `quality` parameter): ECO runs the acid ladder at the base rate, HIGH at twice it (the
   old sound, sample for sample), ULTRA runs the acid oscillator, drive and ladder at four

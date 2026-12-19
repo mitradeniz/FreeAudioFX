@@ -37,6 +37,7 @@ mode**).
 
 - [What is already fixed](#what-is-already-fixed)
 - [The sequencer](#the-sequencer)
+- [The acid box](#the-acid-box)
 - [The machines](#the-machines)
 - [Instruments on the channels](#instruments-on-the-channels)
 - [The channel strip](#the-channel-strip)
@@ -138,6 +139,43 @@ a name selects that channel. The page buttons, the wheel and SHIFT work as
 in the single view.
 
 <p align="center"><img src="../assets/rhythmic-acid-all-tracks.png" width="100%" alt="Rhythmic Acid's sequencer in ALL TRACKS: twelve rows, one per channel, each with its name and colour on the left and its sixteen steps, the acid lines' notes written on their steps and the playhead's column outlined in green"></p>
+
+## The acid box
+
+**ACID BOX** in the header opens the acid line the way the classic bassline
+boxes write it, on a silver plate of its own. It edits the acid channel's
+track in the pattern you edit (the same steps the sequencer shows), so what
+you write here plays in the groove, in time with the DAW or the own clock.
+
+<p align="center"><img src="../assets/rhythmic-acid-acid-box.png" width="100%" alt="Rhythmic Acid's ACID BOX: a silver plate with the ACID 1 and ACID 2 tabs, RUN/STOP and solo, eight knobs (tuning, cutoff, resonance, envelope, decay, accent, growl, volume), saw and square, the pattern, sixteen steps with their note, UP, DOWN, ACCENT, SLIDE and NOTE/TIE/REST, a keyboard with WRITE and TRANSPOSE, the acid line generator and the chain"></p>
+
+- **The steps.** Each of the 16 steps (pages for longer tracks) shows its
+  **NOTE**, **UP** and **DOWN** (an octave above or below C1-C2), **ACCENT**,
+  **SLIDE** and its **GATE**: *NOTE* (a new note, half a step long), *TIE*
+  (the note before goes on through it, without starting again) or *REST*.
+  Click a step to choose it, drag its note up or down (or turn the wheel),
+  click UP, DOWN, ACCENT and SLIDE, and click GATE to go NOTE, TIE, REST.
+  A right-click makes a rest.
+- **The keyboard.** *WRITE*: a key gives the chosen step its note (keeping
+  its accent and slide) and moves to the next step, so you play a line in
+  step by step; you hear each note. *TRANSPOSE*: a key moves the whole line
+  from the next bar (C plays it as written; OCTAVE for more). **KEY
+  TRANSPOSE** does the same with notes played on the channel (the PLAY strip,
+  the computer keyboard, MIDI; C3 = as written) instead of playing them.
+- **The sound.** TUNING, CUTOFF, RESO, ENV MOD, DECAY, ACCENT, GROWL (drive
+  into the filter) and VOLUME, and SAW or SQUARE: the channel's own knobs.
+- **RUN / STOP**, in time: STOP stops the line from the next pattern change
+  while the rest plays on; RUN brings it back from the next change (and
+  starts the own clock if nothing keeps time). **S** solos it.
+- **ACID LINE GENERATOR.** GENERATE writes a new line as long as the track,
+  in the SCALE LOCK's scale and root: **DENSITY** (how many steps play; the
+  rest tie or rest), **SLIDES**, **ACCENTS**, **OCTAVES**. UNDO takes it back.
+- **CHAIN.** Up to eight patterns (click a slot; a right-click ends the chain
+  there). With **CHAIN ON** the acid line plays their tracks in turn, each to
+  its next pattern change, then round again, while the other channels play
+  on. The chain and the generator's settings are saved with the project.
+- With two acid lines (ACID 1, ACID 2), the tabs choose which one the box
+  shows. Without one, the box offers to put an acid on a free channel.
 
 ## The machines
 
@@ -391,7 +429,7 @@ strip for playing. Only one page and one strip show at a time.
 | **STEP** | The selected step: trig, accent, slide, condition, note, velocity, length, probability, micro timing, retrigs and their rate, and four **PARAMETER LOCKS** (choose a setting, then its value for this step). |
 | **TRACK** | The track's **LENGTH**, **SPEED** and the pattern's **SWING**, **EVERY TRACK** **16**, **32** or **64** (every channel's track at that length at once; new steps repeat what is there, and the pattern then changes every 2 or 4 bars), and **EUCLID** (pulses, steps, rotation). |
 | **Strip** | **PLAY** (the instrument's own play surface, recording, timing help), **LOOP** (the looper, repeats), **PERFORM** (pad, stutter, tape stop, fill, scenes), **SONG**, **SAMPLER**, **MIX**, **FUNNY** and **EXT** (outside gear and the host checks). |
-| **Header** | The Eye of Ra and the name (the Eye is also printed faintly all over the case). **MIXER**, **SESSION** and **ARRANGE** (pages over the panel: see [The mixer page](#the-mixer-page) and [Session and arrangement](#session-and-arrangement)), **AUDIO** (quality, the output, the sound card and the CPU: see [Audio](#audio-quality-output-sound-card)), **STYLE** (see [Styles](#styles)), **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners Ra's sun disk burns: its flames flicker softly, it flares on the kick and burns red while recording. |
+| **Header** | The Eye of Ra and the name (the Eye is also printed faintly all over the case). **MIXER**, **SESSION** and **ARRANGE** (pages over the panel: see [The mixer page](#the-mixer-page) and [Session and arrangement](#session-and-arrangement)), **ACID BOX** (see [The acid box](#the-acid-box)), **AUDIO** (quality, the output, the sound card and the CPU: see [Audio](#audio-quality-output-sound-card)), **STYLE** (see [Styles](#styles)), **SAVE** and **OPEN** a project file, **KEY MAP** and **FULL MAP**. In the corners Ra's sun disk burns: its flames flicker softly, it flares on the kick and burns red while recording. |
 
 ## Audio: quality, output, sound card
 
@@ -897,6 +935,11 @@ or **All Sound Off** from the DAW or a controller ends every note at once.
     line and listen to the highs; set the ceiling to -1 dB and watch PEAK,
     HEADROOM and LIMITING; in the standalone app change the buffer and watch
     the latency and CPU. Check the app's icon in the Dock or the taskbar.
+20. **Acid box.** Open **ACID BOX** with the DAW playing: write a line with
+    WRITE and the keyboard, try UP, DOWN, ACCENT, SLIDE and TIE, press STOP
+    and RUN (both should land on the next pattern change), TRANSPOSE a few
+    keys, then KEY TRANSPOSE with your MIDI keyboard. GENERATE a few lines
+    (UNDO one), and chain A01, A02, A01, A03 with CHAIN ON.
 
 | DAW | A track for one output | Sidechain | MIDI out |
 | --- | --- | --- | --- |

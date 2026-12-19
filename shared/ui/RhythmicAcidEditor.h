@@ -60,7 +60,8 @@ public:
     /** Opens or closes the full key map page. */
     void showKeyPage (bool);
     /** The page over the panel: 0 none (the panel), 1 the MIXER (every channel's sends, pan, fader, meter, mute,
-        solo and output), 2 the SESSION grid (clips), 3 the ARRANGEment, 4 AUDIO (quality, output, sound card, CPU). */
+        solo and output), 2 the SESSION grid (clips), 3 the ARRANGEment, 4 AUDIO (quality, output, sound card, CPU),
+        5 the ACID BOX (the acid line as the classic bassline boxes write it). */
     void showView (int);
     int getView() const noexcept { return view; }
     void showMixer (bool show) { showView (show ? 1 : 0); }
@@ -96,6 +97,18 @@ public:
         and a finger pressing (or letting go of) the one with this name. */
     juce::StringArray getPlaySurfaceLabels() const;
     bool tapPlaySurface (const juce::String& label, bool down);
+    /** The ACID BOX (view 5): the channel it shows (-1: none plays the acid line); a click on a cell (row: 0 the
+        step, 1 NOTE, 2 UP, 3 DOWN, 4 ACCENT, 5 SLIDE, 6 GATE; button 0-15 of its page; the right button: a
+        rest); a key of its keyboard (0 = C .. 12 = C); RUN / STOP, GENERATE, UNDO; a slot of the chain (a
+        pattern, or below 0: the chain ends there); WRITE or TRANSPOSE with the keyboard. */
+    int getAcidBoxChannel() const;
+    void clickAcidBox (int row, int button, bool right = false);
+    void pressAcidBoxKey (int semitone, bool down);
+    void acidBoxRun();
+    void acidBoxGenerate();
+    void acidBoxUndo();
+    void setAcidBoxChainSlot (int slot, int chosen);
+    void setAcidBoxTransposing (bool);
     /** Why a channel cannot be heard ("LEVEL OFF", "MUTED", "NOT IN SOLO", "OUTSIDE ONLY"), or nothing. */
     juce::String silentReason (int channel) const;
 
@@ -149,6 +162,7 @@ private:
     class SessionPage;
     class ArrangePage;
     class AudioPage;
+    class AcidBoxPage;
     class XYPad;
     struct Badge
     {
@@ -333,7 +347,8 @@ private:
     std::unique_ptr<SessionPage> sessionPage;
     std::unique_ptr<ArrangePage> arrangePage;
     std::unique_ptr<AudioPage> audioPage;
-    juce::TextButton mixerButton { "MIXER" }, sessionButton { "SESSION" }, arrangeButton { "ARRANGE" }, audioButton { "AUDIO" };
+    std::unique_ptr<AcidBoxPage> acidBoxPage;
+    juce::TextButton mixerButton { "MIXER" }, sessionButton { "SESSION" }, arrangeButton { "ARRANGE" }, audioButton { "AUDIO" }, acidBoxButton { "ACID BOX" };
     int view = 0;
     juce::TextButton octaveDown { "OCT -" }, octaveUp { "OCT +" }, recordButton2 { "REC" }, scaleLockButton { "SCALE LOCK" },
                      keyMapButton { "KEY MAP" }, fullMapButton { "FULL MAP" }, saveButton { "SAVE" }, openButton { "OPEN" };

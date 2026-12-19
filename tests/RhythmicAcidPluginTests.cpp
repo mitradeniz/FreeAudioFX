@@ -1512,6 +1512,110 @@ void testAudioPage()
     editor.reset();
 }
 
+void testAcidBox()
+{
+    section ("Rhythmic Acid plugin: ACID BOX");
+
+    RhythmicAcidProcessor p;
+    Rig rig (p);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditorAndMakeActive());
+    auto* view = dynamic_cast<oap::ui::RhythmicAcidEditor*> (editor.get());
+    check (view != nullptr, "the editor opens");
+    if (view == nullptr)
+        return;
+    auto& panel = view->getPanel();
+    rig.run (0.1);
+    view->refresh();
+    view->selectChannel (0);   // (the kick: the box finds the acid line itself)
+    panel.showView (5);
+    const int acid = panel.getAcidBoxChannel();
+    check (panel.getView() == 5 && acid >= 0 && p.getInstruments()[(size_t) acid] == oap::groovebox::Role::acid && panel.getSelectedChannel() == acid,
+           "ACID BOX opens on the acid line and selects its channel");
+    if (acid < 0)
+        return;
+
+    const auto track = [&p, acid] { oap::groovebox::Pattern pt; p.copyPattern (p.getSelectedPattern(), pt); return pt.tracks[(size_t) acid]; };
+    using oap::groovebox::Gate;
+    using oap::groovebox::acidBaseNote;
+
+    // WRITE: choose a step, a key gives it its note, the next one is chosen.
+    panel.clickAcidBox (1, 3);
+    panel.pressAcidBoxKey (7, true);
+    panel.pressAcidBoxKey (7, false);
+    panel.pressAcidBoxKey (10, true);
+    panel.pressAcidBoxKey (10, false);
+    check (gateOf (track(), 3) == Gate::note && track().steps[3].note == acidBaseNote + 7 && track().steps[4].note == acidBaseNote + 10,
+           "WRITE: keys give the chosen step its note and move on");
+
+    panel.clickAcidBox (2, 3);
+    const int up = track().steps[3].note;
+    panel.clickAcidBox (2, 3);
+    panel.clickAcidBox (4, 3);
+    const bool accented = track().steps[3].hasAccent();
+    panel.clickAcidBox (5, 3);
+    check (up == acidBaseNote + 19 && track().steps[3].note == acidBaseNote + 7 && accented && track().steps[3].hasSlide(),
+           "UP lifts the note an octave (and back), ACCENT and SLIDE light up");
+
+    panel.clickAcidBox (6, 4);   // NOTE -> TIE
+    const auto tied = gateOf (track(), 4);
+    panel.clickAcidBox (6, 4);   // TIE -> REST
+    const auto rested = gateOf (track(), 4);
+    panel.clickAcidBox (6, 4);   // REST -> NOTE
+    check (tied == Gate::tie && rested == Gate::rest && gateOf (track(), 4) == Gate::note, "GATE goes NOTE, TIE, REST and back");
+    panel.clickAcidBox (1, 4, true);
+    check (gateOf (track(), 4) == Gate::rest, "a right-click makes a rest");
+
+    const auto before = track();
+    panel.acidBoxGenerate();
+    bool changed = false;
+    for (int i = 0; i < 16; ++i)
+        changed = changed || track().steps[(size_t) i] != before.steps[(size_t) i];
+    panel.acidBoxUndo();
+    bool restored = true;
+    for (int i = 0; i < oap::groovebox::maxSteps; ++i)
+        restored = restored && track().steps[(size_t) i] == before.steps[(size_t) i];
+    check (changed && restored, "GENERATE writes a new line, UNDO brings the old one back");
+
+    // RUN / STOP, TRANSPOSE, the chain.
+    panel.acidBoxRun();
+    const bool stopped = p.getClip (acid) == oap::groovebox::clipStop;
+    panel.acidBoxRun();
+    check (stopped && p.getClip (acid) == oap::groovebox::clipFollow, "STOP stops the line (on the next change), RUN brings it back");
+
+    panel.setAcidBoxTransposing (true);
+    panel.pressAcidBoxKey (3, true);
+    panel.pressAcidBoxKey (3, false);
+    check (p.getTranspose (acid) == 3, "TRANSPOSE: a key of the box moves the line");
+    p.setKeysTranspose (acid, true);
+    p.playKeyNote (55, 0.8f, true, acid);
+    p.playKeyNote (55, 0.0f, false, acid);
+    rig.run (0.1);
+    check (p.getTranspose (acid) == -5, "KEY TRANSPOSE: a played note moves it (C3 = as written)");
+    p.setKeysTranspose (acid, false);
+    p.setTranspose (acid, 0);
+
+    panel.setAcidBoxChainSlot (0, 1);
+    panel.setAcidBoxChainSlot (1, 2);
+    panel.setAcidBoxChainSlot (2, 0);
+    auto chain = p.getChain();
+    check (chain.channel == acid && chain.patterns == std::vector<int> { 1, 2, 0 }, "the chain's slots take patterns");
+    chain.on = true;
+    p.setChain (chain);
+    p.acidLineSettings.density = 0.4f;
+
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    RhythmicAcidProcessor q;
+    q.setStateInformation (state.getData(), (int) state.getSize());
+    const auto loaded = q.getChain();
+    check (loaded.on && loaded.channel == acid && loaded.patterns == chain.patterns && std::abs (q.acidLineSettings.density - 0.4f) < 1.0e-4f,
+           "the chain and the generator's settings are saved with the project");
+
+    panel.showView (0);
+    p.editorBeingDeleted (editor.get());
+    editor.reset();
+}
+
 /** A mouse event on the panel, as the mouse makes it. */
 juce::MouseEvent mouseOn (juce::Component& c, juce::Point<int> at, juce::Point<int> downAt, juce::ModifierKeys mods = {})
 {
@@ -1688,4 +1792,5 @@ void runRhythmicAcidPluginTests()
     testSequencer();
     testEveryInstrumentSounds();
     testAudioPage();
+    testAcidBox();
 }

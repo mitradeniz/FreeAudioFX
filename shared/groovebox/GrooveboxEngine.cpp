@@ -297,6 +297,22 @@ std::uint32_t Engine::getTriggerCount (int channel) const noexcept
     return channel >= 0 && channel < maxChannels ? triggerCounts[(size_t) channel].load (std::memory_order_relaxed) : 0u;
 }
 
+void Engine::setTranspose (int channel, int semitones) noexcept
+{
+    if (channel >= 0 && channel < maxChannels)
+        transposeAsked[(size_t) channel].store (std::clamp (semitones, -24, 24), std::memory_order_relaxed);
+}
+
+int Engine::getTranspose (int channel) const noexcept
+{
+    return channel >= 0 && channel < maxChannels ? transposeAsked[(size_t) channel].load (std::memory_order_relaxed) : 0;
+}
+
+int Engine::getTransposeNow (int channel) const noexcept
+{
+    return channel >= 0 && channel < maxChannels ? transposeShown[(size_t) channel].load (std::memory_order_relaxed) : 0;
+}
+
 float Engine::takeChannelPeak (int channel) noexcept
 {
     return channel >= 0 && channel < maxChannels ? channelPeaks[(size_t) channel].exchange (0.0f, std::memory_order_relaxed) : 0.0f;
@@ -1272,10 +1288,59 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
     {
         songEntry.store (-1, std::memory_order_relaxed);
     }
+    // The acid box's chain: the engine asks the chained channel for each pattern in turn, the next one as
+    // soon as the last was taken (so each plays to the next pattern change). A channel stopped in the
+    // session stays stopped; the arrangement leads while it plays.
+    auto clips = settings.clips;
+    const int chained = settings.chainChannel;
+    const bool chaining = chained >= 0 && chained < maxChannels && settings.chainLength > 0 && ! settings.arrangeMode
+                          && settings.clips[(size_t) chained].source != clipStop;
+    if (chaining)
+    {
+        const int length = std::min (settings.chainLength, (int) settings.chain.size());
+        if (chained != chainSeenChannel || length != chainSeenLength || settings.chain != chainSeen)
+        {
+            chainSeenChannel = chained;
+            chainSeenLength = length;
+            chainSeen = settings.chain;
+            chainIndex = 0;
+            chainRequest = { std::clamp ((int) settings.chain[0], 0, numPatterns - 1), ++chainSerial };
+        }
+        clips[(size_t) chained] = chainRequest;
+    }
+    else
+    {
+        chainSeenChannel = -1;
+        chainSeenLength = 0;
+    }
     const int numEvents = bank != nullptr
                             ? sequencer.process (*bank, requested, running, start, bpm, numSamples, events.data(), (int) events.size(), settings.fill || fillNow,
-                                                 &settings.clips, settings.arrangeMode, settings.arrangeJump)
+                                                 &clips, settings.arrangeMode, settings.arrangeJump)
                             : 0;
+    if (chaining && running && sequencer.hasTaken (chained, chainRequest))
+    {
+        chainShown.store (chainIndex, std::memory_order_relaxed);
+        chainIndex = (chainIndex + 1) % chainSeenLength;
+        chainRequest = { std::clamp ((int) chainSeen[(size_t) chainIndex], 0, numPatterns - 1), ++chainSerial };
+    }
+    else if (! chaining)
+    {
+        chainShown.store (-1, std::memory_order_relaxed);
+    }
+
+    // Transposes asked for start on the next bar line (at once while no clock runs).
+    for (int c = 0; c < maxChannels; ++c)
+    {
+        const int asked = transposeAsked[(size_t) c].load (std::memory_order_relaxed);
+        if (asked != transposeWanted[(size_t) c])
+        {
+            transposeWanted[(size_t) c] = asked;
+            transposeFrom[(size_t) c] = running ? std::ceil (start / 4.0 - 1.0e-9) * 4.0 : -1.0e30;
+        }
+        if (! running)
+            transposeNow[(size_t) c] = transposeWanted[(size_t) c];
+        transposeShown[(size_t) c].store (transposeNow[(size_t) c], std::memory_order_relaxed);
+    }
 
     // 5. Play the sequencer's, the MIDI and funny mode's notes in time order, rendering the audio in between.
     int numMerged = 0;
@@ -1321,8 +1386,13 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
                     chordRoot = pendingChordRoot;
                     chordMinor = pendingChordMinor;
                 }
+                if (beatAt (offset) >= transposeFrom[(size_t) c] - 1.0e-9)
+                {
+                    transposeNow[(size_t) c] = transposeWanted[(size_t) c];
+                    transposeShown[(size_t) c].store (transposeNow[(size_t) c], std::memory_order_relaxed);
+                }
                 NoteStart note;
-                note.note = funnyPitch (settings, c, e.note);
+                note.note = funnyPitch (settings, c, std::clamp (e.note + transposeNow[(size_t) c], 0, 127));
                 note.velocity = e.velocity;
                 note.accent = e.accent;
                 note.legato = slideNext[(size_t) c];
@@ -1361,6 +1431,13 @@ void Engine::processChunk (const Settings& settings, const Timing& timing, const
             auto target = noteTarget (n.number, n.velocity, roles);
             if (n.channel >= 0 && n.channel < maxChannels)
                 target = { n.channel, n.number, -1 };
+            if (target.channel >= 0 && target.channel < maxChannels && settings.channels[(size_t) target.channel].keysTranspose && ! n.fromFunny)
+            {
+                // KEY TRANSPOSE: the key moves the channel's pattern (C3 = as written), and plays nothing.
+                if (n.on && n.velocity > 0.0f)
+                    transposeAsked[(size_t) target.channel].store (std::clamp (n.number - 60, -24, 24), std::memory_order_relaxed);
+                continue;
+            }
             auto& started = liveTargets[(size_t) std::clamp (n.channel + 1, 0, maxChannels)][(size_t) std::clamp (n.number, 0, 127)];
             const bool keyDown = n.on && n.velocity > 0.0f;
             if (! keyDown && (started.channel >= 0 || started.layer >= 0))

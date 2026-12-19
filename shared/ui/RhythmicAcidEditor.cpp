@@ -5,6 +5,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include <cmath>
+#include <optional>
 #include <set>
 
 namespace oap::ui
@@ -1859,6 +1860,897 @@ private:
 };
 
 //==============================================================================
+/** ACID BOX: the acid channel's track the way the classic bassline boxes write it, on a silver plate.
+    Every step shows its note, UP and DOWN, ACCENT, SLIDE and whether it is a note, a tie or a rest; the
+    sound's knobs; its own RUN / STOP (in time: from the next pattern change); a keyboard that writes notes
+    step by step or transposes the line from the next bar; an acid line generator; and a chain of patterns. */
+class RhythmicAcidPanel::AcidBoxPage : public juce::Component
+{
+public:
+    // The grid: where step b of the page is, and its rows.
+    static constexpr int gridX = 150, pitch = 62, cellW = 58;
+    static constexpr int ledY = 236, noteY = 262, upY = 324, downY = 354, accentY = 384, slideY = 414, gateY = 444, rowH = 26, noteH = 56;
+    enum Row { rowLed, rowNote, rowUp, rowDown, rowAccent, rowSlide, rowGate, numRows };
+    // The keyboard (13 keys, C to C).
+    static constexpr int keysX = 62, keysY = 584, whiteW = 52, keysH = 150;
+
+    /** A button on the silver plate: dark, and lit solid in its colour (dark lettering) when on. */
+    static void styleBoxButton (juce::TextButton& b, juce::Colour on, bool toggles = false)
+    {
+        styleButton (b, on, toggles);
+        b.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff222220));
+        b.setColour (juce::TextButton::buttonOnColourId, on);
+        b.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff2efe6));
+        b.setColour (juce::TextButton::textColourOnId, juce::Colour (0xff1d1d1b));
+    }
+
+    explicit AcidBoxPage (RhythmicAcidPanel& p) : panel (p)
+    {
+        static const char* const knobNames[] = { "TUNING", "CUTOFF", "RESO", "ENV MOD", "DECAY", "ACCENT", "GROWL", "VOLUME" };
+        for (size_t i = 0; i < knobs.size(); ++i)
+        {
+            auto& k = knobs[i];
+            k.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+            k.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+            k.setPopupDisplayEnabled (true, true, this);
+            k.setWantsKeyboardFocus (false);
+            k.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff2a2a2a));
+            k.setColour (juce::Slider::rotarySliderFillColourId, orange);
+            k.setColour (juce::Slider::thumbColourId, juce::Colour (0xfff2efe6));
+            k.setName (knobNames[i]);
+            addAndMakeVisible (k);
+        }
+        for (auto* b : { &sawButton, &squareButton })
+        {
+            styleBoxButton (*b, orange);
+            addAndMakeVisible (*b);
+        }
+        sawButton.onClick = [this] { setParam (paramColor, 0.0f); };
+        squareButton.onClick = [this] { setParam (paramColor, 1.0f); };
+
+        styleBoxButton (runButton, lime);
+        runButton.onClick = [this] { run(); };
+        addAndMakeVisible (runButton);
+        styleBoxButton (soloButton, cyan, true);
+        addAndMakeVisible (soloButton);
+
+        for (auto* b : { &patternDown, &patternUp, &lengthDown, &lengthUp, &shiftLeft, &shiftRight, &clearButton, &octaveDown, &octaveUp,
+                         &resetTranspose, &generateButton, &undoButton })
+        {
+            styleBoxButton (*b, text);
+            addAndMakeVisible (*b);
+        }
+        patternDown.onClick = [this] { panel.processor.launchScene ((panel.editing + numPatterns - 1) % numPatterns); panel.refresh(); };
+        patternUp.onClick = [this] { panel.processor.launchScene ((panel.editing + 1) % numPatterns); panel.refresh(); };
+        lengthDown.onClick = [this] { edit ([] (Track& t) { t.length = (std::uint8_t) juce::jmax (1, t.length - 1); }); };
+        lengthUp.onClick = [this] { edit ([] (Track& t) { t.length = (std::uint8_t) juce::jmin (maxSteps, t.length + 1); }); };
+        shiftLeft.onClick = [this] { panel.shiftTrack (-1); };
+        shiftRight.onClick = [this] { panel.shiftTrack (1); };
+        clearButton.onClick = [this] { edit ([] (Track& t) { const auto length = t.length, speed = t.speed; t.clear(); t.length = length; t.speed = speed; }); };
+        octaveDown.onClick = [this] { keyOctave = juce::jmax (-1, keyOctave - 1); repaint(); };
+        octaveUp.onClick = [this] { keyOctave = juce::jmin (1, keyOctave + 1); repaint(); };
+        resetTranspose.onClick = [this] { panel.processor.setTranspose (channel, 0); repaint(); };
+        generateButton.onClick = [this] { generate(); };
+        undoButton.onClick = [this] { undoGenerate(); };
+
+        for (auto* b : { &writeMode, &transposeMode, &keysTranspose, &chainOn })
+        {
+            styleBoxButton (*b, b == &transposeMode || b == &keysTranspose ? gold : lime);
+            addAndMakeVisible (*b);
+        }
+        writeMode.onClick = [this] { transposing = false; update(); };
+        transposeMode.onClick = [this] { transposing = true; update(); };
+        keysTranspose.setTooltip ("Notes played on this channel (the keyboard, MIDI) transpose the line instead of playing: C3 = as written");
+        keysTranspose.onClick = [this] { panel.processor.setKeysTranspose (channel, ! panel.processor.isKeysTranspose (channel)); update(); };
+        chainOn.onClick = [this]
+        {
+            auto chain = panel.processor.getChain();
+            chain.on = ! (chain.on && chain.channel == channel);
+            chain.channel = channel;
+            panel.processor.setChain (chain);
+            update();
+        };
+
+        static const char* const generatorNames[] = { "DENSITY", "SLIDES", "ACCENTS", "OCTAVES" };
+        for (size_t i = 0; i < generator.size(); ++i)
+        {
+            auto& k = generator[i];
+            k.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+            k.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+            k.setRange (0.0, 100.0, 1.0);
+            k.setPopupDisplayEnabled (true, true, this);
+            k.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v)) + " %"; };
+            k.setWantsKeyboardFocus (false);
+            k.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff2a2a2a));
+            k.setColour (juce::Slider::rotarySliderFillColourId, lime.darker (0.35f));
+            k.setColour (juce::Slider::thumbColourId, juce::Colour (0xfff2efe6));
+            k.setName (generatorNames[i]);
+            k.onValueChange = [this] { storeGenerator(); };
+            addAndMakeVisible (k);
+        }
+
+        styleButton (closeButton, text, false);
+        closeButton.onClick = [this] { panel.showView (0); };
+        addAndMakeVisible (closeButton);
+        addAndMakeVisible (addButton);
+        styleBoxButton (addButton, lime);
+        addButton.onClick = [this]
+        {
+            const int c = panel.processor.addInstrument (Role::acid);
+            if (c >= 0)
+                panel.selectChannel (c);
+            show();
+        };
+    }
+
+    /** Opens on the selected channel if it plays the acid line, else on the first acid channel. */
+    void show()
+    {
+        const auto roles = panel.processor.getInstruments();
+        channel = -1;
+        if (roles[(size_t) panel.channel] == Role::acid)
+            channel = panel.channel;
+        for (int c = 0; c < maxChannels && channel < 0; ++c)
+            if (roles[(size_t) c] == Role::acid)
+                channel = c;
+        acidChannels.clear();
+        for (int c = 0; c < maxChannels; ++c)
+            if (roles[(size_t) c] == Role::acid)
+                acidChannels.push_back (c);
+
+        // The channel tabs (ACID 1, ACID 2 ...).
+        channelButtons.clear();
+        for (const int c : acidChannels)
+        {
+            auto b = std::make_unique<juce::TextButton> (panel.nameOf (c));
+            styleBoxButton (*b, orange);
+            b->onClick = [this, c] { panel.selectChannel (c); show(); };
+            addAndMakeVisible (*b);
+            channelButtons.push_back (std::move (b));
+        }
+
+        if (channel >= 0)
+        {
+            if (panel.channel != channel)
+                panel.selectChannel (channel);
+            auto& state = panel.processor.getParameters();
+            static const int params[] = { paramTune, paramCutoff, paramResonance, paramEnvMod, paramDecay, paramAccent, paramShape, paramLevel };
+            for (size_t i = 0; i < knobs.size(); ++i)
+            {
+                attachments[i].reset();
+                const auto id = RhythmicAcidProcessor::paramId (channel, params[i]);
+                attachments[i] = std::make_unique<SliderAttachment> (state, id, knobs[i]);
+                if (auto* parameter = state.getParameter (id))
+                    knobs[i].setDoubleClickReturnValue (true, parameter->convertFrom0to1 (defaultValue (params[i], Role::acid)));
+                panel.controlParameters[&knobs[i]] = id;
+            }
+            soloAttachment.reset();
+            soloAttachment = std::make_unique<ButtonAttachment> (state, RhythmicAcidProcessor::soloId (channel), soloButton);
+        }
+        const auto& g = panel.processor.acidLineSettings;
+        const float values[] = { g.density, g.slides, g.accents, g.octaves };
+        for (size_t i = 0; i < generator.size(); ++i)
+            generator[i].setValue (100.0 * values[i], juce::dontSendNotification);
+        beforeGenerate.reset();
+        selected = juce::jlimit (0, maxSteps - 1, selected);
+        resized();
+        update();
+    }
+
+    int getChannel() const noexcept { return channel; }
+
+    void resized() override
+    {
+        closeButton.setBounds (getWidth() - 120, 8, 90, 22);
+        int x = 300;
+        for (auto& b : channelButtons)
+        {
+            b->setBounds (x, 58, 80, 30);
+            x += 86;
+        }
+        runButton.setBounds (860, 54, 120, 40);
+        soloButton.setBounds (988, 54, 50, 40);
+        for (size_t i = 0; i < knobs.size(); ++i)
+            knobs[i].setBounds (54 + (int) i * 100, 110, 76, 76);
+        sawButton.setBounds (870, 114, 90, 30);
+        squareButton.setBounds (870, 152, 90, 30);
+        patternDown.setBounds (990, 140, 30, 30);
+        patternUp.setBounds (1110, 140, 30, 30);
+        lengthDown.setBounds (gridX + 60, 484, 28, 26);
+        lengthUp.setBounds (gridX + 130, 484, 28, 26);
+        shiftLeft.setBounds (gridX + 230, 484, 28, 26);
+        shiftRight.setBounds (gridX + 262, 484, 28, 26);
+        clearButton.setBounds (gridX + 300, 484, 70, 26);
+        writeMode.setBounds (keysX, 540, 90, 28);
+        transposeMode.setBounds (keysX + 96, 540, 110, 28);
+        octaveDown.setBounds (keysX + 290, 540, 30, 28);
+        octaveUp.setBounds (keysX + 384, 540, 30, 28);
+        resetTranspose.setBounds (keysX + 250, 768, 70, 26);
+        keysTranspose.setBounds (keysX + 326, 768, 124, 26);
+        for (size_t i = 0; i < generator.size(); ++i)
+            generator[i].setBounds (560 + (int) i * 68, 586, 58, 58);
+        generateButton.setBounds (560, 680, 150, 36);
+        undoButton.setBounds (716, 680, 110, 36);
+        chainOn.setBounds (870, 720, 120, 30);
+        addButton.setBounds (getWidth() / 2 - 110, 360, 220, 36);
+    }
+
+    /** The buttons' states (the panel's timer calls it). */
+    void update()
+    {
+        if (! isVisible())
+            return;
+        const bool any = channel >= 0;
+        for (auto* c : getChildren())
+            if (c != &closeButton && c != &addButton)
+                c->setVisible (any);
+        addButton.setVisible (! any);
+        if (! any)
+            return repaint();
+
+        for (size_t i = 0; i < channelButtons.size(); ++i)
+            channelButtons[i]->setToggleState (acidChannels[i] == channel, juce::dontSendNotification);
+        const float color = panel.processor.getParameters().getParameter (RhythmicAcidProcessor::paramId (channel, paramColor))->getValue();
+        sawButton.setToggleState (color < 0.5f, juce::dontSendNotification);
+        squareButton.setToggleState (color >= 0.5f, juce::dontSendNotification);
+        writeMode.setToggleState (! transposing, juce::dontSendNotification);
+        transposeMode.setToggleState (transposing, juce::dontSendNotification);
+        keysTranspose.setToggleState (panel.processor.isKeysTranspose (channel), juce::dontSendNotification);
+        const auto chain = panel.processor.getChain();
+        chainOn.setToggleState (chain.on && chain.channel == channel, juce::dontSendNotification);
+        runButton.setButtonText (isStopped() ? "RUN" : "STOP");
+        runButton.setToggleState (! isStopped(), juce::dontSendNotification);
+        undoButton.setEnabled (beforeGenerate.has_value());
+        repaint();
+    }
+
+    // For the panel's tests and keys: what a click on a cell, a key or a button does.
+    void clickCell (int row, int button, bool right = false) { pressCell (row, button, right); }
+    void pressKey (int semitone, bool down)
+    {
+        if (down)
+            keyDown (semitone);
+        else
+            keyUp();
+    }
+    void setChainSlot (int slot, int pattern)
+    {
+        auto chain = panel.processor.getChain();
+        auto patterns = chain.patterns;
+        if (pattern < 0)
+            patterns.resize ((size_t) juce::jmin ((int) patterns.size(), slot));
+        else if (slot < (int) patterns.size())
+            patterns[(size_t) slot] = pattern;
+        else if (slot == (int) patterns.size() && slot < 8)
+            patterns.push_back (pattern);
+        chain.patterns = patterns;
+        if (chain.channel < 0)
+            chain.channel = channel;
+        panel.processor.setChain (chain);
+        update();
+    }
+    void run()
+    {
+        if (channel < 0)
+            return;
+        if (isStopped())
+        {
+            if (! panel.transport.clockRunning && ! panel.transport.hostPlaying)
+                panel.processor.setOwnClockRunning (true);   // (nothing keeps time: the own clock starts, the line with it)
+            panel.processor.followPattern (channel);
+        }
+        else
+        {
+            panel.processor.launchClip (channel, -1);
+        }
+        update();
+    }
+    void generate()
+    {
+        if (channel < 0)
+            return;
+        beforeGenerate = panel.pattern.tracks[(size_t) channel];
+        auto settings = panel.processor.acidLineSettings;
+        settings.steps = juce::jlimit (1, maxSteps, (int) panel.pattern.tracks[(size_t) channel].length);
+        auto& state = panel.processor.getParameters();
+        const int root = juce::roundToInt (state.getRawParameterValue ("scale_root")->load());
+        const int scale = juce::roundToInt (state.getRawParameterValue ("scale")->load());
+        const auto seed = juce::Time::getMillisecondCounter() * 2654435761u + (std::uint32_t) ++generated;
+        edit ([&settings, root, scale, seed] (Track& t)
+        {
+            const auto speed = t.speed;
+            acidLine (t, root, scale, settings, seed);
+            t.speed = speed;
+        });
+        update();
+    }
+    void undoGenerate()
+    {
+        if (! beforeGenerate.has_value() || channel < 0)
+            return;
+        const auto before = *beforeGenerate;
+        edit ([&before] (Track& t) { t = before; });
+        beforeGenerate.reset();
+        update();
+    }
+    void setTransposing (bool on) { transposing = on; update(); }
+
+    void paint (juce::Graphics& g) override
+    {
+        paintCase (g, getLocalBounds());
+        drawPanel (g, getLocalBounds().reduced (20, 0).withTrimmedBottom (4),
+                   "ACID BOX  -  the acid line as the classic bassline boxes write it, in time with the clock", orange);
+        paintPlate (g);
+        if (channel < 0)
+        {
+            g.setColour (ink);
+            g.setFont (font (16.0f, true));
+            g.drawText ("No channel plays the acid line.", getLocalBounds().withHeight (40).withY (300), juce::Justification::centred);
+            return;
+        }
+
+        const auto& track = panel.pattern.tracks[(size_t) channel];
+        const int playStep = panel.processor.getChannelPattern (channel) == panel.editing && panel.transport.clockRunning
+                                 ? panel.processor.getTrackStep (channel) : -1;
+
+        // The name, the run state.
+        g.setColour (ink);
+        g.setFont (font (30.0f, true));
+        g.drawText ("ACID BOX", 52, 50, 220, 36, juce::Justification::centredLeft);
+        g.setFont (font (10.0f, true));
+        g.setColour (ink.withAlpha (0.7f));
+        g.drawText ("BASSLINE SEQUENCER  -  IN TIME WITH THE CLOCK", 54, 82, 260, 14, juce::Justification::centredLeft);
+        drawEyeOfRa (g, { 232.0f, 52.0f, 48.0f, 32.0f }, ink.withAlpha (0.85f), 1.8f);
+        g.setFont (font (10.5f, true));
+        g.setColour (ink);
+        g.drawText (runState(), 1046, 54, 110, 40, juce::Justification::centredLeft);
+
+        // Knob names and the wave.
+        g.setFont (font (10.5f, true));
+        for (size_t i = 0; i < knobs.size(); ++i)
+            g.drawText (knobs[i].getName(), knobs[i].getX() - 12, knobs[i].getBottom() + 2, knobs[i].getWidth() + 24, 16, juce::Justification::centred);
+        g.drawText ("WAVEFORM", 870, 186, 90, 16, juce::Justification::centred);
+        g.drawText ("PATTERN", 990, 112, 150, 20, juce::Justification::centred);
+        g.setFont (font (18.0f, true));
+        g.drawText (patternName (panel.editing), 1020, 140, 90, 30, juce::Justification::centred);
+
+        // The grid's row names.
+        static const char* const rowNames[] = { "STEP", "NOTE", "UP", "DOWN", "ACCENT", "SLIDE", "GATE" };
+        g.setFont (font (11.0f, true));
+        for (int r = 0; r < numRows; ++r)
+            g.drawText (rowNames[r], 52, rowTop (r), 90, rowHeight (r), juce::Justification::centredLeft);
+
+        for (int b = 0; b < 16; ++b)
+        {
+            const int index = page * 16 + b;
+            const bool inside = index < track.length;
+            const auto gate = gateOf (track, index);
+            const auto& st = track.steps[(size_t) index];
+            const auto column = (float) (gridX + b * pitch);
+
+            // The step and its light.
+            {
+                const auto r = juce::Rectangle<float> (column, (float) ledY, (float) cellW, (float) rowH);
+                g.setColour (index == selected ? ink : ink.withAlpha (inside ? 0.6f : 0.25f));
+                g.setFont (font (10.0f, true));
+                g.drawText (juce::String (index + 1), r.withTrimmedRight (20.0f).toNearestInt(), juce::Justification::centredLeft);
+                const auto led = juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ r.getRight() - 10.0f, r.getCentreY() });
+                g.setColour (index == playStep ? juce::Colour (0xffff3b1f) : juce::Colour (0xff5a2a22));
+                g.fillEllipse (led);
+                if (index == playStep)
+                {
+                    g.setColour (juce::Colour (0x66ff3b1f));
+                    g.fillEllipse (led.expanded (4.0f));
+                }
+            }
+
+            // The note.
+            {
+                const auto r = juce::Rectangle<float> (column, (float) noteY, (float) cellW, (float) noteH);
+                g.setColour (! inside ? juce::Colour (0xff8d8f8a) : gate == Gate::note ? juce::Colour (0xff1c1c1c) : juce::Colour (0xff3a3a3a));
+                g.fillRoundedRectangle (r, 5.0f);
+                if (index == selected)
+                {
+                    g.setColour (orange);
+                    g.drawRoundedRectangle (r.reduced (1.0f), 5.0f, 2.0f);
+                }
+                if (inside)
+                {
+                    if (gate == Gate::note)
+                    {
+                        static const char* const names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+                        g.setColour (juce::Colour (0xfff2efe6));
+                        g.setFont (font (20.0f, true));
+                        g.drawText (names[st.note % 12], r.withTrimmedBottom (14.0f).toNearestInt(), juce::Justification::centred);
+                        g.setFont (font (9.5f, true));
+                        g.setColour (juce::Colour (0xffb9b6ad));
+                        g.drawText (noteName (st.note), r.withTrimmedTop (34.0f).toNearestInt(), juce::Justification::centred);
+                    }
+                    else
+                    {
+                        g.setColour (juce::Colour (0xff9a978f));
+                        if (gate == Gate::tie)
+                            g.fillRect (r.getX(), r.getCentreY() - 2.0f, r.getWidth(), 4.0f);   // the note before goes on
+                        else
+                            g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre (r.getCentre()));
+                    }
+                }
+            }
+
+            // UP, DOWN, ACCENT, SLIDE: lit buttons; GATE: what the step is.
+            const bool note = inside && gate == Gate::note;
+            const bool lit[] = { note && st.note >= acidBaseNote + 12 + 1, note && st.note < acidBaseNote, note && st.hasAccent(), note && st.hasSlide() };
+            const int rows[] = { rowUp, rowDown, rowAccent, rowSlide };
+            for (int k = 0; k < 4; ++k)
+            {
+                const auto r = juce::Rectangle<float> (column, (float) rowTop (rows[k]), (float) cellW, (float) rowH).reduced (2.0f, 1.0f);
+                paintKey (g, r, lit[k], inside, k == 2 ? juce::Colour (0xffff3b1f) : k == 3 ? orange : juce::Colour (0xffffc23a));
+            }
+            {
+                const auto r = juce::Rectangle<float> (column, (float) gateY, (float) cellW, (float) rowH).reduced (2.0f, 1.0f);
+                g.setColour (! inside ? juce::Colour (0xff8d8f8a) : gate == Gate::note ? juce::Colour (0xff1c1c1c)
+                                      : gate == Gate::tie ? juce::Colour (0xff4a4a4a) : juce::Colour (0xffb5b7b2));
+                g.fillRoundedRectangle (r, 4.0f);
+                g.setColour (gate == Gate::rest ? ink.withAlpha (inside ? 0.7f : 0.3f) : juce::Colour (0xfff2efe6));
+                g.setFont (font (9.5f, true));
+                g.drawText (gate == Gate::note ? "NOTE" : gate == Gate::tie ? "TIE" : "REST", r.toNearestInt(), juce::Justification::centred);
+            }
+        }
+
+        // Under the grid: length, pages, shift, clear.
+        g.setColour (ink);
+        g.setFont (font (10.5f, true));
+        g.drawText ("LENGTH", gridX - 98, 484, 70, 26, juce::Justification::centredLeft);
+        g.setFont (font (14.0f, true));
+        g.drawText (juce::String (track.length), gridX + 90, 484, 38, 26, juce::Justification::centred);
+        g.setFont (font (10.5f, true));
+        g.drawText ("SHIFT", gridX + 178, 484, 50, 26, juce::Justification::centredLeft);
+        const int pages = juce::jmax (1, (track.length + 15) / 16);
+        if (pages > 1)
+        {
+            g.drawText ("PAGE", gridX + 400, 484, 40, 26, juce::Justification::centredLeft);
+            for (int p = 0; p < pages; ++p)
+            {
+                const auto r = pageBounds (p).toFloat();
+                g.setColour (p == page ? ink : juce::Colour (0xffa9aba6));
+                g.fillRoundedRectangle (r, 4.0f);
+                g.setColour (p == page ? juce::Colour (0xfff2efe6) : ink);
+                g.drawText (juce::String (p + 1), r.toNearestInt(), juce::Justification::centred);
+            }
+        }
+        g.setColour (ink.withAlpha (0.75f));
+        g.setFont (font (10.0f));
+        g.drawFittedText ("Click a step to choose it, drag its NOTE up or down (or the wheel), click UP, DOWN, ACCENT, SLIDE; "
+                          "GATE goes NOTE, TIE, REST. Right-click: a rest.",
+                          gridX + 700, 478, 300, 40, juce::Justification::centredRight, 3, 0.8f);
+
+        paintKeyboard (g);
+
+        // The transpose.
+        {
+            const int asked = panel.processor.getTranspose (channel), now = panel.processor.getTransposeNow (channel);
+            g.setColour (ink);
+            g.setFont (font (10.5f, true));
+            g.drawText ("TRANSPOSE", keysX, 768, 80, 26, juce::Justification::centredLeft);
+            g.setFont (font (15.0f, true));
+            juce::String t = (asked > 0 ? "+" : "") + juce::String (asked);
+            if (asked != now)
+                t << "  (next bar)";
+            g.drawText (t, keysX + 80, 768, 170, 26, juce::Justification::centredLeft);
+        }
+
+        // The generator and the chain.
+        g.setColour (ink);
+        g.setFont (font (11.0f, true));
+        g.drawText ("ACID LINE GENERATOR", 560, 540, 270, 28, juce::Justification::centredLeft);
+        g.setFont (font (9.5f, true));
+        for (const auto& k : generator)
+            g.drawText (k.getName(), k.getX() - 8, k.getBottom() + 2, k.getWidth() + 16, 14, juce::Justification::centred);
+        g.setFont (font (10.0f));
+        g.setColour (ink.withAlpha (0.75f));
+        g.drawFittedText ("A new line in the scale of SCALE LOCK (PLAY strip), as long as the track. UNDO takes it back.",
+                          560, 724, 270, 40, juce::Justification::topLeft, 3, 0.9f);
+
+        g.setColour (ink);
+        g.setFont (font (11.0f, true));
+        g.drawText ("CHAIN", 870, 540, 280, 28, juce::Justification::centredLeft);
+        const auto chain = panel.processor.getChain();
+        const int position = chain.on && chain.channel == channel ? panel.processor.getChainPosition() : -1;
+        for (int slot = 0; slot < 8; ++slot)
+        {
+            const auto r = chainBounds (slot).toFloat();
+            const bool used = slot < (int) chain.patterns.size();
+            g.setColour (slot == position ? orange : used ? juce::Colour (0xff1c1c1c) : juce::Colour (0xffb5b7b2));
+            g.fillRoundedRectangle (r, 4.0f);
+            g.setColour (used ? juce::Colour (0xfff2efe6) : ink.withAlpha (0.5f));
+            g.setFont (font (12.0f, true));
+            g.drawText (used ? juce::String (patternName (chain.patterns[(size_t) slot])) : (slot == (int) chain.patterns.size() ? "+" : "-"),
+                        r.toNearestInt(), juce::Justification::centred);
+        }
+        g.setFont (font (10.0f));
+        g.setColour (ink.withAlpha (0.75f));
+        g.drawFittedText ("Click a slot for a pattern, right-click to end the chain there. Each plays to its next pattern change, then the next.",
+                          870, 756, 280, 44, juce::Justification::topLeft, 3, 0.9f);
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const auto pos = e.getPosition();
+        dragStartNote = -1;
+        if (channel < 0)
+            return;
+        for (int p = 0; p < 8; ++p)
+            if (pageBounds (p).contains (pos) && p * 16 < panel.pattern.tracks[(size_t) channel].length)
+            {
+                page = p;
+                return repaint();
+            }
+        for (int slot = 0; slot < 8; ++slot)
+            if (chainBounds (slot).contains (pos))
+                return chainMenu (slot, e.mods.isPopupMenu());
+        if (const int key = keyAt (pos); key >= 0)
+            return keyDown (key);
+        if (const auto [row, button] = cellAt (pos); row >= 0)
+        {
+            if (row == rowNote && ! e.mods.isPopupMenu())
+            {
+                selected = page * 16 + button;
+                const auto& st = panel.pattern.tracks[(size_t) channel].steps[(size_t) selected];
+                dragStartNote = st.hasTrig() ? st.note : lastNote (selected);
+                return repaint();
+            }
+            pressCell (row, button, e.mods.isPopupMenu());
+        }
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragStartNote < 0 || channel < 0)
+            return;
+        const int note = juce::jlimit (24, 96, dragStartNote - e.getDistanceFromDragStartY() / 8);
+        const int index = selected;
+        edit ([index, note] (Track& t)
+        {
+            if (t.steps[(size_t) index].hasTrig())
+                t.steps[(size_t) index].note = (std::uint8_t) note;
+            else
+                setGate (t, index, Gate::note, note);
+        });
+    }
+
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        dragStartNote = -1;
+        keyUp();
+    }
+
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override
+    {
+        const auto [row, button] = cellAt (e.getPosition());
+        if (row != rowNote || channel < 0)
+            return;
+        const int index = page * 16 + button;
+        selected = index;
+        const int step = wheel.deltaY > 0.0f ? 1 : -1;
+        edit ([index, step, this] (Track& t)
+        {
+            auto& s = t.steps[(size_t) index];
+            if (s.hasTrig())
+                s.note = (std::uint8_t) juce::jlimit (24, 96, s.note + step);
+            else
+                setGate (t, index, Gate::note, lastNote (index));
+        });
+    }
+
+private:
+    const juce::Colour orange { 0xffef7a2c }, ink { 0xff1d1d1b };
+
+    int rowTop (int r) const noexcept
+    {
+        const int tops[] = { ledY, noteY, upY, downY, accentY, slideY, gateY };
+        return tops[r];
+    }
+    int rowHeight (int r) const noexcept { return r == rowNote ? noteH : rowH; }
+    juce::Rectangle<int> pageBounds (int p) const { return { gridX + 440 + p * 30, 484, 26, 26 }; }
+    juce::Rectangle<int> chainBounds (int slot) const { return { 870 + (slot % 4) * 70, 574 + (slot / 4) * 44, 64, 38 }; }
+
+    std::pair<int, int> cellAt (juce::Point<int> pos) const
+    {
+        for (int r = 0; r < numRows; ++r)
+            if (pos.y >= rowTop (r) && pos.y < rowTop (r) + rowHeight (r))
+                for (int b = 0; b < 16; ++b)
+                    if (pos.x >= gridX + b * pitch && pos.x < gridX + b * pitch + cellW)
+                        return { r, b };
+        return { -1, -1 };
+    }
+
+    /** The notes of the keyboard: white keys along, black keys over them (semitone 0 .. 12). */
+    juce::Rectangle<float> keyBounds (int semitone) const
+    {
+        static const int whiteOf[] = { 0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6, 7 };
+        const bool black = semitone != 12 && juce::MidiMessage::isMidiNoteBlack (semitone);
+        const float x = (float) keysX + (float) whiteOf[semitone] * whiteW;
+        if (! black)
+            return { x, (float) keysY, (float) whiteW - 3.0f, (float) keysH };
+        return { x + whiteW - 16.0f, (float) keysY, 30.0f, keysH * 0.6f };
+    }
+    int keyAt (juce::Point<int> pos) const
+    {
+        for (int k = 0; k <= 12; ++k)
+            if (k != 12 && juce::MidiMessage::isMidiNoteBlack (k) && keyBounds (k).contains (pos.toFloat()))
+                return k;
+        for (int k = 0; k <= 12; ++k)
+            if ((k == 12 || ! juce::MidiMessage::isMidiNoteBlack (k)) && keyBounds (k).contains (pos.toFloat()))
+                return k;
+        return -1;
+    }
+
+    void keyDown (int semitone)
+    {
+        if (channel < 0)
+            return;
+        pressedKey = semitone;
+        if (transposing)
+        {
+            panel.processor.setTranspose (channel, semitone + 12 * keyOctave);
+            return update();
+        }
+        // WRITE: the chosen step gets the note (keeping its accent and slide) and the next one is chosen.
+        const int note = acidBaseNote + 12 * keyOctave + semitone;
+        const int index = selected;
+        edit ([index, note] (Track& t)
+        {
+            if (t.steps[(size_t) index].hasTrig())
+                t.steps[(size_t) index].note = (std::uint8_t) note;
+            else
+                setGate (t, index, Gate::note, note);
+        });
+        const int length = juce::jmax (1, (int) panel.pattern.tracks[(size_t) channel].length);
+        selected = (selected + 1) % length;
+        page = selected / 16;
+        if (! panel.processor.isKeysTranspose (channel))   // (with KEY TRANSPOSE on, the note would move the line instead)
+        {
+            auditioned = note;
+            panel.processor.playKeyNote (note, 0.8f, true, channel);
+        }
+        repaint();
+    }
+
+    void keyUp()
+    {
+        pressedKey = -1;
+        if (auditioned >= 0 && channel >= 0)
+            panel.processor.playKeyNote (auditioned, 0.0f, false, channel);
+        auditioned = -1;
+        repaint();
+    }
+
+    void pressCell (int row, int button, bool right)
+    {
+        if (channel < 0 || button < 0 || button > 15)
+            return;
+        const int index = page * 16 + button;
+        selected = index;
+        const int fallback = lastNote (index);
+        if (right)
+        {
+            edit ([index] (Track& t) { setGate (t, index, Gate::rest, 0); });
+            return;
+        }
+        switch (row)
+        {
+            case rowUp:
+            case rowDown:
+                edit ([index, row, fallback] (Track& t)
+                {
+                    if (! t.steps[(size_t) index].hasTrig())
+                        setGate (t, index, Gate::note, fallback);
+                    auto& s = t.steps[(size_t) index];
+                    const bool up = s.note > acidBaseNote + 12, down = s.note < acidBaseNote;
+                    int note = s.note;
+                    if (row == rowUp)
+                        note += up ? -12 : (down ? 24 : 12);
+                    else
+                        note += down ? 12 : (up ? -24 : -12);
+                    s.note = (std::uint8_t) juce::jlimit (12, 108, note);
+                });
+                break;
+            case rowAccent:
+            case rowSlide:
+                edit ([index, row, fallback] (Track& t)
+                {
+                    if (! t.steps[(size_t) index].hasTrig())
+                        setGate (t, index, Gate::note, fallback);
+                    auto& s = t.steps[(size_t) index];
+                    const auto flag = row == rowAccent ? Step::accentFlag : Step::slideFlag;
+                    s.setFlag (flag, ! (row == rowAccent ? s.hasAccent() : s.hasSlide()));
+                });
+                break;
+            case rowGate:
+                edit ([index, fallback] (Track& t)
+                {
+                    const auto gate = gateOf (t, index);
+                    if (index >= t.length)
+                        t.length = (std::uint8_t) juce::jmin (maxSteps, (index / 16 + 1) * 16);
+                    if (gate == Gate::note)
+                    {
+                        if (! setGate (t, index, Gate::tie, 0))
+                            setGate (t, index, Gate::rest, 0);
+                    }
+                    else if (gate == Gate::tie)
+                        setGate (t, index, Gate::rest, 0);
+                    else
+                        setGate (t, index, Gate::note, fallback);
+                });
+                break;
+            case rowLed:
+            case rowNote:
+            default:
+                repaint();
+                break;
+        }
+    }
+
+    /** The note a new note on a step takes: the one before it in the track, else the root. */
+    int lastNote (int index) const
+    {
+        const auto& t = panel.pattern.tracks[(size_t) juce::jmax (0, channel)];
+        for (int i = index - 1; i >= 0; --i)
+            if (t.steps[(size_t) i].hasTrig())
+                return t.steps[(size_t) i].note;
+        const int root = juce::roundToInt (panel.processor.getParameters().getRawParameterValue ("scale_root")->load());
+        return acidBaseNote + ((root - acidBaseNote) % 12 + 12) % 12;
+    }
+
+    void edit (const std::function<void (Track&)>& change)
+    {
+        if (channel < 0)
+            return;
+        const int c = channel;
+        panel.processor.editPattern (panel.editing, [&change, c] (Pattern& p) { change (p.tracks[(size_t) c]); });
+        panel.processor.copyPattern (panel.editing, panel.pattern);
+        repaint();
+        panel.repaint();
+    }
+
+    void setParam (int param, float normalised)
+    {
+        if (channel < 0)
+            return;
+        if (auto* parameter = panel.processor.getParameters().getParameter (RhythmicAcidProcessor::paramId (channel, param)))
+        {
+            parameter->beginChangeGesture();
+            parameter->setValueNotifyingHost (normalised);
+            parameter->endChangeGesture();
+        }
+        update();
+    }
+
+    void storeGenerator()
+    {
+        auto& g = panel.processor.acidLineSettings;
+        g.density = (float) generator[0].getValue() / 100.0f;
+        g.slides = (float) generator[1].getValue() / 100.0f;
+        g.accents = (float) generator[2].getValue() / 100.0f;
+        g.octaves = (float) generator[3].getValue() / 100.0f;
+    }
+
+    bool isStopped() const { return channel < 0 || panel.processor.getClip (channel) == clipStop; }
+
+    juce::String runState() const
+    {
+        if (! panel.transport.clockRunning)
+            return isStopped() ? "STOPPED" : "WAITS FOR\nTHE CLOCK";
+        const int queued = panel.processor.getChannelQueued (channel), playing = panel.processor.getChannelPattern (channel);
+        if (queued == clipStop)
+            return "STOPS ON THE\nNEXT CHANGE";
+        if (playing < 0)
+            return isStopped() ? "STOPPED" : "STARTS ON THE\nNEXT CHANGE";
+        return "PLAYS " + juce::String (patternName (playing));
+    }
+
+    void chainMenu (int slot, bool right)
+    {
+        const auto chain = panel.processor.getChain();
+        if (right)
+            return setChainSlot (slot, -1);
+        if (slot > (int) chain.patterns.size())
+            slot = (int) chain.patterns.size();   // (the chain has no gaps: the next free slot)
+        juce::PopupMenu menu;
+        menu.addSectionHeader ("CHAIN  -  SLOT " + juce::String (slot + 1));
+        for (int i = 0; i < numPatterns; ++i)
+            menu.addItem (100 + i, patternName (i), true, slot < (int) chain.patterns.size() && chain.patterns[(size_t) slot] == i);
+        menu.addSeparator();
+        menu.addItem (1, "End the chain here");
+        juce::Component::SafePointer<AcidBoxPage> safe (this);
+        menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [safe, slot] (int result)
+        {
+            if (safe == nullptr || result == 0)
+                return;
+            safe->setChainSlot (slot, result >= 100 ? result - 100 : -1);
+        });
+    }
+
+    void paintPlate (juce::Graphics& g) const
+    {
+        // Brushed silver, with a darker strip for the keyboard and the tools below the grid.
+        const auto plate = juce::Rectangle<float> (34.0f, 40.0f, (float) getWidth() - 68.0f, (float) getHeight() - 50.0f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd2d4cf), 0.0f, plate.getY(), juce::Colour (0xffa3a6a0), 0.0f, plate.getBottom(), false));
+        g.fillRoundedRectangle (plate, 10.0f);
+        juce::Random grain (7);
+        for (float y = plate.getY() + 2.0f; y < plate.getBottom() - 2.0f; y += 2.0f)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.02f + 0.05f * grain.nextFloat()));
+            g.drawHorizontalLine ((int) y, plate.getX() + 6.0f, plate.getRight() - 6.0f);
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.5f));
+        g.drawRoundedRectangle (plate.reduced (1.0f), 10.0f, 1.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.drawHorizontalLine (226, plate.getX() + 12.0f, plate.getRight() - 12.0f);
+        g.drawHorizontalLine (526, plate.getX() + 12.0f, plate.getRight() - 12.0f);
+        g.drawVerticalLine (540, 536.0f, plate.getBottom() - 10.0f);
+        g.drawVerticalLine (850, 536.0f, plate.getBottom() - 10.0f);
+    }
+
+    void paintKey (juce::Graphics& g, juce::Rectangle<float> r, bool lit, bool inside, juce::Colour light) const
+    {
+        g.setColour (inside ? juce::Colour (0xff2b2b2b) : juce::Colour (0xff8d8f8a));
+        g.fillRoundedRectangle (r, 4.0f);
+        const auto led = juce::Rectangle<float> (r.getWidth() * 0.42f, 5.0f).withCentre (r.getCentre());
+        g.setColour (lit ? light : juce::Colour (0xff4a4440));
+        g.fillRoundedRectangle (led, 2.0f);
+        if (lit)
+        {
+            g.setColour (light.withAlpha (0.35f));
+            g.fillRoundedRectangle (led.expanded (3.0f), 4.0f);
+        }
+    }
+
+    void paintKeyboard (juce::Graphics& g) const
+    {
+        g.setColour (ink);
+        g.setFont (font (10.5f, true));
+        g.drawText ("OCTAVE", keysX + 222, 540, 64, 28, juce::Justification::centredLeft);
+        g.setFont (font (14.0f, true));
+        g.drawText ((keyOctave > 0 ? "+" : "") + juce::String (keyOctave), keysX + 322, 540, 60, 28, juce::Justification::centred);
+        for (int pass = 0; pass < 2; ++pass)
+            for (int k = 0; k <= 12; ++k)
+            {
+                const bool black = k != 12 && juce::MidiMessage::isMidiNoteBlack (k);
+                if (black != (pass == 1))
+                    continue;
+                const auto r = keyBounds (k);
+                const bool down = k == pressedKey;
+                g.setColour (black ? (down ? orange.darker (0.3f) : juce::Colour (0xff1c1c1c)) : (down ? orange : juce::Colour (0xfff4f1e8)));
+                g.fillRoundedRectangle (r, 3.0f);
+                g.setColour (juce::Colours::black.withAlpha (0.5f));
+                g.drawRoundedRectangle (r, 3.0f, 1.0f);
+            }
+        g.setColour (ink.withAlpha (0.75f));
+        g.setFont (font (10.0f));
+        g.drawFittedText (transposing ? "TRANSPOSE: a key moves the whole line from the next bar (C: as written)."
+                                      : "WRITE: a key gives the chosen step its note and moves to the next step.",
+                          keysX, keysY + keysH + 4, 420, 28, juce::Justification::topLeft, 2, 0.9f);
+    }
+
+    RhythmicAcidPanel& panel;
+    int channel = -1, page = 0, selected = 0, keyOctave = 0, pressedKey = -1, auditioned = -1, dragStartNote = -1, generated = 0;
+    bool transposing = false;
+    std::vector<int> acidChannels;
+    std::vector<std::unique_ptr<juce::TextButton>> channelButtons;
+    std::array<juce::Slider, 8> knobs;
+    std::array<std::unique_ptr<SliderAttachment>, 8> attachments;
+    std::array<juce::Slider, 4> generator;
+    juce::TextButton sawButton { "SAW" }, squareButton { "SQUARE" }, runButton { "RUN" }, soloButton { "S" };
+    juce::TextButton patternDown { "<" }, patternUp { ">" }, lengthDown { "-" }, lengthUp { "+" }, shiftLeft { "<" }, shiftRight { ">" },
+                     clearButton { "CLEAR" }, octaveDown { "-" }, octaveUp { "+" }, resetTranspose { "RESET" },
+                     generateButton { "GENERATE" }, undoButton { "UNDO" }, writeMode { "WRITE" }, transposeMode { "TRANSPOSE" },
+                     keysTranspose { "KEY TRANSPOSE" }, chainOn { "CHAIN ON" }, closeButton { "CLOSE" }, addButton { "PUT AN ACID ON A CHANNEL" };
+    std::unique_ptr<ButtonAttachment> soloAttachment;
+    std::optional<Track> beforeGenerate;
+};
+
+//==============================================================================
 /** AUDIO: how cleanly it sounds (ECO / HIGH / ULTRA), the output (limiter, ceiling, headroom, master), the
     sound card (in the standalone app; a DAW chooses its own) and how hard the computer works. */
 class RhythmicAcidPanel::AudioPage : public juce::Component
@@ -2853,16 +3745,19 @@ RhythmicAcidPanel::RhythmicAcidPanel (RhythmicAcidProcessor& p)
     sessionPage = std::make_unique<SessionPage> (*this);
     arrangePage = std::make_unique<ArrangePage> (*this);
     audioPage = std::make_unique<AudioPage> (*this);
+    acidBoxPage = std::make_unique<AcidBoxPage> (*this);
     addChildComponent (*overlay);
     addChildComponent (*mixerPage);
     addChildComponent (*sessionPage);
     addChildComponent (*arrangePage);
     addChildComponent (*audioPage);
+    addChildComponent (*acidBoxPage);
     addChildComponent (*keyPage);
     {
-        juce::TextButton* viewButtons[] = { &mixerButton, &sessionButton, &arrangeButton, &audioButton };
+        juce::TextButton* viewButtons[] = { &mixerButton, &sessionButton, &arrangeButton, &audioButton, &acidBoxButton };
         audioButton.setTooltip ("Quality, the output's level and limiter, the sound card and the CPU");
-        for (int v = 0; v < 4; ++v)
+        acidBoxButton.setTooltip ("The acid line as the classic bassline boxes write it: notes, accents, slides, ties, in time");
+        for (int v = 0; v < 5; ++v)
         {
             styleButton (*viewButtons[v], lime);
             viewButtons[v]->setClickingTogglesState (false);
@@ -3010,7 +3905,7 @@ void RhythmicAcidPanel::resized()
         repeatButtons[(size_t) i].setBounds (820 + i * 117, 800, 110, 76);
 
     // The header
-    styleMenuButton.setBounds (650, 18, 156, 24);
+    styleMenuButton.setBounds (704, 18, 102, 24);
     saveButton.setBounds (812, 18, 60, 24);
     openButton.setBounds (876, 18, 60, 24);
     keyMapButton.setBounds (940, 18, 80, 24);
@@ -3018,12 +3913,13 @@ void RhythmicAcidPanel::resized()
     overlay->setBounds (getLocalBounds());
     keyPage->setBounds (getLocalBounds());
     for (auto* viewPage : { (juce::Component*) mixerPage.get(), (juce::Component*) sessionPage.get(), (juce::Component*) arrangePage.get(),
-                            (juce::Component*) audioPage.get() })
+                            (juce::Component*) audioPage.get(), (juce::Component*) acidBoxPage.get() })
         viewPage->setBounds (0, 60, getWidth(), getHeight() - 60);
-    mixerButton.setBounds (366, 18, 66, 24);
-    sessionButton.setBounds (436, 18, 72, 24);
-    arrangeButton.setBounds (512, 18, 76, 24);
-    audioButton.setBounds (592, 18, 54, 24);
+    mixerButton.setBounds (366, 18, 58, 24);
+    sessionButton.setBounds (428, 18, 66, 24);
+    arrangeButton.setBounds (498, 18, 70, 24);
+    acidBoxButton.setBounds (572, 18, 72, 24);
+    audioButton.setBounds (648, 18, 52, 24);
 
     loadButton.setBounds (672, 800, 64, 26);
     recordButton.setBounds (742, 800, 78, 26);
@@ -3708,6 +4604,8 @@ void RhythmicAcidPanel::refresh()
         arrangePage->update();
     if (audioPage != nullptr)
         audioPage->update();
+    if (acidBoxPage != nullptr)
+        acidBoxPage->update();
     for (int c = 0; c < maxChannels; ++c)
     {
         auto& ch = channels[(size_t) c];
@@ -3722,7 +4620,7 @@ void RhythmicAcidPanel::refresh()
     recButton.setColour (juce::TextButton::buttonColourId, recording ? pink.withAlpha (0.35f) : juce::Colour (0xff1f1f1f));
     recordButton2.setColour (juce::TextButton::buttonColourId, recording ? pink.withAlpha (0.35f) : juce::Colour (0xff1f1f1f));
     recButton.setButtonText (recording ? "REC ON" : "REC");
-    styleMenuButton.setButtonText (processor.getStyle() >= 0 ? "STYLE: " + juce::String (styleName (processor.getStyle())) : juce::String ("STYLE"));
+    styleMenuButton.setButtonText (processor.getStyle() >= 0 ? juce::String (styleName (processor.getStyle())) : juce::String ("STYLE"));
     undoRecButton.setEnabled (processor.canUndoRecording());
 
     loopStatus = processor.getLoopStatus();
@@ -4280,14 +5178,14 @@ void RhythmicAcidPanel::showKeyPage (bool show)
 
 void RhythmicAcidPanel::showView (int newView)
 {
-    if (mixerPage == nullptr || sessionPage == nullptr || arrangePage == nullptr || audioPage == nullptr)
+    if (mixerPage == nullptr || sessionPage == nullptr || arrangePage == nullptr || audioPage == nullptr || acidBoxPage == nullptr)
         return;
-    view = juce::jlimit (0, 4, newView);
+    view = juce::jlimit (0, 5, newView);
     if (view == 4)
         audioPage->prepareDevices();
-    juce::Component* pages[] = { mixerPage.get(), sessionPage.get(), arrangePage.get(), audioPage.get() };
-    juce::TextButton* buttons[] = { &mixerButton, &sessionButton, &arrangeButton, &audioButton };
-    for (int v = 0; v < 4; ++v)
+    juce::Component* pages[] = { mixerPage.get(), sessionPage.get(), arrangePage.get(), audioPage.get(), acidBoxPage.get() };
+    juce::TextButton* buttons[] = { &mixerButton, &sessionButton, &arrangeButton, &audioButton, &acidBoxButton };
+    for (int v = 0; v < 5; ++v)
     {
         pages[v]->setVisible (view == v + 1);
         buttons[v]->setToggleState (view == v + 1, juce::dontSendNotification);
@@ -4300,6 +5198,8 @@ void RhythmicAcidPanel::showView (int newView)
     }
     if (view == 1)
         mixerPage->updateColumns();
+    if (view == 5)
+        acidBoxPage->show();
     sessionPage->update();
     arrangePage->update();
     repaint();
@@ -4735,6 +5635,15 @@ void RhythmicAcidPanel::flash (const juce::String& message)
     flashUntil = juce::Time::getMillisecondCounter() + 1200;
     repaint();
 }
+
+int RhythmicAcidPanel::getAcidBoxChannel() const               { return acidBoxPage != nullptr ? acidBoxPage->getChannel() : -1; }
+void RhythmicAcidPanel::clickAcidBox (int row, int button, bool right) { if (acidBoxPage != nullptr) acidBoxPage->clickCell (row, button, right); }
+void RhythmicAcidPanel::pressAcidBoxKey (int semitone, bool down) { if (acidBoxPage != nullptr) acidBoxPage->pressKey (semitone, down); }
+void RhythmicAcidPanel::acidBoxRun()                           { if (acidBoxPage != nullptr) acidBoxPage->run(); }
+void RhythmicAcidPanel::acidBoxGenerate()                      { if (acidBoxPage != nullptr) acidBoxPage->generate(); }
+void RhythmicAcidPanel::acidBoxUndo()                          { if (acidBoxPage != nullptr) acidBoxPage->undoGenerate(); }
+void RhythmicAcidPanel::setAcidBoxChainSlot (int slot, int chosen) { if (acidBoxPage != nullptr) acidBoxPage->setChainSlot (slot, chosen); }
+void RhythmicAcidPanel::setAcidBoxTransposing (bool on)        { if (acidBoxPage != nullptr) acidBoxPage->setTransposing (on); }
 
 juce::String RhythmicAcidPanel::silentReason (int c) const
 {
